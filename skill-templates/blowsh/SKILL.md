@@ -7,8 +7,8 @@ description: Web search, fetch, crawl, and link extraction through the blowsh MC
 
 All live-web work goes through the `blowsh` MCP server's five tools. Never
 shell out to `curl`/`wget` for page content — the server handles JS
-rendering, encoding, and SSRF guards. Installation and runtime setup are
-documented in `LLM.txt`.
+rendering, encoding, and SSRF guards. Installation and runtime setup live in
+the server's `README.md` (`ghcr.io/mokhtarabadi/blowsh-mcp`, Docker).
 
 ## Pick the cheapest tool
 
@@ -24,18 +24,30 @@ documented in `LLM.txt`.
 
 ### 1. `blowsh_search_web` — discover pages
 
-Rendered search engines (DuckDuckGo, Bing, Brave, Mojeek) fused by
-cross-engine consensus. Returns ranked title/url/snippet results.
+Tiered keyless rendering: Google first, Startpage second, then a
+DuckDuckGo/Bing/Brave/Mojeek consensus pool (one render at a time, so up to
+six serialized renders per query). An engine that answers with a bot-block
+page is skipped for about 10 minutes while another candidate is untried.
+Returns ranked title/url/snippet results.
 
 - `query` (required), `max_results` (1–30, default 10), `page` (1–10)
 - `intent`: `auto` | `web` | `code` (adds GitHub vertical) | `paper`
   (arXiv) | `news` (HN) | `entity` (Wikipedia)
-- `query_variants`: up to 2 alternate formulations, searched in parallel,
-  merged with dedup into one flat array
-- `deadline_ms` (500–1800000 hard budget), `enrich` (replace top-3
-  snippets with fetched markdown, best-effort)
-- On expiry the tool returns `deadline.hit` or cheap-fallback partials,
-  never a bare `[]`. A bare `[]` always means genuine zero results.
+- `query_variants`: up to 2 alternate formulations, searched sequentially
+  inside the same call, merged with dedup into one flat array
+- `deadline_ms` (500–1800000 work budget, defaults to 900000 when
+  omitted), `enrich` (replace top-3 snippets with fetched markdown,
+  best-effort)
+- The budget measures work, not queue wait: time spent behind the single
+  browser slot is excluded, and a backstop caps wall clock at
+  `deadline_ms` + 600 s. On expiry the call spends at most 2 s (or half
+  the budget) on a browser-free fallback, then returns those partials or
+  throws `deadline.hit`. It never hangs, and a bare `[]` always means
+  genuine zero results.
+- Fan-out is safe but not free: parallel calls no longer fail while
+  queued, yet every render still serializes, so N parallel searches cost
+  roughly N renders of wall time. Prefer one call with `query_variants`
+  when latency matters.
 - A synthetic `Instant Answer` result may lead the array with `url: ""`.
   Accept the empty URL; it counts toward `max_results`.
 - Works for Latin, Persian, Arabic, Cyrillic, and CJK queries. Use
@@ -48,6 +60,10 @@ text (`type: "pdf"` downloads directly, SSRF-guarded, 20 MB cap).
 
 - `url` + `type` (required); `selector` (CSS, extract one element);
   `max_chars` cap; `wait_ms` JS-settle polling budget
+- A 404/5xx fails the call with the status in the error (`[http 404]`)
+  even when the body renders; bot-guard `401/403/429` on an HTML response
+  still render so the guard trailer can be detected. Never cite an error
+  page or a guarded page as content.
 - Token savers: `focus` (BM25 relevance filter, cuts 50–80%), `toc`
   (heading outline only — then target with `section`), `links: false` /
   `media: false` (~30% cheaper each)
@@ -66,11 +82,13 @@ text (`type: "pdf"` downloads directly, SSRF-guarded, 20 MB cap).
   follow with `section` when precision matters. Markdown extraction
   prefers the page-language paragraph on multi-language sites.
 
-### 3. `blowsh_fetch_web_batch` — read up to 10 pages at once
+### 3. `blowsh_fetch_web_batch` — read up to 10 pages in one call
 
-Same output shapes as fetch; reuses the render cache. One failing URL
-does not fail the batch: each item returns `{url, ok, content|error}`
-and the batch envelope stays success, including SSRF-blocked URLs.
+Same output shapes as fetch; URLs are fetched **sequentially** on the one
+browser slot, reusing the render cache between items. Budget wall time as
+the sum of the renders, not one render. One failing URL does not fail the
+batch: each item returns `{url, ok, content|error}` and the batch envelope
+stays success, including SSRF-blocked URLs.
 
 - `urls` (1–10, required); `type`, `max_chars`, `selector`, `wait_ms`,
   `deadline_ms` (per-item budget) applied to each page
@@ -85,12 +103,17 @@ Two-phase: sitemap discovery (cheap URL inventory) first, then
 focus-ranked fetching with adaptive per-host pacing.
 
 - `url` seed (required); `mode`: `full` (map + content, default) |
-  `map` (URL inventory only, very cheap) | `content` (BFS, no sitemap)
+  `map` (seed-first URL inventory, very cheap) | `content` (BFS, no sitemap)
 - Budgets: `focus` (BM25 query — crawls only matching pages, seed
   included: a non-matching seed is skipped, not fetched),
   `max_pages` (cap 200), `max_total_chars` (4000–500000),
   `deadline_s` (5–600); `resume` token continues across calls (30 min)
-- `max_depth` (default 2, 0 = seed only), `per_page_max`,
+- `map` scope: the seed is always the first entry, then URLs under the
+  seed path, then other host paths; explicit `max_depth` limits the map
+  to that many path segments below the seed (`0` = seed only), and
+  omitting it returns the whole sitemap inventory (max 120 entries;
+  `max_pages` does not apply in map mode)
+- `max_depth`: full/content default 2 (0 = seed only); `per_page_max`,
   `include_paths` / `exclude_paths` globs, `same_host` (default true),
   `respect_robots` (default true), `since_last` (delta crawl)
 - Stop reasons: FrontierEmpty (done) | MaxPages | CharBudget |
@@ -113,7 +136,8 @@ fetching full content.
 2. **Probe before guzzling:** `must_contain`, `toc`, or `map` mode
    first; fetch full bodies only for pages that matter.
 3. **Batch independent fetches** (up to 10) in one `fetch_web_batch`
-   call instead of serial fetches.
+   call instead of serial calls: one envelope plus cache reuse. They
+   still fetch sequentially, so budget the sum.
 4. **Respect budgets:** set `deadline_ms`/`deadline_s` on every call in
    agent loops. Fresh renders cost seconds; cached fetches are near
    instant, so budgets prevent runaway loops.
@@ -150,8 +174,10 @@ round you re-plan from what you learned instead of blindly adding queries.
 ```
 ROUND 1 — wide sweep:
   Split the question into 4-6 sub-questions. Sketch the answer outline.
-  For each sub-question: search_web(query, query_variants, intent)
-    in parallel. Collect candidate URLs, dedupe against VISITED.
+  For each sub-question: search_web(query, query_variants, intent).
+    Parallel calls are safe (queue wait is excluded from each budget),
+    but renders serialize — prefer query_variants when latency matters.
+    Collect candidate URLs, dedupe against VISITED.
   Probe (must_contain / toc / crawl_web map). Fetch winners via batch.
   Extract claims, update FINDINGS / VISITED / QUERIES_USED.
   Mark each sub-question status + confidence.
@@ -174,10 +200,12 @@ STOP when ANY of:
   (c) All sub-questions answered at medium confidence or better
   (d) Budget: 5 search calls per branch exhausted (backstop, not primary)
 
-Never stop solely because a cap fired. A Deadline or MaxPages result is
-a signal to retry cheaper, not to quit. Search budget: simple facts get
-2-3 calls, complex questions up to 5 per branch. Match scale to the
-question and stop on saturation, not just on budget.
+Never stop solely because a cap fired. A crawl `Deadline`/`MaxPages` stop
+is a signal to retry cheaper (smaller `max_pages`, tighter `focus`), not to
+quit; a search `deadline.hit` means the budget was too small for a cold
+render — raise it rather than re-running the same query blind. Search
+budget: simple facts get 2-3 calls, complex questions up to 5 per branch.
+Match scale to the question and stop on saturation, not just on budget.
 ```
 
 ### Query refinement recipes (when a gap persists)
