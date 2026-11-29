@@ -29,7 +29,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 
 4. **Verify every hit.** `explain_node` → `file:line`; quote it. Read at most the 2–3 files the graph pointed at.
 
-5. **Extract signatures only for structural breadth.** `custom_context_extract_signatures` on a file or directory (inline, cap 12000, plus report path).
+5. **Extract signatures only for structural breadth.** `custom_context_extract_signatures({ file_path, project_root?, max_chars?, path? })` on a file or directory. `file_path` is canonical; `path` is a backward-compatible alias and two distinct values are a conflict error. The inline text is capped by `max_chars` (clamped to 2000..60000, default 12000) and the result reports `Truncated`, `Original-Chars`, `Returned-Chars` and `Cap`; the full text is always written under `context-reports/`.
 
 6. **Halt and hand over.** The report ends with the tree report path plus the `Context-Paths` manifest, and that manifest is what `brain_turn(context_paths=[...])` carries. Call `brain_turn(context_paths=[...])` in every autonomy level. Full reads via `custom_context_read_source_files` only after steps 2–5; native `read` bounded 2000 lines / 50 KiB, page with `offset`/`limit`.
 
@@ -61,7 +61,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 
 ## Graph Contracts
 
-- **IDs are round-trippable.** `sym:path#name`, `sec:path#slug`, `file:path` all work in `explain_node` and `shortest_path`. Bare labels still work but can be ambiguous (`main` exists in several scripts); prefer the printed ID.
+- **IDs are round-trippable.** `sym:path#name`, `sec:path#slug`, `file:path` all work in `explain_node` and `shortest_path`. `explain_node({ label?, id?, node_id?, graph_path?, project_root? })` accepts exactly one of the three identifiers; distinct conflicting values return an error, ambiguous bare labels return `AMBIGUOUS`, and misses return a stable `No node matching`. Bare labels still work but can be ambiguous (`main` exists in several scripts); prefer the printed ID.
 - **Build options:** `include`/`exclude` take glob lists on repo-relative paths; `max_files`, `max_docs`, `max_nodes` override the caps (600/600/12000 by default).
 - **Recency bias:** task documents are indexed lane-first (in-progress, qa, backlog, completed, archive) and newest id first, so a cap never hides the work you just did.
 - **Ranking:** symbol nodes outweigh files, files outweigh prose sections on equal overlap; an exact label match always wins.
@@ -71,7 +71,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 ## Signature Contract
 
 - One file or a directory (recursive, `.gitignore`-aware, up to 200 matching files).
-- Returns the extracted text inline, capped by `max_chars` (default 12000), plus the report path.
+- Returns the extracted text inline, capped by `max_chars` (clamped to 2000..60000, default 12000), plus the report path and truthful `Truncated` / `Original-Chars` / `Returned-Chars` / `Cap` fields.
 - Tree-sitter AST for Python, JavaScript, TypeScript, Go, Java, Rust, Kotlin; regex fallback for others. The graph indexes SQL table declarations and foreign-key `REFERENCES` relationships; SQL files are graph-searchable even when signature extraction is limited.
 - Markdown, HTML and JSON have no structural signatures: the tool says so explicitly instead of returning an empty success.
 - Captures declarations and parameter lists; never bodies, comments, imports, or multi-line decorators.

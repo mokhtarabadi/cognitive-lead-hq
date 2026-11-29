@@ -83,6 +83,30 @@ _GRAPH_SYMBOL_RE = re.compile(
     r"(?:class|interface|type|enum|struct|trait|def|fun|func(?:tion)?)\s+([A-Za-z_]\w*)"
 )
 
+# Registration-only APIs bind behavior to the first string literal; the callback
+# itself is anonymous, so the literal is the only stable symbol name available.
+_PARSE_CLOUD_RE = re.compile(
+    r"Parse\.Cloud\.(?:define|job)\s*\(\s*['\"]([A-Za-z_]\w*)['\"]"
+)
+
+# Named cloud-function registrations beyond Parse: Firebase Functions v1/v2,
+# AWS Lambda CommonJS handlers and Convex server functions. A named export or
+# a CommonJS exports.<name> assignment is the stable symbol.
+_GRAPH_REGISTRATION_RE = re.compile(
+    r"^\s*export\s+(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*"
+    r"(?:(?:functions|admin)\.[\w.]+\.)?"
+    r"(?:onRequest|onCall|onSchedule|onDocumentCreated|onDocumentUpdated|"
+    r"onDocumentDeleted|onDocumentWritten|onMessagePublished|"
+    r"onObjectFinalized|onObjectDeleted|onObjectMetadataUpdated|onObjectArchived|"
+    r"onValueCreated|onValueUpdated|onValueDeleted|onValueWritten|"
+    r"query|mutation|action|internalQuery|internalMutation|internalAction|httpAction)"
+    r"\s*\(",
+)
+_GRAPH_EXPORT_ASSIGN_RE = re.compile(
+    r"^\s*(?:module\.)?exports\.([A-Za-z_]\w*)\s*=\s*"
+    r"(?:functions\.|async\b|function\b|\([^)]*\)\s*=>|[A-Za-z_]\w*\s*=>)"
+)
+
 
 _GRAPH_CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 
@@ -242,6 +266,19 @@ def _scan_js_like_symbols(
         m = _GRAPH_ARROW_RE.match(line)
         if m:
             _push_graph_symbol(out, seen, m.group(1), "func", lineno)
+            continue
+        m = _GRAPH_REGISTRATION_RE.match(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
+            continue
+        m = _GRAPH_EXPORT_ASSIGN_RE.match(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
+            continue
+        m = _PARSE_CLOUD_RE.search(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
+            continue
 
 
 def _extract_graph_symbols(file_path: Path) -> list[tuple[str, str, int]]:
@@ -379,6 +416,18 @@ def _extract_graph_symbols(file_path: Path) -> list[tuple[str, str, int]]:
             _push_graph_symbol(out, seen, name, kind, i)
             continue
         m = _GRAPH_ARROW_RE.match(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", i)
+            continue
+        m = _GRAPH_REGISTRATION_RE.match(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", i)
+            continue
+        m = _GRAPH_EXPORT_ASSIGN_RE.match(line)
+        if m:
+            _push_graph_symbol(out, seen, m.group(1), "func", i)
+            continue
+        m = _PARSE_CLOUD_RE.search(line)
         if m:
             _push_graph_symbol(out, seen, m.group(1), "func", i)
             continue

@@ -30,6 +30,16 @@ from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+
+def _clean_diff_for_injection(diff_text: str) -> str:
+    """Strip trailing spaces and tabs from a rendered diff for Markdown injection.
+
+    Only the rendered text is normalized. Worktree blobs and the index are
+    never touched, and blank added lines keep their leading '+' marker.
+    """
+    return "\n".join(line.rstrip(" \t") for line in diff_text.splitlines()).strip()
+
+
 _VEC_MODEL = None
 
 
@@ -320,6 +330,38 @@ def build_graph(
     )
 
 
+def _rank_graph_nodes(nodes: list[dict], question: str) -> list[tuple[int, dict]]:
+    """Score graph nodes by token overlap, ranking an exact label or id first."""
+    toks = _graph_tokens(question)
+    exact_needle = question.strip().lower()
+    scored: list[tuple[int, dict]] = []
+    for n in nodes:
+        nt = _graph_tokens(f"{n.get('label', '')} {n.get('source_file', '')}")
+        overlap = len(toks & nt)
+        is_exact = (
+            n.get("label", "").lower() == exact_needle
+            or n.get("id", "").lower() == exact_needle
+        )
+        if overlap == 0 and not is_exact:
+            continue
+        nid = n.get("id", "")
+        weight = 3 if nid.startswith("sym:") else 2 if nid.startswith("file:") else 1
+        scored.append((overlap * weight + (50 if is_exact else 0), n))
+    scored.sort(
+        key=lambda x: (
+            0
+            if (
+                x[1].get("label", "").lower() == exact_needle
+                or x[1].get("id", "").lower() == exact_needle
+            )
+            else 1,
+            -x[0],
+            x[1]["id"],
+        )
+    )
+    return scored
+
+
 @_project_tool
 def query_graph(
     question: str,
@@ -341,20 +383,7 @@ def query_graph(
     if err or data is None:
         return f"Error: {err}"
     toks = _graph_tokens(question)
-    exact_needle = question.strip().lower()
-    scored: list[tuple[int, dict]] = []
-    for n in data.get("nodes", []):
-        nt = _graph_tokens(f"{n.get('label', '')} {n.get('source_file', '')}")
-        overlap = len(toks & nt)
-        if overlap == 0 and n.get("label", "").lower() != exact_needle:
-            continue
-        nid = n.get("id", "")
-        weight = 3 if nid.startswith("sym:") else 2 if nid.startswith("file:") else 1
-        score = overlap * weight
-        if n.get("label", "").lower() == exact_needle or nid.lower() == exact_needle:
-            score += 50
-        scored.append((score, n))
-    scored.sort(key=lambda x: (-x[0], x[1]["id"]))
+    scored = _rank_graph_nodes(data.get("nodes", []), question)
     # Hybrid vector re-rank (lean): fastembed CPU ONNX, no torch. Falls back to lexical only when deps missing.
     try:
         _vec_model = _get_vec_model()
@@ -485,25 +514,64 @@ def query_graph(
 
 @_project_tool
 def explain_node(
-    label: str, graph_path: str | None = None, project_root: str | None = None
+    label: Optional[str] = None,
+    graph_path: Optional[str] = None,
+    project_root: Optional[str] = None,
+    id: Optional[str] = None,
+    node_id: Optional[str] = None,
 ) -> str:
-    """Explains one graph concept: source location, type, degree, and top connections with [relation][confidence]. Use after build_graph."""
+    """Explains one graph concept: source location, type, degree, and top connections.
+
+    Accepts exactly one of label, id or node_id. Identical duplicate values
+    are allowed and id is used. Distinct conflicting values return a clear
+    error instead of a guess.
+    Printed IDs (sym:path#name, file:path, sec:path#slug) and bare labels both
+    resolve through the same graph resolver. Ambiguous bare labels return an
+    explicit AMBIGUOUS result; missing nodes return a stable No node matching.
+    """
     try:
         workspace_root = _explicit_project_root(project_root, "explain_node")
     except ValueError as e:
         return f"Error: {e}"
-    if not isinstance(label, str) or not label.strip():
-        return "Error: label must be a non-empty string."
+    for _k, _v in (("label", label), ("id", id), ("node_id", node_id)):
+        if _v is not None and not isinstance(_v, str):
+            return f"Error: {_k} must be a string."
+    cand: dict[str, str] = {}
+    if label is not None:
+        cand["label"] = label
+    if id is not None:
+        cand["id"] = id
+    if node_id is not None:
+        cand["node_id"] = node_id
+    distinct = {
+        str(v).strip() for v in cand.values() if isinstance(v, str) and str(v).strip()
+    }
+    if not distinct:
+        return (
+            "Error: label must be a non-empty string. Provide label or id or node_id."
+        )
+    if len(distinct) > 1:
+        return (
+            "Error: conflicting node identifiers. Provide only one of label, "
+            "id, node_id."
+        )
+    resolved = (
+        str(id).strip()
+        if id is not None and str(id).strip()
+        else str(node_id).strip()
+        if node_id is not None and str(node_id).strip()
+        else str(label).strip()
+    )
     data, gp, err = _load_graph_data(workspace_root, graph_path)
     if err or data is None:
         return f"Error: {err}"
-    matches = _find_graph_nodes(data.get("nodes", []), label)
+    matches = _find_graph_nodes(data.get("nodes", []), resolved)
     if not matches:
-        return f"No node matching '{label}' in `{gp}`."
+        return f"No node matching '{resolved}' in `{gp}`."
     if len(matches) > 1:
         opts = ", ".join(m.get("label", "?") for m in matches[:5])
         return (
-            f"Ambiguous '{label}' ({len(matches)} matches: {opts}). Be more specific."
+            f"AMBIGUOUS: {resolved} ({len(matches)} matches: {opts}). Be more specific."
         )
     n = matches[0]
     deg = _graph_degrees(data).get(n["id"], 0)
@@ -883,15 +951,35 @@ def _signature_block(path: Path, label: str) -> str | None:
 
 @_project_tool
 def extract_signatures(
-    file_path: str, project_root: str | None = None, max_chars: int = 12000
+    file_path: Optional[str] = None,
+    project_root: Optional[str] = None,
+    max_chars: int = 12000,
+    path: Optional[str] = None,
 ) -> str:
-    """Extracts structural signatures (classes, functions, methods, interfaces) with tree-sitter AST and a regex fallback. Accepts one file OR a directory (up to 200 matching files), writes a Markdown report under context-reports/, and returns the signatures inline (capped by max_chars) so the caller never has to open the report. Markdown/HTML/JSON report that no signatures exist instead of failing silently. project_root scopes resolution; max_chars caps the inline text."""
+    """Extracts structural signatures with tree-sitter AST and regex fallback.
+
+    Accepts one file or a directory (up to 200 files), writes the full text to
+    ``context-reports/`` and returns an inline slice capped by ``max_chars``.
+    ``path`` is a backward-compatible alias for ``file_path``; supplying two
+    distinct values returns a clear conflict error. The cap is clamped to
+    2000..60000 (default 12000) and the success line reports ``Truncated``,
+    ``Original-Chars``, ``Returned-Chars`` and ``Cap`` truthfully.
+    """
     # Master try/except: ensure extract_signatures never crashes the MCP server
     try:
         try:
             workspace_root = _explicit_project_root(project_root, "extract_signatures")
         except ValueError as e:
             return f"Error: {e}"
+
+        # The `path` alias is consumed here; the local Path binding below
+        # reuses the same name deliberately after this resolution is complete.
+        if file_path is not None and path is not None and str(file_path) != str(path):
+            return "Error: conflicting file identifiers. Provide only one of file_path, path."
+        effective = path if file_path is None else file_path
+        if not isinstance(effective, str) or not effective.strip():
+            return "Error: file_path must be a non-empty string. Provide file_path or path."
+        file_path = effective
 
         # Safeguard: Append context-reports/ to the PROJECT's .gitignore.
         _ensure_context_reports_ignored(workspace_root)
@@ -958,8 +1046,13 @@ def extract_signatures(
             cap = max(2000, min(int(max_chars), 60000))
         except (TypeError, ValueError):
             cap = 12000
+        original = len(result_content)
+        truncated = original > cap
+        # Measure the capped body, not the notice suffix, so Returned-Chars
+        # can never exceed Cap and a caller can trust the two numbers together.
+        returned = min(original, cap)
         inline = result_content
-        if len(inline) > cap:
+        if truncated:
             inline = (
                 inline[:cap]
                 + f"\n... (inline cap {cap} chars; full text in the report)"
@@ -971,6 +1064,8 @@ def extract_signatures(
         )
         return (
             f"✅ Success: Signatures extracted from `{file_path}` ({scope}).\n"
+            f"Truncated: {str(truncated).lower()} Original-Chars: {original} "
+            f"Returned-Chars: {returned} Cap: {cap}\n"
             f"📁 Generated Report: `{report_file}`\n\n"
             f"{inline}"
         )
@@ -1102,6 +1197,7 @@ def stage_and_inject_diff(
 
         if not diff_text:
             diff_text = "No code changes detected or staged."
+        diff_text = _clean_diff_for_injection(diff_text)
 
         diff_block = f"\n```diff\n{diff_text}\n```\n"
 
@@ -1403,6 +1499,7 @@ def qa_transition(
             return f"❌ Error extracting staged diff: {e}"
         if not diff_text:
             diff_text = "No code changes detected or staged."
+        diff_text = _clean_diff_for_injection(diff_text)
         diff_block = f"\n```diff\n{diff_text}\n```\n"
 
         # 6. Injects diff block between <!-- BEGIN_GIT_DIFF --> and <!-- END_GIT_DIFF -->
