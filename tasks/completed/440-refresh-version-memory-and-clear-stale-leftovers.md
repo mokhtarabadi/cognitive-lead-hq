@@ -1,9 +1,10 @@
 # Task 440: Refresh version memory and clear stale install leftovers
 
-**File:** `tasks/qa/440-refresh-version-memory-and-clear-stale-leftovers.md`
+**File:** `tasks/completed/440-refresh-version-memory-and-clear-stale-leftovers.md`
 **Source:** manager
 **Type:** improvement
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-11-29T20:32:42Z
 **Submitted:** 2026-11-29T20:30:41Z
 **Started:** 2026-11-29T20:28:03Z
 
@@ -78,66 +79,12 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 
 **ZAC.** No `git add`, `git commit`, `git checkout` or `git push` ran. The only git operations were read-only (`status`, `diff`, `log`, `ls-files`) plus the Planner's `claim_next` move of this task into `tasks/in-progress/`.
 
+**Review gate.** The Code Reviewer turn returned `technical_verdict=APPROVED` with `status=PO_REVIEW_PENDING`, reviewing the diff-scoped Context-Map (four files). Findings were non-blocking: F1 the shard lost its trailing newline, F2 a blank line inside the `### Changed` list, F3 a question about whether the qa lane keeps `Status: in-progress`. F1 and F2 are cosmetic and will be folded into the next touch of those files; F3 is answered by the closure sequence, which rewrites the status to `closed` before the commit.
+
+**Manager decision.** The PO relay question was answered with the exact literal `Approved for closure`, so the closure path applies: move this file to `tasks/completed/`, set `Status: closed`, update the `**File:**` header, then commit through `custom_context_commit_and_clean_task`.
+
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-diff --git a/.opencode/memory/index.md b/.opencode/memory/index.md
-index 7197741..41af39e 100644
---- a/.opencode/memory/index.md
-+++ b/.opencode/memory/index.md
-@@ -16,7 +16,7 @@
- | opencode_config | brain-model-routing-2026-10-24 | # Brain on zen-bridge chat mount with DeepSeek V4.1 Flash (Manager order 2026-11-22) |  |
- | opencode_config | brain-model-routing-2026-11-22 | # Brain on zen-bridge chat mount with DeepSeek V4.1 Flash (Manager order 2026-11-22) |  |
- | opencode_config | global-skills-copy-excludes-docs | # Global skills copy must exclude DECISIONS.md and README.md | skills, opencode |
--| opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-22 |  |
-+| opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-29 |  |
- | opencode_config | plugin_policy_magic_compact_2026_10_02 | # OpenCode plugin policy — Smart Compact (updated 2026-11-13) |  |
- | opencode_config | shared_http_proxy_endpoint | Use http://100.74.8.111:7890 as the shared HTTP/HTTPS egress proxy for OpenChamber, blowsh, and zen-bridge. OpenChamb... |  |
- | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode, openchamber |
-diff --git a/.opencode/memory/opencode_config/opencode_openchamber_versions_2026_11_02.md b/.opencode/memory/opencode_config/opencode_openchamber_versions_2026_11_02.md
-index 014c1ad..0583b52 100644
---- a/.opencode/memory/opencode_config/opencode_openchamber_versions_2026_11_02.md
-+++ b/.opencode/memory/opencode_config/opencode_openchamber_versions_2026_11_02.md
-@@ -3,15 +3,16 @@ status: active
- tags: []
- ---
-
--# OpenCode / OpenChamber versions — verified 2026-11-22
-+# OpenCode / OpenChamber versions — verified 2026-11-29
-
--- OpenCode **v2.3.2** (binary at `~/.opencode/bin/opencode`; `opencode2` is a thin `exec` shim next to it). This is the ACTIVE binary — `~/.opencode/` is the OpenCode install, not a Freebuff artifact, and must be kept.
--- OpenChamber **2.7.3** (npm `@openchamber/web`, global under mise node; binary reports 2.7.3).
--- Install-source rules: OpenCode V2 installs only from `https://opencode.ai/v2/install` (never the V1 URL on a V2 machine); OpenChamber installs as the npm package `@openchamber/web` via `npm install -g @openchamber/web@<version>` (not `openchamber update`, which does not exist as a package-level upgrade path — verify with `openchamber --version` after install).
--- Global `cli.json` uses the native V2 shape (`$schema` https://opencode.ai/v2/cli.json, `plugins: ["opencode-todolist"]` for the TUI sidebar strip). Global and project `opencode.json` use V2 keys only. No V1 dual keys remain.
--- **Plugin policy (updated 2026-11-13):** three plugins are installed and approved — `github:mokhtarabadi/opencode-smart-compact` (V2-native context compaction), `github:mokhtarabadi/opencode-goal-plugin` (one long-running objective per session), and `opencode-todolist` (V1 `todowrite`/`todoread` + sidebar strip). The earlier "no OpenCode plugins" note was stale after the goal plugin and todolist were adopted.
--- Git-spec plugins do NOT refresh via `opencode plugin update` (it errors "Plugin is not configured") — the refresh path is `plugin remove` + `plugin add`, plus deleting the stale `~/.cache/opencode/npm/git-opencode-<plugin>-*/` directory so the next start re-fetches from GitHub. Both plugin repos are pushed, so a cache purge + reinstall picks up the newest commit.
--- **A binary upgrade is not an install upgrade.** The OpenCode binary, the OpenChamber package, and the global install targets (`~/.config/opencode/` servers, skills, agents, prompts, plugins) are independent copies. Upgrading only the binary leaves the harness on old code — run the full chain in `.opencode/memory/workflows/global-install-upgrade.md` and `LLM.txt` §1 "Upgrading OpenCode / OpenChamber".
-+- OpenCode **v2.4.2** — binary at `~/.opencode/bin/opencode`, first on PATH, with the `opencode2` exec shim beside it. `~/.opencode/` is the OpenCode install, not a Freebuff artifact, and must be kept.
-+- OpenChamber **2.8.1** — npm `@openchamber/web`, global under nvm node `v26.13.1` at `~/.nvm/versions/node/v26.13.1/bin/openchamber`; the earlier "mise node" note is stale.
-+- Install-source rules: OpenCode V2 installs only from `https://opencode.ai/v2/install` (never the V1 URL on a V2 machine, or the binary downgrades); OpenChamber installs as the npm package `@openchamber/web` via `npm install -g @openchamber/web@<version>` — no `openchamber update` package-level upgrade path exists. Verify with `opencode --version` and `openchamber --version`.
-+- Global `cli.json` uses the native V2 shape (`$schema` https://opencode.ai/v2/cli.json, `plugins: ["opencode-todolist"]` for the TUI sidebar strip).
-+- **Plugin policy:** three plugins are approved — `github:mokhtarabadi/opencode-smart-compact`, `github:mokhtarabadi/opencode-goal-plugin`, and `opencode-todolist`. They live in the global `opencode.json` **`plugins`** array (the V2 key; `plugin` is not valid), while `cli.json` carries only `opencode-todolist`. Cached copies sit under `~/.cache/opencode/npm/`.
-+- Git-spec plugins do NOT refresh via `opencode plugin update` (it errors "Plugin is not configured") — the refresh path is `plugin remove` + `plugin add`, plus deleting the stale `~/.cache/opencode/npm/git-opencode-<plugin>-*/` directory so the next start re-fetches from GitHub.
-+- **A binary upgrade is not an install upgrade.** The OpenCode binary, the OpenChamber package and the global install targets (`~/.config/opencode/` servers, skills, agents, prompts, plugins) are independent copies. Run the full chain in `.opencode/memory/workflows/global-install-upgrade.md` and `LLM.txt` §1 "Upgrading OpenCode / OpenChamber".
-+- Stage artifacts live only under `~/.config/opencode/build/stage-prompts/`; the config root holds `system-prompt.md` alone. Older `system-prompt.<stage>.md` copies at the root were leftovers and have been removed.
- - The Manager restarts OpenCode and OpenChamber; the Hands prepares the install and says so.
-
--Supersedes: opencode_config/opencode_openchamber_versions_2026_11_02 (prior revision: verified 2026-11-13, OpenCode 2.3.0 / OpenChamber 2.7.1 — stale as of 2026-11-22).
-+Supersedes: opencode_config/opencode_openchamber_versions_2026_11_02 (prior revision verified 2026-11-22: OpenCode 2.3.2 / OpenChamber 2.7.3, mise node, `plugin` key wording — stale as of 2026-11-29).
-\ No newline at end of file
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 084ee91..b9386b5 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
- ### Changed
-
-+- **Task 440 — version memory refresh and stale install-leftover cleanup:** the `opencode_config/opencode_openchamber_versions_2026_11_02` shard now records the verified machine state — OpenCode v2.4.2, OpenChamber 2.8.1 under nvm node v26.13.1, the V2 `plugins` array holding smart-compact, goal-plugin and todolist, and the `cli.json` strip entry — replacing the 2026-11-22 revision. Machine-local clutter found during the global-install sync audit was removed: eight unread `system-prompt.<stage>.md` leftovers at the `~/.config/opencode/` root, keeping root `system-prompt.md` and every `build/stage-prompts/` artifact, plus three Windows-path pytest artifacts inside the Telegram MCP clone; the clone's `data/transcripts` cache is live runtime state and was kept. No server, skill, prompt or runtime behaviour change; full suite `962 passed`.
-+
- - **Chore: sync global-install memory and archived headers after release with no code change:** recorded the zen-bridge install target and the zen-proxy retirement in `global-install-upgrade.md`, and applied the `Superseded-By` pointers the bundler wrote to the six archived task headers. No code, test, or runtime behaviour change; full suite `940 passed`.
-
- ### Fixed
-```
+**Factual Git Diff:** Stored in Commit Hash: `c874fb355c6e3481cb02c0113503f0ebaade9df6`
 <!-- END_GIT_DIFF -->
