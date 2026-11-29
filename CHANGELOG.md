@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Task 440 — version memory refresh and stale install-leftover cleanup:** the `opencode_config/opencode_openchamber_versions_2026_11_02` shard now records the verified machine state — OpenCode v2.4.2, OpenChamber 2.8.1 under nvm node v26.13.1, the V2 `plugins` array holding smart-compact, goal-plugin and todolist, and the `cli.json` strip entry — replacing the 2026-11-22 revision. Machine-local clutter found during the global-install sync audit was removed: eight unread `system-prompt.<stage>.md` leftovers at the `~/.config/opencode/` root, keeping root `system-prompt.md` and every `build/stage-prompts/` artifact, plus three Windows-path pytest artifacts inside the Telegram MCP clone; the clone's `data/transcripts` cache is live runtime state and was kept. No server, skill, prompt or runtime behaviour change; full suite `962 passed`.
+
 - **Chore: sync global-install memory and archived headers after release with no code change:** recorded the zen-bridge install target and the zen-proxy retirement in `global-install-upgrade.md`, and applied the `Superseded-By` pointers the bundler wrote to the six archived task headers. No code, test, or runtime behaviour change; full suite `940 passed`.
 
 ### Fixed
