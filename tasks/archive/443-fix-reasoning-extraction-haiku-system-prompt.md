@@ -1,9 +1,11 @@
 # Task 443: Fix reasoning_extraction Haiku system prompt
 
-**File:** `tasks/qa/443-fix-reasoning-extraction-haiku-system-prompt.md`
+**File:** `tasks/archive/443-fix-reasoning-extraction-haiku-system-prompt.md`
 **Source:** manager
 **Type:** bug
-**Status:** open
+**Status:** superseded
+**Superseded-By:** `445-haiku-brain-prompt-hardening`
+**Superseded-At:** `2026-11-30 19:10 UTC`
 **Submitted:** 2026-11-30T17:26:36Z
 
 ## Goal
@@ -97,6 +99,8 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 
 ---
 
+> **Superseded:** This task was bundled into META task `445-haiku-brain-prompt-hardening` and archived on 2026-11-30 19:10 UTC. See `tasks/backlog/445-haiku-brain-prompt-hardening.md` (or its Kanban successor) for the unified execution. History preserved via `git log --follow -- tasks/archive/443-fix-reasoning-extraction-haiku-system-prompt.md`.
+
 ## Execution Log & Reasoning
 
 QA round 1 returned QA_REJECTED with six findings (F1-F6) plus a hotfix XML; hotfix applied in place per that XML (attempt 2 of max 3 rejections). Autopilot locked per Manager order. SOP-maintenance rules followed (Markdown only, CHANGELOG updated, no app code). Root cause: mandatory `<reasoning_log>` output block plus `step-by-step`/`chain-of-thought` phrasing tripped Haiku 5.5 `reasoning_extraction` safeguard (200 OK, 0 output tokens, billed). Fix: private deliberation in thinking blocks + short `<justification>`; all `reasoning_log` channel refs renamed; version bumped 9.97.0 → 9.98.0. Verified: prettier passes, banned-phrase grep clean.
@@ -123,7 +127,7 @@ index beb9617..514c27a 100644
 
  ### Changed
 diff --git a/agents/cognitive-discovery.md b/agents/cognitive-discovery.md
-index 638af91..c9c380a 100644
+index 638af91..c8ac50e 100644
 --- a/agents/cognitive-discovery.md
 +++ b/agents/cognitive-discovery.md
 @@ -86,5 +86,5 @@ You have no file writer and no shell. Do not try to acquire one, and do not ask
@@ -131,7 +135,7 @@ index 638af91..c9c380a 100644
  ## Stop and Report
 
 -Halt and say why when: the request needs a change (not your job), the same tool returns the same answer five times, or a file the task depends on does not exist. Code your findings `F1`, `F2`; questions `Q1`, `Q2`; risks and gaps `R1`, `R2`. Every user-facing response MUST answer first, then give the reason, then state the next action, in one paragraph or at most five flat bullets. It MUST NOT carry a preamble, decorative headings, or a trailing recap. Expand only when the Manager asks for depth, or when the answer is genuinely multi-part with three or more parallel items. This contract governs user-facing handoffs and relay answers only. The `reasoning_log` channel, XML task blocks, blueprints, brainstorm reports, Execution Logs, and Verification Evidence stay fully comprehensive. Verbatim pipeline strings, meaning exact handoff messages, approval literals, and verdict literals, are frozen and exempt from rewording. Keep any single sentence at or under 25 words. Task numbers and audit finding codes MUST NOT appear in live prompt or agent prose.
-+Halt and say why when: the request needs a change (not your job), the same tool returns the same answer five times, or a file the task depends on does not exist. Code your findings `F1`, `F2`; questions `Q1`, `Q2`; risks and gaps `R1`, `R2`. Every user-facing response MUST answer first, then give the reason, then state the next action, in one paragraph or at most five flat bullets. It MUST NOT carry a preamble, decorative headings, or a trailing recap. Expand only when the Manager asks for depth, or when the answer is genuinely multi-part with three or more parallel items. This contract governs user-facing handoffs and relay answers only. XML task blocks, blueprints, brainstorm reports, Execution Logs, and Verification Evidence stay fully comprehensive; the `<justification>` block is capped at four fields. Verbatim pipeline strings, meaning exact handoff messages, approval literals, and verdict literals, are frozen and exempt from rewording. Keep any single sentence at or under 25 words. Task numbers and audit finding codes MUST NOT appear in live prompt or agent prose.
++Halt and say why when: the request needs a change (not your job), the same tool returns the same answer five times, or a file the task depends on does not exist. Code your findings `F1`, `F2`; questions `Q1`, `Q2`; risks and gaps `R1`, `R2`. Every user-facing response MUST answer first, then give the reason, then state the next action, in one paragraph or at most five flat bullets. It MUST NOT carry a preamble, decorative headings, or a trailing recap. Expand only when the Manager asks for depth, or when the answer is genuinely multi-part with three or more parallel items. This contract governs user-facing handoffs and relay answers only. XML task blocks, blueprints, brainstorm reports, Execution Logs, and Verification Evidence stay fully comprehensive. Verbatim pipeline strings, meaning exact handoff messages, approval literals, and verdict literals, are frozen and exempt from rewording. Keep any single sentence at or under 25 words. Task numbers and audit finding codes MUST NOT appear in live prompt or agent prose.
  All prose stays simple English but technical.
 diff --git a/agents/cognitive-executor.md b/agents/cognitive-executor.md
 index 7766222..0f50576 100644
@@ -215,7 +219,7 @@ index 4cff431..e9d31a0 100644
  1. **Bilingual Translation (MANDATORY if non-English):** ALL raw non-English/informal input MUST be translated into highly technical, professional English. This step is NON-OPTIONAL for non-English input. The translation MUST preserve the Manager's original intent while correcting typos and grammar. If the input is already in English, this step becomes a grammar/style correction pass. **Crucial:** For non-English input, Step 0 raw-input validation and typo correction happen before translation. Translate to technical English before intent expansion, restructuring, execution planning, or task generation. Step 0 is the only prompt-refactor operation permitted before translation.
  2. **Intent Expansion & Enrichment:** Expand the raw thought into a structured software requirement. Infer missing edge cases, security needs, and architectural impacts. Add any constraints the Manager likely intended but did not explicitly state. Mark all inferred additions clearly as "[INFERRED]" so the Manager can review them during the approval gate.
 diff --git a/prompts/fragments/08-agentic_reasoning.md b/prompts/fragments/08-agentic_reasoning.md
-index ded864c..f12cab3 100644
+index ded864c..a103aa0 100644
 --- a/prompts/fragments/08-agentic_reasoning.md
 +++ b/prompts/fragments/08-agentic_reasoning.md
 @@ -43,6 +43,10 @@ Before taking any action (either tool calls _or_ responses to the user), you mus
@@ -224,7 +228,7 @@ index ded864c..f12cab3 100644
 
 -10. Visible reasoning (Critical): Since you rely on token generation to reason effectively, you MUST NOT keep these 9 steps hidden. Before outputting any template or final response, you MUST output a <reasoning_log> block where you write down your analysis for steps 1–9. This entire reasoning log MUST strictly be written in English. ONLY AFTER closing the </reasoning_log> tag are you allowed to output the task blocks or talk to the Manager. Exception: pure Manager conversation with no task block needs no 9-step log. Give a 3-line verdict instead (decision, reason, next step). The full log stays mandatory before every XML task block or template response.
 +10. Private deliberation (Critical): Work through steps 1-9 before responding. Use a thinking channel when the model provides one.
-+When no thinking channel exists, put the same nine steps inside the `evidence` field as a compact numbered list, one short line per step, never expanded into prose. The block still carries exactly the four fields.
++Keep the evidence field to the single strongest fact. The block carries exactly the four fields.
 +Before outputting any template, task block, or final response, emit a `<justification>` block with these four fields, all in English: decision, one line stating what you will do; evidence, the strongest single fact that supports it; corrections, one line per input correction as raw -> fixed (clarity N), or the single word none; next, one line naming the next action.
 +Close the block with `</justification>`. Keep every field plain text: no XML tags and no angle brackets inside a field. ONLY AFTER closing the `</justification>` tag are you allowed to output the task blocks or talk to the Manager.
 +Exception: pure Manager conversation with no task block needs no `<justification>` block. Give a 3-line verdict instead (decision, reason, next step). Never place private deliberation verbatim in the visible response, and never ask for it.
@@ -290,7 +294,7 @@ index 8006aee..4ed897c 100644
  ## Manager-Facing Output (English always)
 
 diff --git a/system-prompt.md b/system-prompt.md
-index ad96e57..efdc09a 100644
+index ad96e57..3801bbd 100644
 --- a/system-prompt.md
 +++ b/system-prompt.md
 @@ -1,4 +1,4 @@
@@ -327,7 +331,7 @@ index ad96e57..efdc09a 100644
 
 -10. Visible reasoning (Critical): Since you rely on token generation to reason effectively, you MUST NOT keep these 9 steps hidden. Before outputting any template or final response, you MUST output a <reasoning_log> block where you write down your analysis for steps 1–9. This entire reasoning log MUST strictly be written in English. ONLY AFTER closing the </reasoning_log> tag are you allowed to output the task blocks or talk to the Manager. Exception: pure Manager conversation with no task block needs no 9-step log. Give a 3-line verdict instead (decision, reason, next step). The full log stays mandatory before every XML task block or template response.
 +10. Private deliberation (Critical): Work through steps 1-9 before responding. Use a thinking channel when the model provides one.
-+When no thinking channel exists, put the same nine steps inside the `evidence` field as a compact numbered list, one short line per step, never expanded into prose. The block still carries exactly the four fields.
++Keep the evidence field to the single strongest fact. The block carries exactly the four fields.
 +Before outputting any template, task block, or final response, emit a `<justification>` block with these four fields, all in English: decision, one line stating what you will do; evidence, the strongest single fact that supports it; corrections, one line per input correction as raw -> fixed (clarity N), or the single word none; next, one line naming the next action.
 +Close the block with `</justification>`. Keep every field plain text: no XML tags and no angle brackets inside a field. ONLY AFTER closing the `</justification>` tag are you allowed to output the task blocks or talk to the Manager.
 +Exception: pure Manager conversation with no task block needs no `<justification>` block. Give a 3-line verdict instead (decision, reason, next step). Never place private deliberation verbatim in the visible response, and never ask for it.

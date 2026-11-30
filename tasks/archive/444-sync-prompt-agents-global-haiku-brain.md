@@ -1,9 +1,11 @@
 # Task 444: Sync prompt+agents globally, switch Brain to Haiku xhigh
 
-**File:** `tasks/qa/444-sync-prompt-agents-global-haiku-brain.md`
+**File:** `tasks/archive/444-sync-prompt-agents-global-haiku-brain.md`
 **Source:** manager
 **Type:** improvement
-**Status:** open
+**Status:** superseded
+**Superseded-By:** `445-haiku-brain-prompt-hardening`
+**Superseded-At:** `2026-11-30 19:10 UTC`
 **Submitted:** 2026-11-30T18:06:25Z
 
 ## Goal
@@ -53,6 +55,8 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 
 ---
 
+> **Superseded:** This task was bundled into META task `445-haiku-brain-prompt-hardening` and archived on 2026-11-30 19:10 UTC. See `tasks/backlog/445-haiku-brain-prompt-hardening.md` (or its Kanban successor) for the unified execution. History preserved via `git log --follow -- tasks/archive/444-sync-prompt-agents-global-haiku-brain.md`.
+
 ## Execution Log & Reasoning
 
 ### Review resolution (APPROVED_WITH_CHANGES, I1-I5 addressed, I1=A1 per Manager)
@@ -73,18 +77,19 @@ Global .env (backup .env.bak-20261130-haiku-switch, chmod 600 kept): BRAIN_MODEL
 <!-- BEGIN_GIT_DIFF -->
 ```diff
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index beb9617..04748cb 100644
+index beb9617..98e8599 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
  ### Changed
 
-+- **Task 444 — global prompt/agent sync and Brain model switch to Claude Haiku 5.5 xhigh:** rebuilt system-prompt.md plus all 8 stage artifacts and synced them with both global agents (drift from task 443); skills verified in sync. Switched global `BRAIN_MODEL/LOW/HIGH` from DeepSeek V4.1 Flash to `claude-haiku-5-5`, `BRAIN_REASONING_EFFORT` max to xhigh, and lowered `BRAIN_MAX_TOKENS` 131072 to 128000 (Haiku output cap; first smoke failed 400 until lowered). Restarted mcp-brain; QA smoke `brain_turn` returned via Haiku with no `reasoning_extraction` refusal.
++- **Task 444 — global prompt/agent sync:** rebuilt system-prompt.md plus all 8 stage artifacts and synced them with both global agents (drift from task 443); skills verified in sync (only DECISIONS.md/README.md excluded by rule).
++- **Task 444 — Brain model switch to Claude Haiku 5.5 xhigh:** set global `BRAIN_MODEL/LOW/HIGH` from DeepSeek V4.1 Flash to `claude-haiku-5-5` and `BRAIN_REASONING_EFFORT` max to xhigh; lowered `BRAIN_MAX_TOKENS` 131072 to 128000 (Anthropic documented Haiku 5.5 output cap — platform docs prompting guide: max_tokens up to 128,000; first smoke failed 400 `max_tokens: 131072 > 128000` until lowered). Restarted mcp-brain; QA smoke `brain_turn` returned via Haiku with no `reasoning_extraction` refusal.
  - **Blowsh upgraded to latest and skill contract/efficiency fixes (Task 441, issue 35):** pulled `ghcr.io/mokhtarabadi/blowsh-mcp:latest` and recreated `blowsh-singleton` with preserved env/port/volume/restart/network/proxy config; MCP initialize verified `blowsh-mcp 2.10.0` on image `sha256:09fed64ccfcff8b01d4bbaaee1b95f254f5da46e5afcc8c94a7804b2c4e2235b`. Reworked `skill-templates/blowsh/SKILL.md` to satisfy issue 35 acceptance criteria: literal `type` enum/default, HTML-only guard trailer rule with markdown/plain compensation, Error → Action table, concrete `deadline_ms`/`deadline_s` starting values with 900 s ceiling, `enrich` cost note, one consistent parallel fan-out rule, `focus` seed-skip warning, top TL;DR, status-only HEAD probe exception, canonical call examples per tool, and runtime naming clarification. Synced the global installed skill copy; no blowsh-mcp server code changed in this repo.
 
  - **Task 440 — version memory refresh and stale install-leftover cleanup:** the `opencode_config/opencode_openchamber_versions_2026_11_02` shard now records the verified machine state — OpenCode v2.4.2, OpenChamber 2.8.1 under nvm node v26.13.1, the V2 `plugins` array holding smart-compact, goal-plugin and todolist, and the `cli.json` strip entry — replacing the 2026-11-22 revision. Machine-local clutter found during the global-install sync audit was removed: eight unread `system-prompt.<stage>.md` leftovers at the `~/.config/opencode/` root, keeping root `system-prompt.md` and every `build/stage-prompts/` artifact, plus three Windows-path pytest artifacts inside the Telegram MCP clone; the clone's `data/transcripts` cache is live runtime state and was kept. No server, skill, prompt or runtime behaviour change; full suite `962 passed`.
-@@ -20,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+@@ -20,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
  - **zen-bridge: answer `502 BadGatewayError` JSON on an upstream peer close (`RemoteDisconnected`) or a truncated response (`IncompleteRead`) instead of dropping the caller socket (Task 442, issue 36):** extended `ProxyHandler._proxy` with `(ConnectionResetError, http.client.HTTPException)` and an `OSError` backstop after the existing timeout handler, preserving 504 timeout and 502 URLError classifications. Added `tests/test_zen_bridge.py` covering peer disconnect, truncated read, timeout, and URLError classification guards. Recorded ADR-011 and updated the zen-bridge README failure contract. Live `~/.config/opencode/zen-bridge/proxy.py` sync and `zen-bridge` service restart remain a post-deploy Manager/Hands action after QA.
 
