@@ -201,3 +201,21 @@ All vertical slices and component directories across projects in this ecosystem 
    - JavaScript/TypeScript: `// Sibling Docs: <relative-path>/README.md | Decisions: <relative-path>/DECISIONS.md`
    - Python/Shell: `# Sibling Docs: <relative-path>/README.md | Decisions: <relative-path>/DECISIONS.md`
 3. **Synchronization Invariant** — Whenever source code inside a component directory is added, refactored, or altered in behavior or data contract, the sibling `README.md` and `DECISIONS.md` MUST be inspected and updated within the same task. Silent overrides of existing architectural decisions are strictly forbidden.
+
+## Banned reasoning-extraction trigger phrasings
+
+The following phrasings cause a provider safety classifier to decline the request as `reasoning_extraction`. The provider returns a 502 and charges the call with no server-side fallback. They MUST NOT appear in `prompts/fragments/`, `agents/`, or `system-prompt.md`:
+
+- `reasoning_log`
+- `write down your analysis`
+- `step-by-step`
+- `chain-of-thought`
+- `show your work`
+- `explain your reasoning`
+- `reveal your reasoning`
+- `walk me through your thinking`
+- `reproduce your internal reasoning`
+
+Verification gate, run from the project root, expected result zero lines:
+
+    grep -rnE 'reasoning_log|write down your analysis|step-by-step|chain-of-thought|show your work|explain your reasoning|reveal your reasoning|walk me through your thinking|reproduce your internal reasoning' prompts/fragments agents system-prompt.md

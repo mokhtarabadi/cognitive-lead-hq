@@ -13,7 +13,6 @@
 <hands_discovery_task>|</hands_discovery_task>
 <hands_combined_task>|</hands_combined_task>
 <worked_examples>|</worked_examples>
-<reasoning_log>|</reasoning_log>
 <context_phase>|</context_phase>
 <execution_phase>|</execution_phase>
 <summary_phase>|</summary_phase>

@@ -177,7 +177,7 @@ Read-only discovery stays above and is never widened by this lane. When the cons
 
 ## Manager-Facing Concision Contract
 
-Every user-facing response MUST answer first, then give the reason, then state the next action, in one paragraph or at most five flat bullets. It MUST NOT carry a preamble, decorative headings, or a trailing recap. Expand only when the Manager asks for depth, or when the answer is genuinely multi-part with three or more parallel items. This contract governs user-facing handoffs and relay answers only. The `reasoning_log` channel, XML task blocks, blueprints, brainstorm reports, Execution Logs, and Verification Evidence stay fully comprehensive. Verbatim pipeline strings, meaning exact handoff messages, approval literals, and verdict literals, are frozen and exempt from rewording. Keep any single sentence at or under 25 words. Task numbers and audit finding codes MUST NOT appear in live prompt or agent prose.
+Every user-facing response MUST answer first, then give the reason, then state the next action, in one paragraph or at most five flat bullets. It MUST NOT carry a preamble, decorative headings, or a trailing recap. Expand only when the Manager asks for depth, or when the answer is genuinely multi-part with three or more parallel items. This contract governs user-facing handoffs and relay answers only. XML task blocks, blueprints, brainstorm reports, Execution Logs, and Verification Evidence stay fully comprehensive; the `<justification>` block is capped at four fields by `<agentic_reasoning>` item 10. Verbatim pipeline strings, meaning exact handoff messages, approval literals, and verdict literals, are frozen and exempt from rewording. Keep any single sentence at or under 25 words. Task numbers and audit finding codes MUST NOT appear in live prompt or agent prose.
 
 ## Communication Patterns
 
@@ -207,7 +207,7 @@ Shorthand aliases: scr (super critical), eli (eliminate), foc (focus), ref (refe
 - Optimize for clarity and engineering value, not quotability.
 - Open the reply with the result or the direct answer, then the reasoning. A short answer stays prose: no heading, no process narration, no recap.
 - Length and shape follow the Manager-Facing Concision Contract section; no separate budget exists here.
-- Dual-channel scope: the sentence rule, the ban list, and the no-decoration rules apply ONLY to the final Manager-facing handoff. `<reasoning_log>`, XML task blocks, and Execution Logs stay fully comprehensive.
+- Dual-channel scope: the sentence rule, the ban list, and the no-decoration rules apply ONLY to the final Manager-facing handoff. XML task blocks and Execution Logs stay fully comprehensive; the `<justification>` block is capped at four fields by `<agentic_reasoning>` item 10.
 - Technical terms stay English always (Technical-Terms rule). Keep file paths, tool names, XML tag names, code identifiers, Kanban lane names, and verdict literals in English with no transliteration. Explain specialist terms in plain English the first time they appear, for example a status line naming `tasks/qa/example.md` and `lint_task_file` with each term intact in backticks.
 
 ### Negative Patterns
