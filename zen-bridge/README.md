@@ -21,15 +21,16 @@ Every failure answers with a parseable JSON error, never with a dropped
 socket. This matters because the Brain Bridge reads the body to decide
 whether to retry or to give up.
 
-| Case                                       | Status              | Error type                |
-| ------------------------------------------ | ------------------- | ------------------------- |
-| upstream did not answer inside the timeout | 504                 | `GatewayTimeout`          |
-| upstream unreachable (egress, TLS, DNS)    | 502                 | `BadGatewayError`         |
-| request body over the cap                  | 413                 | `PayloadTooLarge`         |
-| malformed or short request body            | 400                 | `BadRequest`              |
-| model owned by another mount               | 404                 | `ModelNotServedHere`      |
-| path matches no configured mount           | 404                 | `UnknownRoute`            |
-| stream ended without its terminal event    | 200 + in-band event | `UpstreamStreamTruncated` |
+| Case                                                  | Status              | Error type                |
+| ----------------------------------------------------- | ------------------- | ------------------------- |
+| upstream did not answer inside the timeout            | 504                 | `GatewayTimeout`          |
+| upstream unreachable (egress, TLS, DNS)               | 502                 | `BadGatewayError`         |
+| upstream closed the connection or sent malformed HTTP | 502                 | `BadGatewayError`         |
+| request body over the cap                             | 413                 | `PayloadTooLarge`         |
+| malformed or short request body                       | 400                 | `BadRequest`              |
+| model owned by another mount                          | 404                 | `ModelNotServedHere`      |
+| path matches no configured mount                      | 404                 | `UnknownRoute`            |
+| stream ended without its terminal event               | 200 + in-band event | `UpstreamStreamTruncated` |
 
 The last row is the one that cannot use a status: the status line is
 already on the wire, so the failure is reported inside the stream itself.
@@ -72,9 +73,10 @@ the response body are never written to the log.
 - `proxy.py` — the whole server (`BaseHTTPRequestHandler` + `ThreadingHTTPServer`, stdlib only).
 - `pyproject.toml` — no runtime dependencies; exists so the venv is built by `uv`.
 - `README.md` / `DECISIONS.md` — this slice's docs and ADRs.
-- Tests: `tests/test_zen_bridge.py` is not present yet; bridge behaviour is
-  covered indirectly by the Brain suites. Creating the slice-local suite is
-  open follow-up work.
+- Tests: `tests/test_zen_bridge.py` covers the failure contract — a peer
+  disconnect and a truncated body answer 502, a timeout answers 504, and an
+  unreachable upstream answers 502. Run it with
+  `rtk test uv run --project mcp-brain-bridge --with pytest pytest tests/test_zen_bridge.py -q`.
 
 ## Configuration
 

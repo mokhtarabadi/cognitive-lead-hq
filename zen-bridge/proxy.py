@@ -30,6 +30,8 @@ Endpoints:
 
 from __future__ import annotations
 
+import http.client
+import json
 import os
 import re
 import secrets
@@ -458,6 +460,55 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 + '"}'
             ).encode()
             self.send_response(504)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        except (ConnectionResetError, http.client.HTTPException) as exc:
+            # Peer closed the exchange mid-flight, or spoke malformed HTTP.
+            # Neither is a URLError, so without this clause the exception
+            # escapes the handler, Python closes the socket with no status
+            # line, and the caller reports "Server disconnected without
+            # sending a response". Answering keeps the README failure
+            # contract: every failure is a parseable JSON error.
+            # `json.dumps` is mandatory here, not stylistic. Exception text
+            # is arbitrary: a backslash produces an illegal JSON escape and
+            # a newline is a raw control character inside a string. Either
+            # one makes the body unparseable, which is the failure mode this
+            # handler exists to prevent. `separators` keeps the compact wire
+            # shape the other error branches already send.
+            payload = json.dumps(
+                {"error": "BadGatewayError", "message": str(exc)},
+                separators=(",", ":"),
+            ).encode()
+            self.send_response(502)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        except OSError as exc:
+            # Backstop for every remaining transport failure (TLS errors,
+            # dangling sockets, anything OSError-shaped). The clauses above
+            # stay authoritative for their own classifications: TimeoutError
+            # and URLError are OSError subclasses, so they are matched first
+            # and keep their 504 and 502 meanings.
+            # `json.dumps` is mandatory here, not stylistic. Exception text
+            # is arbitrary: a backslash produces an illegal JSON escape and
+            # a newline is a raw control character inside a string. Either
+            # one makes the body unparseable, which is the failure mode this
+            # handler exists to prevent. `separators` keeps the compact wire
+            # shape the other error branches already send.
+            payload = json.dumps(
+                {"error": "BadGatewayError", "message": str(exc)},
+                separators=(",", ":"),
+            ).encode()
+            self.send_response(502)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Connection", "close")

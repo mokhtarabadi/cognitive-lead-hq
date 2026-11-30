@@ -203,3 +203,41 @@ journal. No new env knobs. Install/restart remain Manager actions.
 - **Alternatives considered:** (a) keep the name and only document the role — rejected, the rename was a direct Manager instruction; (b) set `http_proxy` in the unit instead of bridge-specific keys — rejected, a global value would capture unrelated outbound calls made by the same process.
 - **Consequences:** the Brain -> bridge leg stays a direct loopback call even when the host sets a global proxy; only the bridge -> gateway leg can be tunnelled. Operators must use the new key names; the legacy body-cap alias stays for one cycle.
 - **Rollback:** revert the rename commit and restore the previous unit; no data or protocol change is involved.
+
+## [2026-11-30] ADR-011: peer disconnect answers 502 instead of dropping the socket
+
+- **Context:** Three Brain turns on 2026-11-30 ended in terminal
+  `PROVIDER_ERROR` with "Server disconnected without sending a response". The
+  bridge journal carried `http.client.RemoteDisconnected` tracebacks at the
+  `OPENER.open` call inside `ProxyHandler._proxy`. That handler caught
+  `HTTPError`, `URLError` and `(TimeoutError, socket.timeout)` only.
+  `RemoteDisconnected` derives from `ConnectionResetError` and
+  `http.client.HTTPException`; `IncompleteRead`, raised by `resp.read()` on a
+  truncated body, derives from `HTTPException` too. Neither is a `URLError`, so
+  both escaped, the handler died, and the socket closed with no status line —
+  the exact failure ADR-005 set out to eliminate.
+- **Decision:** Extend the catch set in `_proxy` with
+  `(ConnectionResetError, http.client.HTTPException)` answering 502
+  `BadGatewayError` in the same JSON envelope as the `URLError` path, plus an
+  `OSError` backstop answering the same envelope. Clause order stays
+  authoritative: `HTTPError`, then `URLError`, then
+  `(TimeoutError, socket.timeout)` for 504, then the peer-disconnect clause,
+  then `OSError`. `TimeoutError` and `URLError` are both `OSError` subclasses,
+  so any broader clause placed earlier would reclassify a 504 timeout as a 502
+  gateway error. `import http.client` returns to the module: the 2026-11-27
+  cleanup removed it as unused and it is used again.
+- **Consequences:** No transport exception can escape `do_POST` unseen. The
+  caller always receives a JSON status, which is the invariant the README
+  failure contract and ADR-005 already stated: never drop the socket.
+  Regression coverage lands in `tests/test_zen_bridge.py`, which also pins the
+  504 timeout classification and the 502 `URLError` classification, so a
+  future clause reorder fails the suite instead of production.
+  `socket.timeout` stays in the tuple although it is an alias of `TimeoutError`
+  since Python 3.10, because the deployed interpreter may be older.
+  The JSON envelope is built with `json.dumps`, not string concatenation,
+  because exception text can carry a backslash or a newline and either one
+  makes a hand-built envelope unparseable.
+- **Rollback:** Revert the two clauses and the `import http.client` line in
+  `zen-bridge/proxy.py`, delete `tests/test_zen_bridge.py`, copy the previous
+  file to `~/.config/opencode/zen-bridge/`, then
+  `systemctl --user restart zen-bridge`.
