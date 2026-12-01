@@ -3050,11 +3050,11 @@ def _unified_fixture_repo(tmp: Path):
 
 
 def test_unified_graph_indexes_docs_and_sql():
-    """Schema 2: markdown sections, doc links, doc-symbol edges, SQL tables."""
+    """Schema 3: markdown sections, doc links, doc-symbol edges, SQL tables."""
     import json
 
     mod = _load_context_server_hardening()
-    assert mod.GRAPH_SCHEMA_VERSION == 2
+    assert mod.GRAPH_SCHEMA_VERSION == 3
     import tempfile
 
     with tempfile.TemporaryDirectory() as td:
@@ -3063,7 +3063,7 @@ def test_unified_graph_indexes_docs_and_sql():
         assert "✅ Success" in out, out
         graphs = sorted((repo / "context-reports").glob("graph_*.json"))
         data = json.loads(graphs[-1].read_text(encoding="utf-8"))
-        assert data["graph"]["schema_version"] == 2
+        assert data["graph"]["schema_version"] == 3
         ids = {n["id"] for n in data["nodes"]}
         assert "file:README.md" in ids
         assert "sec:README.md#signup-feature" in ids
@@ -3109,7 +3109,7 @@ def test_unified_graph_natural_query_and_undirected_arrows():
         )
         assert "hops" in p.lower(), p[:500]
         stats = mod.graph_stats(project_root=str(repo))
-        assert "Schema: 2" in stats, stats
+        assert "Schema: 3" in stats, stats
 
 
 def _client_fixture_repo(tmp: Path):

@@ -4,7 +4,9 @@
 """Lite knowledge-graph: constants, parsers, build, query primitives. Stdlib-pure: no MCP imports, no registration, no import back to server."""
 
 import fnmatch
+import importlib
 import json
+import os
 import re
 import time
 import uuid
@@ -13,7 +15,9 @@ from pathlib import Path
 from fsutil import GitIgnoreFilter, collect_files
 
 
-GRAPH_SCHEMA_VERSION = 2
+# Schema 3: AST-capable symbols, fixed bare-module imports, cleaned comment and
+# SQL edges. Older graph files stay readable; only new builds carry this value.
+GRAPH_SCHEMA_VERSION = 3
 
 
 GRAPH_MAX_FILES = 600
@@ -240,6 +244,147 @@ def _read_text_capped(file_path: Path, cap: int = _GRAPH_MAX_SCAN_BYTES) -> str 
         return None
 
 
+def _find_hash_outside(line: str) -> int:
+    """Return the index of a # outside quoted strings, or -1."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for i, ch in enumerate(line):
+        if escaped:
+            escaped = False
+        elif ch == "\\" and (in_single or in_double):
+            escaped = True
+        elif ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            return i
+    return -1
+
+
+def _find_slash_outside(line: str) -> int:
+    """Return the index of a // outside quoted strings, or -1."""
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    while i < len(line) - 1:
+        ch = line[i]
+        if escaped:
+            escaped = False
+        elif ch == "\\" and (in_single or in_double):
+            escaped = True
+        elif ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "/" and line[i + 1] == "/" and not in_single and not in_double:
+            return i
+        i += 1
+    return -1
+
+
+def _find_block_outside(line: str) -> int:
+    """Return the index of /* outside quoted strings, or -1."""
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    while i < len(line) - 1:
+        ch = line[i]
+        if escaped:
+            escaped = False
+        elif ch == "\\" and (in_single or in_double):
+            escaped = True
+        elif ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "/" and line[i + 1] == "*" and not in_single and not in_double:
+            return i
+        i += 1
+    return -1
+
+
+def _mask_comment_spans(content: str, suffix: str) -> str:
+    """Blank comment and docstring characters while preserving offsets and newlines.
+
+    Link scans use the masked view so prose mentions never become code references.
+    The original content is still used for display nodes and symbol extraction.
+    """
+    chars = list(content)
+    pos = 0
+    in_block = False
+    in_docstring = False
+    doc_marker = ""
+    for line in content.split("\n"):
+        start = pos
+        end = pos + len(line)
+        span: tuple[int, int] | None = None
+        stripped = line.strip()
+        if suffix == ".py":
+            if in_docstring:
+                span = (start, end)
+                if doc_marker in line:
+                    in_docstring = False
+            elif stripped.startswith(('"""', "'''")):
+                doc_marker = '"""' if stripped.startswith('"""') else "'''"
+                span = (start, end)
+                if stripped.count(doc_marker) < 2:
+                    in_docstring = True
+            else:
+                hash_idx = _find_hash_outside(line)
+                if hash_idx >= 0:
+                    span = (start + hash_idx, end)
+        else:
+            if in_block:
+                close_idx = line.find("*/")
+                html_close = line.find("-->")
+                if close_idx >= 0:
+                    span = (start, start + close_idx + 2)
+                    in_block = False
+                elif html_close >= 0:
+                    span = (start, start + html_close + 3)
+                    in_block = False
+                else:
+                    span = (start, end)
+            else:
+                block_idx = _find_block_outside(line)
+                slash_idx = _find_slash_outside(line)
+                html_open = line.find("<!--")
+                if html_open >= 0:
+                    html_close = line.find("-->", html_open + 4)
+                    span = (
+                        start + html_open,
+                        end if html_close < 0 else start + html_close + 3,
+                    )
+                    if html_close < 0:
+                        in_block = True
+                elif block_idx >= 0:
+                    close_idx = line.find("*/", block_idx + 2)
+                    if close_idx >= 0:
+                        span = (start + block_idx, start + close_idx + 2)
+                    else:
+                        span = (start + block_idx, end)
+                        in_block = True
+                elif stripped.startswith("<!--"):
+                    html_close = line.find("-->")
+                    span = (start, end if html_close < 0 else start + html_close + 3)
+                    if html_close < 0:
+                        in_block = True
+                elif stripped.startswith("*") and not stripped.startswith("**"):
+                    span = (start, end)
+                elif slash_idx >= 0:
+                    span = (start + slash_idx, end)
+        if span is not None:
+            for idx in range(span[0], min(span[1], len(chars))):
+                if chars[idx] != "\n":
+                    chars[idx] = " "
+        pos = end + 1
+    return "".join(chars)
+
+
 def _push_graph_symbol(
     out: list[tuple[str, str, int]], seen: set[str], name: str, kind: str, lineno: int
 ) -> None:
@@ -281,7 +426,7 @@ def _scan_js_like_symbols(
             continue
 
 
-def _extract_graph_symbols(file_path: Path) -> list[tuple[str, str, int]]:
+def _extract_graph_symbols_regex(file_path: Path) -> list[tuple[str, str, int]]:
     """Return [(name, kind, line_no)] capped per file. Regex-based, deterministic.
 
     Covers backend (Python/JS/TS/Go/Java...), mobile (Kotlin fun/class/object,
@@ -517,10 +662,178 @@ def _extract_graph_symbols(file_path: Path) -> list[tuple[str, str, int]]:
     return out
 
 
+# --- Tree-sitter AST extraction: lazy, opt-in, deterministic, no LLM. ---------
+# Grammar loading reuses signatures.py so the server keeps one loader contract.
+
+_AST_LANG_IDS: dict[str, str] = {
+    ".py": "python",
+    ".java": "java",
+    ".rs": "rust",
+    ".js": "javascript",
+    ".jsx": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".go": "go",
+    ".kt": "kotlin",
+    ".kts": "kotlin",
+}
+
+_AST_SYMBOL_TYPES = frozenset(
+    {
+        "function_definition",
+        "class_definition",
+        "record_declaration",
+        "class_declaration",
+        "interface_declaration",
+        "enum_declaration",
+        "method_declaration",
+        "constructor_declaration",
+        "function_item",
+        "function_declaration",
+        "method_definition",
+        "generator_function_declaration",
+        "type_declaration",
+        "object_declaration",
+    }
+)
+_AST_DECL_KINDS = {"func", "class", "method", "interface", "enum", "type"}
+_ts_language_cache: dict[str, object] = {}
+
+
+def _ast_language(lang_id: str):
+    """Load a grammar through the shared signatures.py cache; never raise."""
+    if lang_id in _ts_language_cache:
+        return _ts_language_cache[lang_id]
+    try:
+        sig = importlib.import_module("signatures")
+        lang = sig._get_ts_language(lang_id)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - lazy grammar must never break a build
+        lang = None
+    _ts_language_cache[lang_id] = lang
+    return lang
+
+
+def _ast_runtime_info() -> dict:
+    """Record extractor selection and grammar runtime for graph provenance."""
+    mode = os.environ.get("CONTEXT_GRAPH_EXTRACTOR", "auto").strip().lower()
+    info: dict = {
+        "extractor": mode if mode in ("auto", "tree-sitter", "regex") else "auto"
+    }
+    try:
+        import tree_sitter as _ts
+
+        info["tree_sitter"] = getattr(_ts, "__version__", "unknown")
+    except Exception:  # noqa: BLE001 - provenance must degrade, never fail a build
+        info["tree_sitter"] = "unavailable"
+    return info
+
+
+def _extract_graph_symbols_ast(file_path: Path) -> list[tuple[str, str, int]] | None:
+    """Return AST declarations, or None when the grammar or parse is unavailable."""
+    lang_id = _AST_LANG_IDS.get(file_path.suffix.lower())
+    if not lang_id:
+        return None
+    lang = _ast_language(lang_id)
+    if lang is None:
+        return None
+    text = _read_text_capped(file_path)
+    if text is None:
+        return None
+    try:
+        from tree_sitter import Parser
+
+        tree = Parser(lang).parse(text.encode("utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001 - a bad parse falls back to the regex path
+        return None
+    out: list[tuple[str, str, int]] = []
+    seen: set[str] = set()
+    stack = [tree.root_node]
+    while stack and len(out) < 200:
+        node = stack.pop()
+        if node.type in ("lexical_declaration", "variable_declaration"):
+            for child in node.named_children:
+                if child.type != "variable_declarator":
+                    continue
+                name_node = child.child_by_field_name("name")
+                value_node = child.child_by_field_name("value")
+                if (
+                    name_node is not None
+                    and value_node is not None
+                    and value_node.type in ("arrow_function", "function_expression")
+                ):
+                    _push_graph_symbol(
+                        out,
+                        seen,
+                        name_node.text.decode("utf-8", errors="replace"),
+                        "func",
+                        child.start_point[0] + 1,
+                    )
+        if node.type in _AST_SYMBOL_TYPES:
+            name_node = node.child_by_field_name("name")
+            if name_node is None and node.type == "type_declaration":
+                for child in node.named_children:
+                    if child.type == "type_spec":
+                        name_node = child.child_by_field_name("name")
+                        break
+            if name_node is not None:
+                name = name_node.text.decode("utf-8", errors="replace")
+                kind = (
+                    "interface"
+                    if "interface" in node.type
+                    else "class"
+                    if any(
+                        token in node.type
+                        for token in (
+                            "class",
+                            "record",
+                            "enum",
+                            "type_declaration",
+                            "object",
+                        )
+                    )
+                    else "method"
+                    if node.type in ("method_declaration", "method_definition")
+                    else "func"
+                )
+                _push_graph_symbol(out, seen, name, kind, node.start_point[0] + 1)
+        stack.extend(reversed(node.children))
+    return out
+
+
+def _extract_graph_symbols(file_path: Path) -> list[tuple[str, str, int]]:
+    """Dispatch to AST declarations plus regex display nodes, with regex fallback."""
+    mode = os.environ.get("CONTEXT_GRAPH_EXTRACTOR", "auto").strip().lower()
+    if mode not in ("auto", "tree-sitter", "regex"):
+        mode = "auto"
+    if mode in ("auto", "tree-sitter"):
+        ast_symbols = _extract_graph_symbols_ast(file_path)
+        if ast_symbols is not None:
+            regex_symbols = _extract_graph_symbols_regex(file_path)
+            extra = [s for s in regex_symbols if s[1] not in _AST_DECL_KINDS]
+            merged = ast_symbols + extra
+            seen: set[tuple[str, str]] = set()
+            out: list[tuple[str, str, int]] = []
+            for name, kind, line in merged:
+                key = (name, kind)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append((name, kind, line))
+            return out[:200]
+    return _extract_graph_symbols_regex(file_path)
+
+
 def _extract_sql_symbols(
     file_path: Path,
 ) -> tuple[list[tuple[str, str, int]], list[str]]:
     """Return ([(table, kind, line_no)], [referenced_table, ...]). Deterministic."""
+    # SQL regexes run only on real SQL sources. A string literal in code or a
+    # prose document must never mint a table node or an EXTRACTED reference.
+    _SQL_SUFFIXES = {".sql"}
+    if Path(file_path).suffix.lower() not in _SQL_SUFFIXES:
+        return [], []
     tables: list[tuple[str, str, int]] = []
     refs: list[str] = []
     text = _read_text_capped(file_path)
@@ -659,8 +972,35 @@ def _parse_graph_imports(rel_suffix: str, content: str) -> list[str]:
     return imps[:20]
 
 
-def _resolve_import_to_rel(mod: str, from_rel: str, rel_set: set[str]) -> str | None:
-    if not mod.startswith(".") and "." not in mod and "/" not in mod:
+def _build_import_suffix_index(rels: set[str]) -> dict[str, str | None]:
+    """Map every path suffix to its indexed rel, or None when ambiguous.
+
+    Package-qualified imports such as ``com.acme.app.Foo`` name the tail of a
+    repo path (``app/src/main/java/com/acme/app/Foo.java``), not its root. This
+    index lets the resolver match that tail without guessing a source root.
+    """
+    index: dict[str, str | None] = {}
+
+    def register(key: str, rel: str) -> None:
+        if key in index and index[key] != rel:
+            index[key] = None
+        else:
+            index.setdefault(key, rel)
+
+    for rel in rels:
+        parts = rel.split("/")
+        for i in range(len(parts)):
+            register("/".join(parts[i:]), rel)
+    return index
+
+
+def _resolve_import_to_rel(
+    mod: str,
+    from_rel: str,
+    rel_set: set[str],
+    suffix_index: dict[str, str | None] | None = None,
+) -> str | None:
+    if not mod or not mod.strip(" ."):
         return None
     cand_base = mod.replace(".", "/").strip("/")
     from_dir = from_rel.rsplit("/", 1)[0] if "/" in from_rel else ""
@@ -672,6 +1012,9 @@ def _resolve_import_to_rel(mod: str, from_rel: str, rel_set: set[str]) -> str | 
         base = "/".join(parts[: max(0, len(parts) - level + 1)])
         tried.append(f"{base}/{rest}".strip("/"))
     else:
+        # Bare modules enter candidate search; stdlib names miss rel_set below.
+        if from_dir:
+            tried.append(f"{from_dir}/{cand_base}".strip("/"))
         tried.append(cand_base)
     exts = [
         ".py",
@@ -698,6 +1041,13 @@ def _resolve_import_to_rel(mod: str, from_rel: str, rel_set: set[str]) -> str | 
                 return c
         if t in rel_set:
             return t
+    if suffix_index is not None and not mod.startswith("."):
+        for ext in exts:
+            if not ext.startswith("."):
+                continue
+            hit = suffix_index.get(cand_base + ext)
+            if hit:
+                return hit
     return None
 
 
@@ -784,6 +1134,7 @@ def _build_graph_data(
     doc_pairs = doc_pairs[:cap_docs]
     rels: list[str] = [rel for rel, _path in code_pairs]
     rel_set: set[str] = set(rels)
+    import_suffix_index = _build_import_suffix_index(rel_set)
     resolved: list[Path] = [path for _rel, path in code_pairs]
     doc_rels: list[str] = []
     doc_set: set[str] = set()
@@ -798,6 +1149,7 @@ def _build_graph_data(
     links: list[dict] = []
     sym_index: dict[str, list[str]] = {}
     file_contents: dict[str, str] = {}
+    masked_contents: dict[str, str] = {}
     for rel, abs_p in zip(rels, resolved):
         nodes.append(
             {"id": f"file:{rel}", "label": rel, "file_type": "code", "source_file": rel}
@@ -808,6 +1160,7 @@ def _build_graph_data(
         except Exception:
             content = ""
         file_contents[rel] = content
+        masked_contents[rel] = _mask_comment_spans(content, Path(rel).suffix.lower())
         if Path(rel).suffix.lower() == ".sql":
             symbols, sql_refs = _extract_sql_symbols(abs_p)
             for t in sql_refs:
@@ -841,11 +1194,13 @@ def _build_graph_data(
                     "source": f"file:{rel}",
                     "target": sid,
                     "relation": "contains",
-                    "confidence": "EXTRACTED",
+                    # Display-only comment nodes never claim extracted evidence.
+                    "confidence": "INFERRED" if kind == "comment" else "EXTRACTED",
                     "source_file": rel,
                 }
             )
-            sym_index.setdefault(name, []).append(sid)
+            if kind != "comment":
+                sym_index.setdefault(name, []).append(sid)
     doc_contents: dict[str, str] = {}
     seen_section_ids: set[str] = set()
     for rel, abs_p in zip(doc_rels, doc_resolved):
@@ -928,12 +1283,12 @@ def _build_graph_data(
                 if len(seen_doc_refs) >= 40 or len(links) >= cap_nodes * 2:
                     break
     for rel in rels:
-        content = file_contents.get(rel, "")
+        content = masked_contents.get(rel, file_contents.get(rel, ""))
         if not content:
             continue
         suffix = Path(rel).suffix.lower()
         for mod in _parse_graph_imports(suffix, content):
-            tgt = _resolve_import_to_rel(mod, rel, rel_set)
+            tgt = _resolve_import_to_rel(mod, rel, rel_set, import_suffix_index)
             if tgt and tgt != rel:
                 links.append(
                     {
@@ -999,6 +1354,9 @@ def _build_graph_data(
                 break
     rationale_refs: list[tuple[str, str, str]] = []
     for rel in rels:
+        # Rationale links are a deliberate feature: Task/ADR mentions in code
+        # comments bind code to decision records. Only call and id scans use the
+        # masked view, so prose never mints a code reference.
         content = file_contents.get(rel, "")
         if not content:
             continue
@@ -1085,6 +1443,7 @@ def _build_graph_data(
         "newest_source_mtime": int(newest),
         "sources": rels + doc_rels,
     }
+    meta.update(_ast_runtime_info())
     return {"nodes": nodes, "links": pruned, "meta": meta}
 
 

@@ -324,7 +324,8 @@ def build_graph(
         f"✅ Success: Graph built for `{tgt}`.\n"
         f"📊 {len(data['nodes'])} nodes, {len(data['links'])} links in {dur:.2f}s "
         f"(schema {GRAPH_SCHEMA_VERSION}, caps files {caps.get('files')}/docs "
-        f"{caps.get('docs')}/nodes {caps.get('nodes')}).\n"
+        f"{caps.get('docs')}/nodes {caps.get('nodes')}, "
+        f"extractor {data['meta'].get('extractor', 'regex')}).\n"
         f"{coverage}\n"
         f"📁 Graph: `{json_path}`\n📁 Report: `{md_path}`"
     )
@@ -398,9 +399,9 @@ def query_graph(
 
         vec_scored: list[tuple[float, dict]] = []
         # Rank top 30 lexical candidates + sample when lexical empty (cap = 30, not 200)
-        cand_nodes = (
-            [n for _, n in scored[:30]] if scored else data.get("nodes", [])[:30]
-        )
+        # Zero lexical hits stay zero hits: a vector sample of arbitrary nodes
+        # would mask the vocabulary hint and surface comment noise as seeds.
+        cand_nodes = [n for _, n in scored[:30]]
         if cand_nodes:
             cand_texts = [
                 f"{n.get('label', '')} {n.get('source_file', '')}" for n in cand_nodes
