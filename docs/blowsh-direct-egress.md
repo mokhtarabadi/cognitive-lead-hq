@@ -10,17 +10,30 @@ docker run -d --name blowsh-singleton --restart unless-stopped \
   -v browsh-profile:/data/browsh-profile \
   -e MCP_TRANSPORT=http -e MCP_HOST=0.0.0.0 -e MCP_PORT=8107 \
   -e BROWSH_STARTUP_TIMEOUT_MS=120000 \
-  -e BROWSH_QUEUE_TIMEOUT_MS=600000 \
   -e BROWSH_REQUEST_TIMEOUT_MS=180000 \
+  -e BROWSH_QUEUE_TIMEOUT_MS=600000 \
+  -e BROWSH_RENDER_WALL_CLOCK_MS=120000 \
   -e SEARCH_DEADLINE_MS=900000 \
+  -e BROWSH_HEALTH_PROBE_TIMEOUT_MS=5000 \
+  -e BROWSH_RECYCLE_REQUESTS=100 \
+  -e BROWSH_IDLE_TIMEOUT_MS=600000 \
+  -e BROWSH_PREWARM=1 \
+  -e SEARCH_BLOCKED_ENGINE_TTL_MS=600000 \
+  -e SEARCH_FLAKY_SKIP_TTL_MS=120000 \
+  -e ENRICH_BUDGET_MS=180000 \
+  -e GUARD_DETECT=1 \
+  -e GUARD_CACHE_TTL_MS=3600000 \
+  -e CACHE_TTL_MS=300000 \
+  -e BROWSH_COLS=160 -e BROWSH_ROWS=60 \
+  -e BROWSH_PROFILE_DIR=/data/browsh-profile \
   -e BROWSH_CRASH_WINDOW_MS=60000 \
   -e BROWSH_CRASH_THRESHOLD=3 \
   -e BROWSH_CRASH_COOLDOWN_MS=30000 \
-  -e BROWSH_PROFILE_DIR=/data/browsh-profile \
-  -e BROWSH_COLS=160 -e BROWSH_ROWS=60 \
   -e PROXY_TYPE=none \
   ghcr.io/mokhtarabadi/blowsh-mcp:latest
 ```
+
+Performance notes (aligned with upstream `.env.example`): `BROWSH_PREWARM=1` warms the browser at startup for a faster first request; `BROWSH_RENDER_WALL_CLOCK_MS` aborts hung renders so they do not starve the queue; `SEARCH_FLAKY_SKIP_TTL_MS`/`ENRICH_BUDGET_MS` tune search resilience and enrichment cost; `GUARD_DETECT`/`GUARD_CACHE_TTL_MS`/`CACHE_TTL_MS` enable guard detection and render caching. Keep the budget ladder intact: `SEARCH_DEADLINE_MS >= BROWSH_QUEUE_TIMEOUT_MS + BROWSH_REQUEST_TIMEOUT_MS` and `BROWSH_QUEUE_TIMEOUT_MS >= 2 x BROWSH_REQUEST_TIMEOUT_MS`.
 
 ## Why an older image failed with any proxy
 
@@ -55,14 +68,25 @@ docker run -d --name blowsh-singleton --restart unless-stopped \
   -v browsh-profile:/data/browsh-profile \
   -e MCP_TRANSPORT=http -e MCP_HOST=0.0.0.0 -e MCP_PORT=8107 \
   -e BROWSH_STARTUP_TIMEOUT_MS=120000 \
-  -e BROWSH_QUEUE_TIMEOUT_MS=600000 \
   -e BROWSH_REQUEST_TIMEOUT_MS=180000 \
+  -e BROWSH_QUEUE_TIMEOUT_MS=600000 \
+  -e BROWSH_RENDER_WALL_CLOCK_MS=120000 \
   -e SEARCH_DEADLINE_MS=900000 \
+  -e BROWSH_HEALTH_PROBE_TIMEOUT_MS=5000 \
+  -e BROWSH_RECYCLE_REQUESTS=100 \
+  -e BROWSH_IDLE_TIMEOUT_MS=600000 \
+  -e BROWSH_PREWARM=1 \
+  -e SEARCH_BLOCKED_ENGINE_TTL_MS=600000 \
+  -e SEARCH_FLAKY_SKIP_TTL_MS=120000 \
+  -e ENRICH_BUDGET_MS=180000 \
+  -e GUARD_DETECT=1 \
+  -e GUARD_CACHE_TTL_MS=3600000 \
+  -e CACHE_TTL_MS=300000 \
+  -e BROWSH_COLS=160 -e BROWSH_ROWS=60 \
+  -e BROWSH_PROFILE_DIR=/data/browsh-profile \
   -e BROWSH_CRASH_WINDOW_MS=60000 \
   -e BROWSH_CRASH_THRESHOLD=3 \
   -e BROWSH_CRASH_COOLDOWN_MS=30000 \
-  -e BROWSH_PROFILE_DIR=/data/browsh-profile \
-  -e BROWSH_COLS=160 -e BROWSH_ROWS=60 \
   -e PROXY_TYPE=none \
   ghcr.io/mokhtarabadi/blowsh-mcp:latest
 ```

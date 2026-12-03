@@ -40,6 +40,8 @@ docker run -d --name blowsh-singleton --restart unless-stopped \
   -v browsh-profile:/data/browsh-profile \
   -e MCP_TRANSPORT=http -e MCP_HOST=0.0.0.0 -e MCP_PORT=8107 \
   -e BROWSH_PROFILE_DIR=/data/browsh-profile \
+  -e BROWSH_PREWARM=1 -e BROWSH_RENDER_WALL_CLOCK_MS=120000 \
+  -e BROWSH_HEALTH_PROBE_TIMEOUT_MS=5000 \
   -e PROXY_TYPE=none -e PROXY_BYPASS=localhost,127.0.0.1 \
   ghcr.io/mokhtarabadi/blowsh-mcp:latest
 ```
@@ -53,12 +55,14 @@ docker run -d --name blowsh-singleton --restart unless-stopped \
   -v browsh-profile:/data/browsh-profile \
   -e MCP_TRANSPORT=http -e MCP_HOST=0.0.0.0 -e MCP_PORT=8107 \
   -e BROWSH_PROFILE_DIR=/data/browsh-profile \
+  -e BROWSH_PREWARM=1 -e BROWSH_RENDER_WALL_CLOCK_MS=120000 \
+  -e BROWSH_HEALTH_PROBE_TIMEOUT_MS=5000 \
   -e PROXY_TYPE=http -e PROXY_HOST=<proxy-host> -e PROXY_PORT=<proxy-port> \
   -e PROXY_BYPASS=localhost,127.0.0.1 \
   ghcr.io/mokhtarabadi/blowsh-mcp:latest
 ```
 
-Keep the rest of the budgets (`BROWSH_*`, `SEARCH_DEADLINE_MS`) from
+Keep the rest of the budgets (`BROWSH_*`, `SEARCH_*`, guard/cache) from
 `docs/blowsh-direct-egress.md` unchanged; they are independent of egress.
 
 ## Switching or rollback
