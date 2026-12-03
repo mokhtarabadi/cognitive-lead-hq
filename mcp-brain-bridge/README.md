@@ -11,6 +11,7 @@ Brain Bridge MCP daemon: single-tool (`brain_turn`) automation path for planning
 - `capability.py` — Capability preflight mapping required tools to AVAILABLE/UNAVAILABLE.
 - `preflight.py` — Request validation (project_root must hold `tasks/`, memory binding).
 - `loop_guard.py` — Diff-hash spin guard (same hash 3x stops autopilot fix loop).
+- `jev_adapter.py` — Default-off JEV shadow routing adapter (offline, advisory only; never changes live routing).
 - `session_ledger.py` — Append-only JSONL session event ledger under `tasks/.sessions/`.
 - Per-turn artifacts: each `brain_turn` attempts to write `tasks/.sessions/<session>/brain_outputs/<resp>_<uuid>.json` (`xml_blocks` + full raw output); the result's `output_address` points at it for truncated-tail recovery. An artifact whose serialized JSON exceeds the 5 MB session byte cap is skipped before temp-file creation and yields `output_address = None` while the turn continues. Retention is capped at 50 files / 5 MB per session, oldest-first. Artifact writes and retention pruning are serialized within the bridge process (RLock); abandoned `.tmp-` files are removed before each new write.
 - `pyproject.toml` / `uv.lock` — Runtime deps and lockfile (`mcp[cli]`, stdlib-first helpers).
@@ -31,6 +32,8 @@ Brain Bridge MCP daemon: single-tool (`brain_turn`) automation path for planning
 - Request-shape evolution stays opt-in: every new Responses parameter
   ships behind a `BRAIN_SEND_*` / `BRAIN_USE_INSTRUCTIONS` switch
   defaulting to off, so default wire bytes never change silently.
+- JEV shadow adapter (`jev_adapter.py`) is default-off, offline, and advisory
+  only; it never changes live routing and never imports the live resolver.
 
 ## Transport: LiteLLM, No Retries
 

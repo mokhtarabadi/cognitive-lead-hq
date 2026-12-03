@@ -308,6 +308,15 @@ and token behavior never change under routing. Each context-ledger row
 records the selected `model` and the effective `risk_tier` (metadata only
 — never prompt text, diffs, or keys).
 
+### JEV shadow routing (default-off, offline only)
+
+`mcp-brain-bridge/jev_adapter.py` is a shadow-evaluation helper for JEV
+routing research. It is disabled by default, performs no network calls, reads
+no secrets, and never changes the model a turn uses. The pure
+`resolve_routed_model` resolver above remains the single live authority, and
+the LiteLLM transport is unchanged. A live OpenRouter-backed JEV adapter is
+out of scope and requires its own task, provider proof, and Manager restart.
+
 ## Oversized Output Path
 
 `brain_turn` measures the inline result (`output` plus `xml_blocks`) against `BRAIN_OUTPUT_INLINE_MAX` (default 50000 chars). Above the cap, `output` becomes a pointer line starting with `[brain-output]` naming the persisted artifact (`output_address`); when XML was extracted, `xml_blocks` returns empty, `block_count` reports the count, and an `[xml]` pointer line states the blocks live in the same artifact under `xml_blocks`. Below the cap, the `output` and `xml_blocks` strings keep their existing inline shape, while additive `block_count` and `diagnostics` metadata is always present. When persistence degraded and `output_address` is missing, nothing is stubbed — the inline text stays. The Hands reads the artifact with native file tools and executes the extracted blocks from it (contract in `agents/cognitive-executor.md`): full text under `full_output`, extracted blocks under `xml_blocks`. Reject turns keep the full raw output in the artifact with `block_count`, `raw_bytes`, and `diagnostics`; strict reject transcripts store a compact preview plus the artifact pointer, while semantic reject previews embed the raw text inline exactly as before. Before deciding to re-emit, the Hands runs its deterministic helper, which stays local and preserves the one-tool MCP contract. The `[brain-output]` and `[xml]` marker prefixes are part of the contract and never rename silently.

@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-03] ADR-016: Default-off JEV shadow adapter (offline, advisory only)
+
+- **Context:** Manager asked to evaluate JEV routing and implement it, with OpenRouter testing deferred. Fresh OpenRouter/TypeSafe docs confirm JEV is a typed decision model for routing, not a chat model, and that a live router adds provider, cost, and fallback concerns. No JEV component existed in this repo, and the pure tier resolver in `server.py#L2123-2250` is the live authority.
+- **Decision:** add an isolated, stdlib-only shadow adapter (`mcp-brain-bridge/jev_adapter.py`) that is disabled by default, performs no network calls, reads no secrets, and never changes live routing. The live resolver and LiteLLM transport stay untouched.
+- **Consequences:** default wire bytes and live routing are unchanged. Shadow evaluation is inert until `BRAIN_JEV_SHADOW_ENABLED` is truthy, and even then it only reports agreement metadata. A live OpenRouter-backed adapter remains out of scope and needs its own task and provider proof.
+- **Rollback:** delete `mcp-brain-bridge/jev_adapter.py` and `tests/test_jev_adapter.py` and revert the docs entries; no migration is involved.
+
 ## [2026-11-27] ADR-015: LiteLLM transport, no retries (supersedes ADR-004 and ADR-014)
 
 - **Context:** the ADRs below describe a hand-written `httpx` transport with a retry ladder, an overall deadline, a terminal-429 classifier, and a Chat Completions protocol bridge. None of that code exists any more.
