@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-03] ADR-017: Live JEV routing wired opt-in behind the pure resolver
+
+- **Context:** the shadow adapter records agreement only and never routes. The Manager ordered a real live JEV path. OpenRouter exposes JEV as a typed decision model (`typesafe/jev-1.14`) on the Decisions API, and `jev-router` as a model/effort router. Live routing adds latency, cost, and a new failure mode, so it cannot be unconditional.
+- **Decision:** `mcp-brain-bridge/jev_live.py` stays pure and transport-injected. `server.py` owns the only network call (`_jev_transport`, stdlib `urllib`) and the only credential read (`OPENROUTER_API_KEY`, never logged). `_apply_live_jev_routing` runs after `resolve_routed_model` and returns the deterministic model on every failure path: flag off, no credential, no transport, provider error, timeout, low confidence, or unknown choice.
+- **Consequences:** default wire bytes are unchanged because `BRAIN_JEV_LIVE_ENABLED` defaults off. The request payload carries only stage, risk tier, and candidate model names, never prompt text or diffs. A live change needs the flag plus a Manager restart of the singleton. The pure resolver in `server.py#L2123-2250` remains the authority and the fallback.
+- **Rollback:** unset `BRAIN_JEV_LIVE_ENABLED` for an immediate revert with no restart of the resolver path, then delete `mcp-brain-bridge/jev_live.py`, `tests/test_jev_live.py`, and the wiring block in `server.py`.
+
 ## [2026-12-03] ADR-016: Default-off JEV shadow adapter (offline, advisory only)
 
 - **Context:** Manager asked to evaluate JEV routing and implement it, with OpenRouter testing deferred. Fresh OpenRouter/TypeSafe docs confirm JEV is a typed decision model for routing, not a chat model, and that a live router adds provider, cost, and fallback concerns. No JEV component existed in this repo, and the pure tier resolver in `server.py#L2123-2250` is the live authority.

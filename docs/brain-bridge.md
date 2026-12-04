@@ -317,6 +317,36 @@ no secrets, and never changes the model a turn uses. The pure
 the LiteLLM transport is unchanged. A live OpenRouter-backed JEV adapter is
 out of scope and requires its own task, provider proof, and Manager restart.
 
+### Live JEV routing (opt-in, default-off)
+
+`mcp-brain-bridge/jev_live.py` turns a JEV `Choice` decision into a model
+name. The module is pure and transport-injected; `server.py` owns the only
+network call and the only credential read (`OPENROUTER_API_KEY`, never
+logged). The path runs after `resolve_routed_model` and is gated by
+`BRAIN_JEV_LIVE_ENABLED`, which defaults off, so wire bytes are unchanged
+until an operator opts in and restarts the singleton.
+
+- `BRAIN_JEV_LIVE_ENABLED` — master switch; unset or blank means off.
+- `BRAIN_JEV_API_BASE` — Decisions endpoint, default `https://openrouter.ai/api/alpha/decisions`.
+- `BRAIN_JEV_MODEL` — decision model id, default `typesafe/jev-1.14`; pin a version for stable answers.
+- `BRAIN_JEV_MIN_CONFIDENCE` — confidence floor, default `0.6`.
+- `BRAIN_JEV_TIMEOUT` — call timeout in seconds, default `20`; deliberately short and independent of `BRAIN_HTTP_READ_TIMEOUT`.
+
+Every failure path returns the deterministic model unchanged: flag off, no
+credential, no transport, provider error, timeout, low confidence, or unknown
+choice. The payload carries only the stage, the risk tier, and candidate model
+names, never prompt text, diffs, or credentials. The pure resolver above stays
+authoritative and is the fallback.
+
+Live probe (2026-12-04, OpenRouter Decisions API): HTTP 200, served
+`typesafe/jev-1.14-20261014`, cost about `0.0000163` USD per call. With two
+candidates and distinct criteria text the model returned
+`muse-spark-1.3-contributor` at confidence `0.52`
+(probabilities `0.76` / `0.24`). Identical criteria text returned confidence
+`0`, so per-candidate descriptions are required. Because `0.52` is below the
+default `0.6` floor, that sample falls back; tune `BRAIN_JEV_MIN_CONFIDENCE`
+against real turns before relying on live routing.
+
 ## Oversized Output Path
 
 `brain_turn` measures the inline result (`output` plus `xml_blocks`) against `BRAIN_OUTPUT_INLINE_MAX` (default 50000 chars). Above the cap, `output` becomes a pointer line starting with `[brain-output]` naming the persisted artifact (`output_address`); when XML was extracted, `xml_blocks` returns empty, `block_count` reports the count, and an `[xml]` pointer line states the blocks live in the same artifact under `xml_blocks`. Below the cap, the `output` and `xml_blocks` strings keep their existing inline shape, while additive `block_count` and `diagnostics` metadata is always present. When persistence degraded and `output_address` is missing, nothing is stubbed — the inline text stays. The Hands reads the artifact with native file tools and executes the extracted blocks from it (contract in `agents/cognitive-executor.md`): full text under `full_output`, extracted blocks under `xml_blocks`. Reject turns keep the full raw output in the artifact with `block_count`, `raw_bytes`, and `diagnostics`; strict reject transcripts store a compact preview plus the artifact pointer, while semantic reject previews embed the raw text inline exactly as before. Before deciding to re-emit, the Hands runs its deterministic helper, which stays local and preserves the one-tool MCP contract. The `[brain-output]` and `[xml]` marker prefixes are part of the contract and never rename silently.

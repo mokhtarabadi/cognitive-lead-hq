@@ -2965,6 +2965,126 @@ def _get_read_timeout() -> float:
     return val
 
 
+# --- Live JEV routing (opt-in, default-off) -------------------------------
+# The adapter module stays pure; this section owns the only network call and
+# the only credential read. The flag defaults off, so wire bytes are unchanged
+# until an operator opts in and restarts the singleton.
+
+#: Default OpenRouter Decisions endpoint for live JEV routing.
+_JEV_DEFAULT_BASE = "https://openrouter.ai/api/alpha/decisions"
+
+#: Default JEV model id; operators pin a version to keep answers stable.
+_JEV_DEFAULT_MODEL = "typesafe/jev-1.14"
+
+
+def _jev_live_module():
+    """Import the live JEV adapter under both installed and sibling names."""
+    try:
+        from mcp_brain_bridge.jev_live import (  # type: ignore[import-not-found]
+            jev_live_enabled,
+            jev_timeout,
+            resolve_with_jev_live,
+        )
+    except ImportError:
+        from jev_live import (  # type: ignore[import-not-found]
+            jev_live_enabled,
+            jev_timeout,
+            resolve_with_jev_live,
+        )
+    return jev_live_enabled, jev_timeout, resolve_with_jev_live
+
+
+def _jev_transport():
+    """Build a stdlib HTTP transport for the JEV Decisions API.
+
+    Returns None when the live flag is off or no credential is configured, so
+    the caller falls back to the deterministic model instead of failing. The
+    credential is read here and never logged or persisted.
+    """
+    try:
+        jev_live_enabled, jev_timeout, _ = _jev_live_module()
+    except ImportError:
+        return None
+    if not jev_live_enabled():
+        return None
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        print(
+            "brain-bridge: live JEV enabled but no credential configured; "
+            "falling back to deterministic routing",
+            file=_debug_stream(),
+        )
+        return None
+    base = os.environ.get("BRAIN_JEV_API_BASE", "").strip() or _JEV_DEFAULT_BASE
+    model = os.environ.get("BRAIN_JEV_MODEL", "").strip() or _JEV_DEFAULT_MODEL
+    timeout = jev_timeout()
+
+    def _post(payload: dict) -> dict:
+        import json as _json
+        import urllib.request as _request
+
+        body = _json.dumps({"model": model, **payload}).encode("utf-8")
+        req = _request.Request(
+            _https_guard(base, "BRAIN_JEV_API_BASE"),
+            data=body,
+            headers={
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with _request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            return _json.loads(resp.read().decode("utf-8"))
+
+    return _post
+
+
+def _apply_live_jev_routing(
+    model: str,
+    candidates: list,
+    stage,
+    risk_tier,
+    descriptions: Optional[dict] = None,
+) -> str:
+    """Return the JEV-selected model, or the deterministic model on any doubt.
+
+    Never raises: every failure path returns ``model`` unchanged so live
+    routing degrades to the pure resolver.
+    """
+    try:
+        jev_live_enabled, _, resolve_with_jev_live = _jev_live_module()
+    except ImportError:
+        return model
+    if not jev_live_enabled():
+        return model
+    try:
+        transport = _jev_transport()
+    except Exception:
+        # A malformed timeout or base must never break the turn.
+        return model
+    if transport is None:
+        return model
+    try:
+        decision = resolve_with_jev_live(
+            model,
+            candidates,
+            stage,
+            risk_tier,
+            transport=transport,
+            descriptions=descriptions,
+        )
+    except Exception:
+        return model
+    chosen = (decision or {}).get("model") or model
+    if chosen != model:
+        print(
+            f"brain-bridge: live JEV routed {model} -> {chosen} "
+            f"(reason={decision.get('reason')})",
+            file=_debug_stream(),
+        )
+    return chosen
+
+
 # Max prior messages re-sent per turn. Bounds context for long tasks.
 _HISTORY_LIMIT = 40
 
@@ -4664,6 +4784,25 @@ def brain_turn(
         _get_brain_model(),
         _get_model_low(),
         _get_model_high(),
+    )
+    # Live JEV routing is opt-in and default-off. On any failure the pure
+    # resolver result above stands, so the deterministic path is authoritative.
+    _jev_low = _get_model_low()
+    _jev_high = _get_model_high()
+    _jev_default = _get_brain_model()
+    _jev_candidates: list[str] = []
+    for _name in (_jev_low, _jev_high, _jev_default):
+        if _name and _name not in _jev_candidates:
+            _jev_candidates.append(_name)
+    # Distinct criteria text gives the decision model real signal; identical
+    # text yields a flat distribution and a confidence of 0.
+    _jev_descriptions = {
+        _jev_low: "Lower-cost, faster model for routine turns.",
+        _jev_high: "Stronger, higher-capability model for hard turns.",
+        _jev_default: "Default balanced model when no tier applies.",
+    }
+    model = _apply_live_jev_routing(
+        model, _jev_candidates, stage, effective_tier, _jev_descriptions
     )
     if history_key:
         # Sessions-root visibility: one debug line per turn so a
