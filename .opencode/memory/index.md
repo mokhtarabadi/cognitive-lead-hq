@@ -18,10 +18,13 @@
 | opencode_config | global-skills-copy-excludes-docs | # Global skills copy must exclude DECISIONS.md and README.md | skills, opencode |
 | opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-29 |  |
 | opencode_config | plugin_policy_magic_compact_2026_10_02 | # OpenCode plugin policy — Smart Compact (updated 2026-11-13) |  |
-| opencode_config | shared_http_proxy_endpoint | Use http://100.74.8.111:7890 as the shared HTTP/HTTPS egress proxy for OpenChamber, blowsh, and zen-bridge. OpenChamb... |  |
+| opencode_config | proxy_client_settings_and_egress | # Final proxy consumer settings and egress decision (2026-12-06) | opencode_config, proxy, gradle, maven, psiphon, telegram, egress |
+| opencode_config | psiphon_user_mode_proxy_setup | # Psiphon user-mode proxy setup (FR device, US egress, LAN 18118/11080) - reusable install record | opencode_config, proxy, psiphon, systemd, openchamber, blowsh, tailscale |
+| opencode_config | shared_http_proxy_endpoint | # Shared HTTP egress proxy moved to Psiphon user-mode endpoint (2026-12-06) | opencode_config, proxy, psiphon, openchamber, blowsh |
 | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode, openchamber |
 | opencode_config | smart_compact_verified_2026_10_13 | # Smart Compact v0.2.1 verified live (2026-10-13, post-restart smoke test) |  |
 | opencode_config | v2_server_password_sync_2026_09_26 | # V2 server auth — managed mode only (updated 2026-10-01) |  |
+| opencode_config | warp_magicdns_proxy_switch | # WARP MagicDNS proxy is now the active egress (2026-12-06) | opencode_config, proxy, warp, magicdns, tailscale, ipv6, openchamber, blowsh |
 | project | absent-file-policy | Absent-File Policy: If a referenced core file does not exist (e.g., DESIGN.md, docs/architecture.md, docs/data_model.... |  |
 | project | fragment-edit-regenerate-workflow | # Fragment-Edit → Regenerate Workflow (Task 129, 2026-08-30) |  |
 | project | free-tier-bash-gate | # Free-tier bash gate (upstream OpenCode behavior, recorded 2026-10-17) |  |
