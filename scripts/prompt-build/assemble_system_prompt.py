@@ -109,6 +109,104 @@ STAGE_MANIFEST_SCHEMA_VERSION = 1
 #: Default directory for the generated per-stage artifacts.
 DEFAULT_STAGE_ARTIFACT_DIR = "build/stage-prompts"
 
+# ---------------------------------------------------------------------------
+# Dual-mode filtering
+# ---------------------------------------------------------------------------
+
+#: Supported prompt emission modes. ``automatic`` is the MCP Brain Bridge
+#: topology (bare unfenced XML); ``manual`` is the external-AI-Studio courier
+#: topology (fenced XML, Manager as human courier).
+VALID_MODES = ("automatic", "manual")
+
+#: Default output filename for the manual artifact.
+DEFAULT_MANUAL_OUTPUT = "system-prompt.manual.md"
+
+#: Matches a line-anchored balanced mode block, e.g.
+#:   <!--MODE:manual-->\n...body...\n<!--/MODE:manual-->
+#: Group 1 = block mode, group 2 = inner body (kept verbatim when it matches
+#: the requested mode, dropped otherwise). The leading (?:^|\n) anchor keeps
+#: the surrounding paragraph newlines in the match so kept and dropped blocks
+#: never inject blank lines or split paragraphs.
+_MODE_BLOCK_RE = re.compile(
+    r"(?:^|\n)<!--MODE:(automatic|manual)-->\n(.*?)\n<!--/MODE:\1-->(?=\n|$)",
+    re.DOTALL,
+)
+
+#: Matches any surviving mode tag (opening or closing) after filtering.
+_LEFTOVER_MODE_TAG_RE = re.compile(r"<!--/?MODE:[^>]*-->")
+
+
+def _filter_mode_blocks(text: str, mode: str) -> str:
+    """Return *text* with only the mode blocks matching *mode* kept.
+
+    A fragment may carry balanced ``<!--MODE:automatic--> ... <!--/MODE:automatic-->``
+    and ``<!--MODE:manual--> ... <!--/MODE:manual-->`` blocks. This keeps the
+    body of the block whose mode equals *mode* and drops the entire other
+    block, so a single fragment set can generate both artifacts.
+
+    Args:
+        text: Fragment text that may contain mode blocks.
+        mode: The target mode (``automatic`` or ``manual``).
+
+    Returns:
+        The text with non-matching mode blocks removed and matching blocks
+        reduced to their inner body.
+
+    Raises:
+        ValueError: if *mode* is not a valid mode, or if a malformed /
+            unclosed mode tag survives the filter.
+    """
+    if mode not in VALID_MODES:
+        raise ValueError(f"Invalid mode {mode!r}; expected one of {VALID_MODES}.")
+
+    # Validate balance/order before substitution: reject inverted, nested,
+    # or mismatched tags with a clear error.
+    stack: list = []
+    for tag_match in _LEFTOVER_MODE_TAG_RE.finditer(text):
+        token = tag_match.group(0)
+        is_close = token.startswith("<!--/MODE:")
+        prefix_len = len("<!--/MODE:") if is_close else len("<!--MODE:")
+        tag_mode = token[prefix_len : -len("-->")].strip()
+        if tag_mode not in VALID_MODES:
+            raise ValueError(
+                f"Unknown mode tag {token!r}; expected one of {VALID_MODES}."
+            )
+        if not is_close:
+            if stack:
+                raise ValueError(
+                    f"Nested mode tag {token!r}; mode blocks must not nest."
+                )
+            stack.append(tag_mode)
+        else:
+            if not stack or stack[-1] != tag_mode:
+                raise ValueError(
+                    f"Mismatched or inverted mode tag {token!r}; open stack is {stack}."
+                )
+            stack.pop()
+    if stack:
+        raise ValueError(f"Unclosed mode tag(s) {stack}; every opener needs a closer.")
+
+    def _replace(match: re.Match) -> str:
+        full = match.group(0)
+        block_mode = match.group(1)
+        body = match.group(2)
+        has_leading_nl = full.startswith("\n")
+        if block_mode == mode:
+            return ("\n" + body) if has_leading_nl else body
+        return ""
+
+    filtered = _MODE_BLOCK_RE.sub(_replace, text)
+    if filtered.startswith("\n") and not text.startswith("\n"):
+        filtered = filtered[1:]
+    leftover = _LEFTOVER_MODE_TAG_RE.search(filtered)
+    if leftover is not None:
+        raise ValueError(
+            f"Malformed or unclosed mode tag {leftover.group(0)!r} survived "
+            f"mode filtering (mode={mode!r}); every <!--MODE:...--> must be "
+            f"balanced and closed."
+        )
+    return filtered
+
 
 def _safe_include_path(rel_path: str, prompts_dir: Path) -> Path:
     """Resolve an include-marker path and enforce the prompts/ security boundary.
@@ -331,6 +429,15 @@ def _assert_resolved(fragment: str, label: str) -> None:
             f"Unresolved placeholder {unresolved.group(0)} in fragment {label} "
             f"— an include marker is missing a required PARAM."
         )
+    # Guard 3: any surviving mode tag means mode filtering did not run or a
+    # tag was malformed. Mode tags are a build-time construct and must never
+    # leak into a generated artifact.
+    leftover_mode = _LEFTOVER_MODE_TAG_RE.search(fragment)
+    if leftover_mode is not None:
+        raise ValueError(
+            f"Unresolved mode tag {leftover_mode.group(0)!r} in fragment {label} "
+            f"— a <!--MODE:...--> block is malformed or survived mode filtering."
+        )
 
 
 def _personas_dir(fragments_dir: Path) -> Path:
@@ -394,18 +501,24 @@ def persona_slice_order(personas_dir: Path) -> List[str]:
     return names
 
 
-def _read_persona_blocks(personas_dir: Path, filenames: Sequence[str]) -> List[str]:
+def _read_persona_blocks(
+    personas_dir: Path,
+    filenames: Sequence[str],
+    mode: str = "automatic",
+) -> List[str]:
     """Read persona slice files and return their verbatim block texts.
 
     Each slice holds exactly one ``<persona name="...">...</persona>`` block.
     The text is kept VERBATIM (only trailing newlines are stripped, because
     the assembler joins fragments with a single blank line). A single changed
     byte inside a persona body would change the shipped prompt, so the
-    include/placeholder guards run on every slice too.
+    include/placeholder guards run on every slice too. Mode blocks inside a
+    slice are filtered for *mode* before the guards run.
 
     Args:
         personas_dir: Directory holding the persona slice files.
         filenames: Slice filenames to read, in the order they must ship.
+        mode: The target emission mode (default ``automatic``).
 
     Returns:
         The persona block texts, in the requested order.
@@ -416,6 +529,7 @@ def _read_persona_blocks(personas_dir: Path, filenames: Sequence[str]) -> List[s
         # personas directory (no absolute paths, no '..' traversal).
         path = _safe_fragment_path(name, personas_dir)
         text = path.read_text(encoding="utf-8")
+        text = _filter_mode_blocks(text, mode)
         _assert_resolved(text, f"{PERSONAS_DIR_NAME}/{name}")
         blocks.append(text.rstrip("\n"))
     return blocks
@@ -700,11 +814,13 @@ def _build_prompt(
     filenames: Sequence[str],
     catalog_filename: str,
     persona_loader: Callable[[], Sequence[str]],
+    mode: str = "automatic",
 ) -> str:
     """Assemble the prompt text from the fragment manifest (no file writes).
 
     Shared by the full prompt and the stage artifacts: the only difference
-    between the two is the persona roster spliced into the catalog.
+    between the two is the persona roster spliced into the catalog. *mode*
+    selects which ``<!--MODE:...-->`` blocks survive (default ``automatic``).
 
     Args:
         frag_dir: Directory holding the fragment files.
@@ -716,14 +832,16 @@ def _build_prompt(
             catalog fragment is actually part of the manifest), so a fragment
             tree without a personas section assembles without touching the
             persona slices — and the per-fragment guards still fire first.
+        mode: The target emission mode (default ``automatic``).
 
     Returns:
         The assembled prompt text, terminated with a single trailing newline.
 
     Raises:
         ValueError: on an unresolved include marker or placeholder, on an
-            unsafe manifest entry, on a drifted closing tag, or when the
-            personas catalog is missing from the manifest.
+            unsafe manifest entry, on a drifted closing tag, on a surviving
+            mode tag, or when the personas catalog is missing from the
+            manifest.
     """
     # Read each fragment and resolve include markers inline.
     parts: List[str] = []
@@ -735,8 +853,10 @@ def _build_prompt(
         fragment_path = _safe_fragment_path(filename, frag_dir)
         fragment = fragment_path.read_text(encoding="utf-8")
         fragment = _resolve_includes(fragment, prompts_dir)
-        # Fail loudly on an unresolved include marker or placeholder — both
-        # would otherwise leak into the generated prompt.
+        # Keep only this mode's blocks (drops the other mode's blocks).
+        fragment = _filter_mode_blocks(fragment, mode)
+        # Fail loudly on an unresolved include marker, placeholder, or mode
+        # tag — all would otherwise leak into the generated prompt.
         _assert_resolved(fragment, filename)
         # Strip trailing whitespace from each fragment to match the
         # splitter's extraction: split_system_prompt.py produces fragments
@@ -806,6 +926,7 @@ def assemble(
     shared_dir: str = "prompts/shared",
     manifest_path: str = "prompts/manifest.txt",
     stage_manifest_path: Optional[str] = None,
+    mode: str = "automatic",
 ) -> str:
     """Assemble system-prompt.md from fragments and include markers.
 
@@ -813,7 +934,8 @@ def assemble(
     fragments_dir, resolves any include markers, splices the persona slices
     into the personas catalog, and joins all fragments with a single blank
     line. A trailing newline is appended so the output is byte-identical to
-    the pristine monolith.
+    the pristine monolith. *mode* selects which ``<!--MODE:...-->`` blocks
+    survive (default ``automatic``).
 
     Args:
         output_path: Where to write the assembled prompt (default: the real
@@ -827,6 +949,7 @@ def assemble(
             When absent it is looked up next to the fragments; when it is
             missing entirely the full prompt still assembles (the routing
             manifest only adds cross-checks there).
+        mode: The target emission mode (default ``automatic``).
 
     Returns:
         The assembled system-prompt text (also written to output_path).
@@ -856,8 +979,11 @@ def assemble(
                         list(order),
                         personas,  # type: ignore[arg-type]
                     ),
+                    mode=mode,
                 )
-        return _read_persona_blocks(personas_dir, persona_slice_order(personas_dir))
+        return _read_persona_blocks(
+            personas_dir, persona_slice_order(personas_dir), mode=mode
+        )
 
     # Read the ordered manifest.
     manifest = Path(manifest_path).read_text(encoding="utf-8").splitlines()
@@ -868,7 +994,12 @@ def assemble(
     catalog_filename = _resolve_catalog_filename(stage_manifest, filenames)
 
     assembled = _build_prompt(
-        frag_dir, prompts_dir, filenames, catalog_filename, _load_persona_blocks
+        frag_dir,
+        prompts_dir,
+        filenames,
+        catalog_filename,
+        _load_persona_blocks,
+        mode=mode,
     )
 
     # Write the assembled output.
@@ -886,12 +1017,14 @@ def assemble_stage(
     manifest_path: str = "prompts/manifest.txt",
     stage_manifest_path: Optional[str] = None,
     artifact_dir: Optional[str] = None,
+    mode: str = "automatic",
 ) -> Tuple[Path, str]:
     """Assemble one stage artifact (common fragments + the stage's personas).
 
     The artifact carries the shared COMMON core verbatim and exactly the
     persona roster the stage declares. The output is byte-stable: the same
-    sources always produce the same bytes.
+    sources always produce the same bytes. *mode* selects which
+    ``<!--MODE:...-->`` blocks survive (default ``automatic``).
 
     Args:
         stage: The stage key (e.g. "qa").
@@ -900,6 +1033,7 @@ def assemble_stage(
         manifest_path: Path to the assembly-order manifest.
         stage_manifest_path: Optional path to the stage routing manifest.
         artifact_dir: Optional override of the artifact directory.
+        mode: The target emission mode (default ``automatic``).
 
     Returns:
         A tuple of (artifact path, artifact text).
@@ -931,10 +1065,15 @@ def assemble_stage(
     stage_filenames = _stage_persona_filenames(stage, stage_manifest)
 
     def _load_persona_blocks() -> List[str]:
-        return _read_persona_blocks(personas_dir, stage_filenames)
+        return _read_persona_blocks(personas_dir, stage_filenames, mode=mode)
 
     assembled = _build_prompt(
-        frag_dir, prompts_dir, filenames, catalog_filename, _load_persona_blocks
+        frag_dir,
+        prompts_dir,
+        filenames,
+        catalog_filename,
+        _load_persona_blocks,
+        mode=mode,
     )
 
     out = stage_artifact_path(stage, stage_manifest, artifact_dir)
@@ -951,6 +1090,7 @@ def assemble_stages(
     manifest_path: str = "prompts/manifest.txt",
     stage_manifest_path: Optional[str] = None,
     artifact_dir: Optional[str] = None,
+    mode: str = "automatic",
 ) -> List[Tuple[Path, str]]:
     """Assemble the artifacts of every declared stage (or of a subset).
 
@@ -961,6 +1101,7 @@ def assemble_stages(
         manifest_path: Path to the assembly-order manifest.
         stage_manifest_path: Optional path to the stage routing manifest.
         artifact_dir: Optional override of the artifact directory.
+        mode: The target emission mode (default ``automatic``).
 
     Returns:
         A list of (artifact path, artifact text) tuples, in manifest order.
@@ -992,6 +1133,7 @@ def assemble_stages(
             manifest_path=manifest_path,
             stage_manifest_path=str(manifest_file),
             artifact_dir=artifact_dir,
+            mode=mode,
         )
         for stage in selected
     ]
@@ -1004,8 +1146,9 @@ def check_freshness(
     manifest_path: str = "prompts/manifest.txt",
     stage_manifest_path: Optional[str] = None,
     artifact_dir: Optional[str] = None,
+    manual_output_path: str = DEFAULT_MANUAL_OUTPUT,
 ) -> int:
-    """Fail when the shipped full prompt or any stage artifact is not current.
+    """Fail when the shipped full prompt, manual prompt, or stage artifact is stale.
 
     Regeneration is the only honest definition of fresh: a version string can
     agree while a fragment edit went unpropagated. Everything is rebuilt into
@@ -1034,6 +1177,7 @@ def check_freshness(
             shared_dir=shared_dir,
             manifest_path=manifest_path,
             stage_manifest_path=str(manifest_file),
+            mode="automatic",
         )
         shipped_full = Path(output_path)
         if not shipped_full.is_file():
@@ -1044,6 +1188,25 @@ def check_freshness(
                 "assemble_system_prompt.py)"
             )
 
+        # The manual artifact is a first-class release output: gate it too.
+        rebuilt_manual = tmp_dir / DEFAULT_MANUAL_OUTPUT
+        assemble(
+            output_path=str(rebuilt_manual),
+            fragments_dir=fragments_dir,
+            shared_dir=shared_dir,
+            manifest_path=manifest_path,
+            stage_manifest_path=str(manifest_file),
+            mode="manual",
+        )
+        shipped_manual = Path(manual_output_path)
+        if not shipped_manual.is_file():
+            offenders.append(f"missing manual prompt: {manual_output_path}")
+        elif shipped_manual.read_bytes() != rebuilt_manual.read_bytes():
+            offenders.append(
+                f"stale manual prompt: {manual_output_path} (regenerate: "
+                "assemble_system_prompt.py --mode manual)"
+            )
+
         built = assemble_stages(
             stages=declared,
             fragments_dir=fragments_dir,
@@ -1051,6 +1214,7 @@ def check_freshness(
             manifest_path=manifest_path,
             stage_manifest_path=str(manifest_file),
             artifact_dir=str(tmp_dir / "stages"),
+            mode="automatic",
         )
         expected_by_dir: Dict[Path, set[str]] = {}
         for stage, (rebuilt_path, _rebuilt_text) in zip(declared, built):
@@ -1072,7 +1236,10 @@ def check_freshness(
     for line in offenders:
         print(f"CHECK FAILED: {line}", file=sys.stderr)
     if not offenders:
-        print(f"check: full prompt and {len(declared)} stage artifacts are current")
+        print(
+            f"check: full prompt, manual prompt and {len(declared)} stage "
+            "artifacts are current"
+        )
     return len(offenders)
 
 
@@ -1143,12 +1310,31 @@ def main() -> None:
         help="Path to the stage routing manifest (default: "
         "prompts/stage-manifest.json).",
     )
+    parser.add_argument(
+        "--mode",
+        choices=VALID_MODES,
+        default="automatic",
+        help="Emission mode: 'automatic' (MCP bridge, bare XML) or "
+        "'manual' (AI Studio courier, fenced XML). Default: automatic. "
+        "When '--mode manual' is given without '--output', the manual "
+        "artifact (system-prompt.manual.md) is written.",
+    )
+    parser.add_argument(
+        "--manual-output",
+        default=DEFAULT_MANUAL_OUTPUT,
+        help="Manual artifact path used by --check (default: system-prompt.manual.md).",
+    )
     args = parser.parse_args()
 
     if args.stage and args.stages:
         parser.error("--stage and --stages are mutually exclusive.")
     if args.check and (args.stage or args.stages):
         parser.error("--check cannot combine with --stages/--stage.")
+    if args.mode == "manual" and (args.stage or args.stages):
+        parser.error(
+            "--mode manual cannot combine with --stages/--stage; the "
+            "manual artifact is the full prompt only."
+        )
 
     if args.check:
         raise SystemExit(
@@ -1159,6 +1345,7 @@ def main() -> None:
                 manifest_path=args.manifest,
                 stage_manifest_path=args.stage_manifest,
                 artifact_dir=args.stage_dir,
+                manual_output_path=args.manual_output,
             )
         )
 
@@ -1172,19 +1359,26 @@ def main() -> None:
             manifest_path=args.manifest,
             stage_manifest_path=args.stage_manifest,
             artifact_dir=args.stage_dir,
+            mode=args.mode,
         )
         for path, text in written:
             print(f"Assembled stage artifact {len(text)} bytes -> {path}")
         return
 
+    # Manual mode without an explicit --output writes the manual artifact.
+    output_path = args.output
+    if args.mode == "manual" and args.output == "system-prompt.md":
+        output_path = DEFAULT_MANUAL_OUTPUT
+
     result = assemble(
-        output_path=args.output,
+        output_path=output_path,
         fragments_dir=args.fragments_dir,
         shared_dir=args.shared_dir,
         manifest_path=args.manifest,
         stage_manifest_path=args.stage_manifest,
+        mode=args.mode,
     )
-    out = Path(args.output)
+    out = Path(output_path)
     print(f"Assembled {len(result)} bytes -> {out}")
 
 

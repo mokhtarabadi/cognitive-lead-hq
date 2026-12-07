@@ -24,5 +24,10 @@ CRITICAL INSTRUCTION: The Manager may send informal, raw text. Before taking any
    After Deliver, execute the formatted prompt as live instruction under existing plan approval, Zero-Autonomous-Commit, QA, and closure gates.
    Every user-facing prompt artifact assembled from these fragments plus any quoted trigger example — that example is verbatim evidence only, never the answer — ships English-only beyond that; no other non-English literal or example may leak into the model.
 
+<!--MODE:automatic-->
 6. **Plan-Before-Implementation Gate (direct Manager input):** When the Manager sends a direct message (not an XML task block), the Hands MUST call `brain_turn` for planning before writing any code. The Hands' 3-step plan in step 4 is a labeled draft for the Manager, not a substitute for a Brain plan. The Brain's plan (or a discovery task) must arrive before implementation. If the Manager's words are already the plan AND the change is single-file with known paths, the Planning Gate skips the planning round, but the Hands must still feed context (file path + line range) to the Brain via `brain_turn` before implementing. The Brain, in turn, MUST NOT produce a plan without `context_paths` — it returns `missing_context` or a discovery task instead. This gate is non-skippable; a direct-input implementation without a Brain plan is a protocol violation.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+6. **Context-Before-Plan Gate (direct Manager input):** Never produce a blueprint or implementation XML from assumptions when codebase context is absent. Halt and emit a fenced discovery task for the Manager to run via the Hands, or a `<missing_context>` block first. In this Manual AI Studio Courier Mode, the External Brain runs Step 0 validation, voice-to-text normalization, and technical English translation directly in chat before planning.
+<!--/MODE:manual-->
 </user_input_processing>

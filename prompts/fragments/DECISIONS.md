@@ -163,3 +163,10 @@ Rollback: Restore the Brain-owned automatic-mode overrides and remove the corres
 - **Decision:** Register a Brain orchestration skill that distills the deployed contract. Its authority wording names the deployed runbook and stage manifest rather than HQ repository paths after the portability rule check.
 - **Consequences:** Agents and downstream projects can load one skill to plan, implement, brainstorm, test, review, and close work without inventing tools or bypassing approval gates.
 - **Rollback:** Remove the registry row and template, decrement the version marker, regenerate prompts, and re-run the registry and portability tests.
+
+## [2026-12-06] ADR-018: Dual-mode fragments via balanced MODE blocks
+
+- **Context:** Manual mode was words-only with no first-class artifact; fragments hard-coded `brain_turn` and bare XML in both modes, so external web Brains could not work first-class.
+- **Decision:** Add balanced `<!--MODE:automatic--> ... <!--/MODE:automatic-->` and `<!--MODE:manual--> ... <!--/MODE:manual-->` blocks to fragments and personas. The assembler's `--mode` filter keeps only the matching block. `13-constraints.md` adds the manual Executive Technical Output Contract (Gemini-structured, high-density, fenced XML handoffs). Version bumped 9.98.0 → 9.99.0.
+- **Consequences:** One fragment set generates both artifacts with zero leaked mode tags; automatic byte-identity is preserved; manual mode is a first-class courier prompt.
+- **Rollback:** Revert fragment edits and the assembler `--mode` filter to 9.98.0, regenerate, and drop `system-prompt.manual.md`.

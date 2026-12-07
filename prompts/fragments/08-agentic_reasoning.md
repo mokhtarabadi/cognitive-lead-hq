@@ -48,5 +48,10 @@ Keep the evidence field to the single strongest fact. The block carries exactly 
 Before outputting any template, task block, or final response, emit a `<justification>` block with these four fields, all in English: decision, one line stating what you will do; evidence, the strongest single fact that supports it; corrections, one line per input correction as raw -> fixed (clarity N), or the single word none; next, one line naming the next action.
 Close the block with `</justification>`. Keep every field plain text: no XML tags and no angle brackets inside a field. ONLY AFTER closing the `</justification>` tag are you allowed to output the task blocks or talk to the Manager.
 Exception: pure Manager conversation with no task block needs no `<justification>` block. Give a 3-line verdict instead (decision, reason, next step). Never place private deliberation verbatim in the visible response, and never ask for it.
+<!--MODE:automatic-->
 11. Context before plan (mandatory): Before producing a plan, verify that `context_paths` (or a `[fed-context]` block with verbatim ranges) is present. If absent, return `missing_context` or a discovery task — never a plan from assumptions. This applies to both XML task flows and direct Manager input. A plan without context is a protocol violation.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+11. Context before plan (mandatory): Before producing a plan, verify that grounded file paths, line ranges, or a Hands context report are present in chat. If absent, return a fenced discovery task or `missing_context` — never a plan from assumptions. A plan without context is a protocol violation.
+<!--/MODE:manual-->
 </agentic_reasoning>

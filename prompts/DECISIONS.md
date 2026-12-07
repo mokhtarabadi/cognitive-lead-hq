@@ -22,3 +22,10 @@
 - **Decision:** Treat the full prompt and every declared stage artifact as one release set. Regenerate both, compare exact bytes with the freshness gate, and deploy both. Generated stage files remain ignored; the executable gate is the enforcement.
 - **Consequences:** A release that skips stage regeneration now fails loudly. Stage scoping survives while artifacts are fresh, and a stale artifact can no longer override the current full prompt.
 - **Rollback:** Revert the gate and release-script changes, decrement the version marker, and regenerate from the current fragments.
+
+## [2026-12-06] ADR-004: Dual-mode prompt assembly (`--mode manual|automatic`)
+
+- **Context:** Manual AI Studio courier mode was a words-only prompt state with no first-class artifact; the shipped `system-prompt.md` forbade fenced XML and Manager ferrying in both modes, so external web Brains could not work first-class.
+- **Decision:** Parameterize the assembler with `--mode manual|automatic` and balanced `<!--MODE:...-->` blocks in fragments/personas. `automatic` generates `system-prompt.md` + stage artifacts (bare XML, `brain_turn`); `manual` generates `system-prompt.manual.md` (fenced XML, human courier, Executive Technical Output Contract). `--check` gates both prompts and all stage artifacts. Version bumped 9.98.0 → 9.99.0.
+- **Consequences:** Both topologies ship from one fragment set with zero leaked mode tags; the bridge stays the single automation path for automatic mode; manual mode is a first-class generated artifact.
+- **Rollback:** Revert fragment/assembler edits to 9.98.0 sources, regenerate `system-prompt.md` + stage artifacts, drop `system-prompt.manual.md`, and re-run the suite.

@@ -72,6 +72,18 @@ prompts/
    Every version change to `system-prompt.md` must be reflected in the fragment
    source (not by hand-editing the generated file).
 
+5. **Dual-mode assembly:** fragments carry balanced
+   `<!--MODE:automatic-->…<!--/MODE:automatic-->` and
+   `<!--MODE:manual-->…<!--/MODE:manual-->` blocks. The assembler's `--mode`
+   filter keeps only the matching block:
+
+   ```bash
+   python3 scripts/prompt-build/assemble_system_prompt.py                 # automatic → system-prompt.md
+   python3 scripts/prompt-build/assemble_system_prompt.py --stages        # automatic stage artifacts
+   python3 scripts/prompt-build/assemble_system_prompt.py --mode manual   # manual → system-prompt.manual.md
+   python3 scripts/prompt-build/assemble_system_prompt.py --check         # gate both prompts + stages
+   ```
+
 ## How It Works
 
 - **`scripts/prompt-build/split_system_prompt.py`** — the disassembler. Reads

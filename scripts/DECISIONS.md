@@ -29,3 +29,10 @@
 - **Decision:** Add an exact-byte freshness check that rebuilds into a temporary tree. The release script regenerates the full prompt and all stage artifacts, runs the check before deployment, then copies and compares the complete set.
 - **Consequences:** Missing or drifted stage artifacts block a release. Generated files stay out of Git, and a failed comparison halts under strict shell mode.
 - **Rollback:** Remove the check mode and release-script gate, restore the prior deploy block, and regenerate the full prompt from fragments.
+
+## [2026-12-06] ADR-005: Assembler `--mode manual|automatic` and manual artifact freshness
+
+- **Context:** Manual AI Studio courier mode needed a first-class generated artifact, but the assembler had a single automatic output and no manual mode.
+- **Decision:** Add `--mode {automatic,manual}` (default automatic) and `--manual-output` (default `system-prompt.manual.md`) to `assemble_system_prompt.py`. A `_filter_mode_blocks` step keeps only the matching `<!--MODE:...-->` blocks per fragment and persona slice; `_assert_resolved` rejects any surviving mode tag. `check_freshness` rebuilds and byte-compares the full prompt, the manual prompt, and every stage artifact. `--mode manual` with `--stages`/`--stage` is rejected.
+- **Consequences:** Both prompts and all stage artifacts are release-gated; mode tags never leak; automatic output stays byte-identical.
+- **Rollback:** Remove the `--mode`/`--manual-output` flags and mode filtering, restore the single-output assembler, and regenerate.

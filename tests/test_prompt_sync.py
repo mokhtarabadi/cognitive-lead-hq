@@ -12,7 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts" / "prompt-build"))
+from assemble_system_prompt import _filter_mode_blocks
+
 SHIPPED = REPO / "system-prompt.md"
 FRAGMENT_01 = REPO / "prompts" / "fragments" / "01-system_version.md"
 ASSEMBLER = REPO / "scripts" / "prompt-build" / "assemble_system_prompt.py"
@@ -48,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.98.0"
+    assert shipped == "9.99.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -374,9 +379,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_98_0():
+def test_shipped_prompt_version_is_9_99_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.98.0" in prompt
+    assert "9.99.0" in prompt
 
 
 def test_openui_validity_gate_in_executor_and_fragment():
@@ -723,14 +728,77 @@ def test_unified_brain_turn_topology():
     )
     assert "never as a manual copy-paste courier" in role_text
     assert "exclusively via `mcp-brain-bridge` (`brain_turn`)" in role_text
-    for path in (REPO / "prompts" / "fragments").glob("*.md"):
+    paths = list((REPO / "prompts" / "fragments").glob("*.md")) + list(
+        (REPO / "prompts" / "fragments" / "personas").glob("*.md")
+    )
+    for path in paths:
         content = path.read_text(encoding="utf-8")
-        assert "External Brain in web chat" not in content, (
-            f"Manual courier remnant in {path.name}"
+        # Stack-based order/nesting validator: reject close-before-open,
+        # nested mode tags, and mismatched modes.
+        stack = []
+        for m in re.finditer(r"<!--/?MODE:(automatic|manual)-->", content):
+            token = m.group(0)
+            if token.startswith("<!--/MODE:"):
+                mode = m.group(1)
+                if not stack or stack[-1] != mode:
+                    raise AssertionError(
+                        f"Mismatched/closed-before-open MODE tag in {path.name}: {token}"
+                    )
+                stack.pop()
+            else:
+                stack.append(m.group(1))
+        assert not stack, f"Unclosed MODE tag in {path.name}: {stack}"
+
+
+def test_manual_prompt_courier_and_fenced_xml():
+    """The manual artifact must be a courier, fenced-XML prompt with no
+    automatic-only transport assumptions and no leaked MODE tags."""
+    manual = _read(REPO / "system-prompt.manual.md")
+    assert "<system_version>9.99.0</system_version>" in manual
+    assert "<!--MODE:" not in manual
+    assert "<!--/MODE:" not in manual
+    assert "Executive Technical Output Contract" in manual
+    assert "```xml" in manual
+    for automatic_only in (
+        "never as a manual copy-paste courier",
+        "exclusively via `mcp-brain-bridge` (`brain_turn`)",
+        "QA/review chained via `brain_turn`.",
+        "invoke a revised-plan `brain_turn`",
+        "Manager-Facing Concision Contract",
+        "Stop at the QA chain.",
+    ):
+        assert automatic_only not in manual, (
+            f"automatic-only phrase leaked into manual prompt: {automatic_only}"
         )
-        assert "Manager acts as the human courier" not in content, (
-            f"Manual courier remnant in {path.name}"
-        )
+    shipped = _read(SHIPPED)
+    for broken in (
+        "\n Only produce",
+        "\n Instruct the Hands",
+        "\n **Machine-Readable",
+        "\n Match approval",
+    ):
+        assert broken not in shipped, f"broken line in automatic: {broken!r}"
+        assert broken not in manual, f"broken line in manual: {broken!r}"
+
+
+def test_assembler_manual_output_matches_shipped(tmp_path):
+    """`--mode manual` must reproduce the committed manual artifact byte-for-byte."""
+    manual_out = tmp_path / "system-prompt.manual.md"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ASSEMBLER),
+            "--mode",
+            "manual",
+            "--output",
+            str(manual_out),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO),
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert manual_out.read_bytes() == (REPO / "system-prompt.manual.md").read_bytes()
 
 
 def test_capability_exact_grants_memory_tools():
@@ -882,13 +950,18 @@ def test_approval_literal_single_home():
 
 
 def test_worked_examples_contain_literal_task_block():
-    """The G1 examples are real blocks, not a description of blocks (V2)."""
+    """The G1 examples are real blocks, not a description of blocks (V2).
+
+    Dual-mode: 2 automatic (unwrapped) + 2 manual (fenced) examples.
+    """
     text = _read(FRAGMENT_09)
     assert "<worked_examples>" in text
     section = text.split("<worked_examples>")[1].split("</worked_examples>")[0]
-    assert section.count("<hands_implementation_task>") == 2
-    assert section.count("</hands_implementation_task>") == 2
+    assert section.count("<hands_implementation_task>") == 4
+    assert section.count("</hands_implementation_task>") == 4
     assert "require_recipient" in section
+    assert section.count("```xml") >= 1
+    assert section.count("````xml") >= 1
 
 
 def test_executor_has_no_hand_move_of_backlog_task():
@@ -1120,3 +1193,38 @@ def test_concision_contract_mirrored_in_all_surfaces():
         if needle in path.read_text(encoding="utf-8")
     )
     assert hits == ["13-constraints.md"], f"unexpected concision copies: {hits}"
+
+
+def test_filter_mode_blocks_invalid_mode_raises():
+    with pytest.raises(ValueError):
+        _filter_mode_blocks("body", "invalid")
+
+
+def test_filter_mode_blocks_mismatched_tags_raises():
+    with pytest.raises(ValueError):
+        _filter_mode_blocks("<!--MODE:manual-->x<!--/MODE:automatic-->", "manual")
+
+
+def test_filter_mode_blocks_inverted_tags_raises():
+    with pytest.raises(ValueError):
+        _filter_mode_blocks("<!--/MODE:manual-->x<!--MODE:manual-->", "manual")
+
+
+def test_filter_mode_blocks_unclosed_raises():
+    with pytest.raises(ValueError):
+        _filter_mode_blocks("<!--MODE:manual-->x", "manual")
+
+
+def test_filter_mode_blocks_matching_body_exact():
+    text = "<!--MODE:manual-->\nhello\n<!--/MODE:manual-->"
+    assert _filter_mode_blocks(text, "manual") == "hello"
+
+
+def test_filter_mode_blocks_line_anchored_no_extra_blanks():
+    text = "para one.\n<!--MODE:manual-->\nhello\n<!--/MODE:manual-->\npara two."
+    assert _filter_mode_blocks(text, "manual") == "para one.\nhello\npara two."
+    dropped = "para one.\n<!--MODE:automatic-->\nbye\n<!--/MODE:automatic-->\npara two."
+    assert _filter_mode_blocks(dropped, "manual") == "para one.\npara two."
+    leading = "<!--MODE:automatic-->\nbye\n<!--/MODE:automatic-->\npara two."
+    assert _filter_mode_blocks(leading, "manual") == "para two."
+    assert _filter_mode_blocks(leading, "manual").startswith("para")

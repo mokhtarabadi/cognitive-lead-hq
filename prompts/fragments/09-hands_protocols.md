@@ -18,7 +18,13 @@
 </execution_phase>
 
   <summary_phase>
-    HANDS INSTRUCTION: Once the report is generated, STOP. Do not implement anything. Output the discovery findings along with the machine-readable manifest from the report, preserving its exact structure: `### Context Manifest`, a `Tree:` line naming the persisted tree report, then `Context-Paths:`, then one `- path/to/file.ext#Lstart-end` entry per path. The `Tree:` value is what fills the `tree=<path>` slot of this turn's audit line. Feed these paths directly via `brain_turn(context_paths=[...])` under the active session thread; the Manager never ferries context.
+    HANDS INSTRUCTION: Once the report is generated, STOP. Do not implement anything. Output the discovery findings along with the machine-readable manifest from the report, preserving its exact structure: `### Context Manifest`, a `Tree:` line naming the persisted tree report, then `Context-Paths:`, then one `- path/to/file.ext#Lstart-end` entry per path. The `Tree:` value is what fills the `tree=<path>` slot of this turn's audit line.
+<!--MODE:automatic-->
+    Feed these paths directly via `brain_turn(context_paths=[...])` under the active session thread; the Manager never ferries context.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+    Present the saved `context-reports/*.md` path and the Context-Paths manifest to the Manager for pasting into the external Brain; use fast batched `custom_context` calls without slow multi-subagent `edit`-stitching.
+<!--/MODE:manual-->
 </summary_phase>
 </hands_discovery_task>
 ```
@@ -68,10 +74,18 @@
     HANDS INSTRUCTION: Follow the finalization sequence in `cognitive-executor` agent.
     1. Review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why.
     2. Execute the atomic QA transition: move task file to `tasks/qa/` via `custom_context_qa_transition`.
+<!--MODE:automatic-->
     3. The Hands invokes the QA/review `brain_turn` itself under the active session thread — `[QA Engineer], please perform adversarial testing.` for logic, backend, or state changes, `[Code Reviewer], please perform the final review.` for documentation, CSS, or trivial changes. The Manager only gates approvals and Relay questions, never ferries task text. In autopilot, the Hands invokes each next `brain_turn` under the same `task_id` (re-QA after fixes, then Reviewer); the Manager never ferries task text.
     4. Output EXACTLY this message to the Manager:
        "Task implemented, reasoning logged, Git diff injected, and QA/review chained via `brain_turn`."
     5. After the QA/review `brain_turn` is invoked and the exact completion message is output, you are DONE.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+    3. Present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` for logic, backend, or state changes, `[Code Reviewer], please perform the final review.` for documentation, CSS, or trivial changes — for the Manager to paste into the external Brain.
+    4. Output EXACTLY this message to the Manager:
+       "Task implemented, reasoning logged, Git diff injected; QA/review prompt ready for the external Brain."
+    5. After the QA/review prompt is presented and the exact completion message is output, you are DONE.
+<!--/MODE:manual-->
   </summary_phase>
 </hands_implementation_task>
 ```
@@ -89,7 +103,13 @@
 </discovery_phase>
 
   <conditional_implementation_phase>
-    HANDS INSTRUCTION: IF the discovery context confirms the expected architecture and files listed below, THEN proceed with the implementation steps. OTHERWISE, HALT after discovery and invoke a revised-plan `brain_turn` yourself with the discovery manifest via `context_paths=[...]` for Orchestrator review.
+    HANDS INSTRUCTION: IF the discovery context confirms the expected architecture and files listed below, THEN proceed with the implementation steps.
+<!--MODE:automatic-->
+    OTHERWISE, HALT after discovery and invoke a revised-plan `brain_turn` yourself with the discovery manifest via `context_paths=[...]` for Orchestrator review.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+    OTHERWISE, HALT after discovery, output the saved context-report path and Context-Paths manifest for the Manager, and do NOT proceed to implementation.
+<!--/MODE:manual-->
 
     [EXPECTED FILES/ARCHITECTURE]
 
@@ -100,8 +120,14 @@
 
   <summary_phase>
     HANDS INSTRUCTION:
+<!--MODE:automatic-->
     1. If you HALTED after discovery (architecture mismatch): STOP. Do not implement anything. First invoke a revised-plan `brain_turn` yourself under the active session thread, feeding the discovery report manifest via `context_paths=[...]`; then output exactly:
        "Discovery complete but architecture mismatch detected. Revised-plan `brain_turn` chained with the discovery manifest."
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+    1. If you HALTED after discovery (architecture mismatch): STOP. Do not implement anything. Present the saved context-report path and Context-Paths manifest to the Manager for the external Brain, then output exactly:
+       "Discovery complete but architecture mismatch detected. Context report ready for the external Brain."
+<!--/MODE:manual-->
     2. If implementation completed successfully: Follow the standard finalization sequence — before calling `lint_task_file`, review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why. Then call the `lint_task_file` MCP tool (from the `lint` server) on the active task file. If lint fails, fix the structural issues before proceeding.
      2b. Parallel check: inspect `git diff --cached --name-only` (read-only). If files outside your task are staged, call `custom_context_unstage_files` with exactly those files first — never stage or carry another task's files.
      3. Execute the atomic QA transition:
@@ -109,10 +135,18 @@
        - `task_file_path`: "tasks/in-progress/<task-name>.md"
        - `modified_files`: [<modified_file_1>, <modified_file_2>, ...]
        This atomically moves the task file to `tasks/qa/`, updates the `**File:**` header, stages your modified code, and injects the git diff in one operation.
+<!--MODE:automatic-->
      4. The Hands invokes the QA/review `brain_turn` itself under the active session thread — `[QA Engineer], please perform adversarial testing.` for logic, backend, or state changes, `[Code Reviewer], please perform the final review.` for documentation, CSS, or trivial changes. The Manager only gates approvals and Relay questions, never ferries task text. In autopilot, the Hands invokes each next `brain_turn` under the same `task_id` (re-QA after fixes, then Reviewer); the Manager never ferries task text.
      5. Then output exactly:
        "Combined task complete: discovery verified, implementation applied, Git diff injected, and QA/review chained via `brain_turn`."
      6. After the QA/review `brain_turn` is invoked and the exact completion message is output, you are DONE.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+     4. Present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` or `[Code Reviewer], please perform the final review.` — for the external Brain.
+     5. Then output exactly:
+       "Combined task complete: discovery verified, implementation applied, Git diff injected; QA/review prompt ready for the external Brain."
+     6. After the QA/review prompt is presented and the exact completion message is output, you are DONE.
+<!--/MODE:manual-->
 </summary_phase>
 </hands_combined_task>
 ```
@@ -121,9 +155,15 @@
 
 <worked_examples>
 
+<!--MODE:automatic-->
 Both examples below are prompt text rather than emitted tasks, so their outer blocks are shown unwrapped. When you emit a task whose body itself carries a fenced code block, as the second example's body does, wrap the outer block in four backticks so the inner fence survives parsing.
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+Both examples below are prompt text rather than emitted tasks. In manual courier mode, show Example A inside a ```xml fence and Example B (whose body contains an inner Python block) inside a four-backtick ````xml fence, so the Manager can copy each cleanly. Few-shot formatting stays consistent across both examples.
+<!--/MODE:manual-->
 
-Example A, a three-step documentation task, shown complete:
+<!--MODE:automatic-->
+Example A, a three-step documentation task, shown complete (automatic: unwrapped XML, Hands chains QA via `brain_turn`):
 
 <hands_implementation_task>
 
@@ -238,16 +278,78 @@ HANDS INSTRUCTION: Record every command with its exit code in `## Verification E
 </summary_phase>
 
 </hands_implementation_task>
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+Example A-M, a three-step documentation task in manual courier mode, shown fenced for single-click copy:
+
+```xml
+<hands_implementation_task>
+<!--INCLUDE:shared/validation-phase.md|NEXT_PHASE=Context-->
+
+  <context_phase>
+    HANDS INSTRUCTION: Load the `kanban-lifecycle` skill. This task edits documentation only.
+  </context_phase>
+
+  <execution_phase>
+    - [ ] **Step 1:** In `docs/setup.md` under `## Prerequisites`, add the bullet `- Node.js 20 or newer`.
+    - [ ] **Step 2:** In `docs/setup.md` under `## Install`, add the bullet `- Run pnpm install once after cloning.`.
+    - [ ] **Step 3:** Update `CHANGELOG.md` by Parse-Then-Append with one entry naming `docs/setup.md`.
+  </execution_phase>
+
+  <summary_phase>
+    HANDS INSTRUCTION: Record all verification commands with exit codes in `## Verification Evidence`. Present the `tasks/qa/<task>.md` path to the Manager with the fenced `[QA Engineer], please perform adversarial testing.` prompt for the external Brain.
+  </summary_phase>
+
+</hands_implementation_task>
+```
+
+Example B-M, a five-step code task in manual courier mode (body contains an inner Python fence, so the outer block uses four backticks):
+
+````xml
+<hands_implementation_task>
+<!--INCLUDE:shared/validation-phase.md|NEXT_PHASE=Context-->
+
+  <context_phase>
+    HANDS INSTRUCTION: Load `testing-verification`. The change adds a regression test.
+  </context_phase>
+
+  <execution_phase>
+    - [ ] **Step 1:** Add `test_notifier_rejects_empty_recipient` to `tests/test_notifier.py` and confirm it fails first.
+    - [ ] **Step 2:** Add this guard at the top of the dispatch path:
+
+```python
+def require_recipient(recipient: str) -> None:
+    if not recipient or not recipient.strip():
+        raise ValueError("recipient must not be empty")
+```
+
+    - [ ] **Step 3:** Call `require_recipient(recipient)` as the first statement of `dispatch`.
+    - [ ] **Step 4:** Run the regression suite and record exit 0.
+    - [ ] **Step 5:** Update `src/notifications/README.md` with one line naming the guard.
+  </execution_phase>
+
+  <summary_phase>
+    HANDS INSTRUCTION: Record every command with its exit code in `## Verification Evidence`. Present the `tasks/qa/<task>.md` path to the Manager with the fenced `[Code Reviewer], please perform the final review.` prompt for the external Brain.
+  </summary_phase>
+
+</hands_implementation_task>
+````
+<!--/MODE:manual-->
 
 </worked_examples>
 
 MANAGER-FACING RENDER CONTRACT: the Hands inherits the full rule from the `cognitive-executor` agent; the Brain must preserve it in every emitted task. Every Manager-facing handoff with 3+ parallel items uses a single `openchamber_render` `ui` program with a `Stack` root. Validate it before sending: exact positional signatures only (`Stack(children: Item[])`, `Table(columns: string[], rows: (string | number)[][])`, `Callout(markdown: string, tone?: string, title?: string)`, `Steps(items: {title: string, markdown?: string, status?: string}[], direction?: string)`), never wrap a `Table` cell in brackets, balance brackets and braces, use one statement per line, and never pass named arguments. Arity-style render diagnostics mean a source defect such as a stray bracket or nested cell, not a renderer bug; fix the source instead of retrying the same program. Build the `openchamber_render` call as `action: "render.page"` with `parameters` as a real object, never a JSON-encoded string: `parameters` starts with `{`, not `"{`, `ui` is one full program string, `html` is only for mockups, and exactly one payload is sent. A `parameters: Expected object` validation error means the envelope was stringified; rebuild the call with an object instead of retrying the same arguments.
 
+<!--MODE:automatic-->
 CONTEXT MAP FOR 09 TURNS: every `brain_turn` chained from these templates carries one audit line beside the mode line.
 Discovery summary (T1): Context-Map: full (tree=<path>, files=<n>).
 Implementation summary step 3 (T2): Context-Map: diff-scoped (files=<n>).
 Combined conditional phase (T3): Context-Map: full (tree=<path>, files=<n>).
 Combined summary halt path (T4): Context-Map: full (tree=<path>, files=<n>).
 Combined summary QA chain (T5): Context-Map: diff-scoped (files=<n>).
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+CONTEXT MAP FOR 09 TURNS: in manual courier mode the Hands still records the Context-Paths manifest in the saved context report; the Manager pastes the report path into the external Brain. No `brain_turn` audit line applies.
+<!--/MODE:manual-->
 
 </hands_protocols>

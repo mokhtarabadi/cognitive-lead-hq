@@ -937,6 +937,62 @@ def test_assembler_check_reports_a_stale_full_prompt(tmp_path):
     assert "system-prompt" in (proc.stderr + proc.stdout)
 
 
+def test_assembler_check_reports_a_stale_manual_prompt(tmp_path):
+    """The manual artifact is gated too, so a drifted manual prompt fails."""
+    full, stages = _build_into(tmp_path)
+    manual = tmp_path / "system-prompt.manual.md"
+    proc = _run_assembler(["--mode", "manual", "--output", str(manual)])
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    manual.write_text(
+        manual.read_text(encoding="utf-8") + "\nDRIFT\n", encoding="utf-8"
+    )
+
+    proc = _run_assembler(
+        [
+            "--check",
+            "--output",
+            str(full),
+            "--stage-dir",
+            str(stages),
+            "--manual-output",
+            str(manual),
+        ]
+    )
+
+    assert proc.returncode == 1, (proc.returncode, proc.stderr[-2000:])
+    assert "system-prompt.manual" in (proc.stderr + proc.stdout)
+
+
+def test_assembler_check_reports_missing_manual_prompt(tmp_path):
+    """A missing manual artifact must fail the gate and name it."""
+    full, stages = _build_into(tmp_path)
+    missing = tmp_path / "system-prompt.manual.md"
+
+    proc = _run_assembler(
+        [
+            "--check",
+            "--output",
+            str(full),
+            "--stage-dir",
+            str(stages),
+            "--manual-output",
+            str(missing),
+        ]
+    )
+
+    assert proc.returncode == 1, (proc.returncode, proc.stderr[-2000:])
+    assert "system-prompt.manual" in (proc.stderr + proc.stdout)
+
+
+def test_assembler_rejects_manual_with_stages(tmp_path):
+    """--mode manual cannot combine with --stages."""
+    full, _stages = _build_into(tmp_path)
+
+    proc = _run_assembler(["--mode", "manual", "--stages", "--output", str(full)])
+
+    assert proc.returncode == 2, (proc.returncode, proc.stderr[-2000:])
+
+
 def test_assembler_check_rejects_unexpected_stage_artifact(tmp_path):
     """An orphan stage file must fail the exact filename-set gate."""
     full, stages = _build_into(tmp_path)
