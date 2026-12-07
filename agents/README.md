@@ -31,3 +31,7 @@ Custom agents must keep bash in the tool allowlist when the agent is expected to
 Review checklist addition:
 
 - Free-tier smoke test before release: run the agent under review with opencode run using the --agent flag on a free-tier model and confirm a normal reply with no 403. Example with a known agent: opencode run --agent cognitive-executor --prompt smoke test reply OK. Repeat for each agent file found in opencode.json.
+
+## Manual Mode Protocol
+
+The executor reads `.opencode/cognitive-mode.json` with the `COGNITIVE_MODE` env override. Manual mode is the default: the Hands executes Brain-issued XML mechanically, uses a batched `custom_context` fast path for discovery, and hands fenced QA/review prompts to the Manager. No `brain_turn`, Seat Check, or Brain Context-Map applies while the mode is locked. Automatic sections remain intact and labeled for `COGNITIVE_MODE=automatic`. The discovery agent follows the same fast path and still returns the `### Context Manifest` with concrete `#Lstart-end` paths.

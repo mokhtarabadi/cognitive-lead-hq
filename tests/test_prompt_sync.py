@@ -1228,3 +1228,65 @@ def test_filter_mode_blocks_line_anchored_no_extra_blanks():
     leading = "<!--MODE:automatic-->\nbye\n<!--/MODE:automatic-->\npara two."
     assert _filter_mode_blocks(leading, "manual") == "para two."
     assert _filter_mode_blocks(leading, "manual").startswith("para")
+
+
+def test_cognitive_mode_config_is_manual_by_default():
+    """The code-backed switch ships locked to manual courier mode."""
+    import json
+
+    path = REPO / ".opencode" / "cognitive-mode.json"
+    assert path.is_file(), "missing .opencode/cognitive-mode.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data.get("mode") == "manual"
+
+
+def test_executor_documents_mechanical_manual_mode():
+    """The executor carries a manual protocol with fenced QA/review handoffs."""
+    text = _read(EXECUTOR)
+    assert "## Manual Mode Protocol" in text
+    section = text.split("## Manual Mode Protocol", 1)[1].split("## Planning Gate", 1)[
+        0
+    ]
+    for needle in (
+        ".opencode/cognitive-mode.json",
+        "COGNITIVE_MODE",
+        "MODE_LOCKED_MANUAL",
+        "custom_context",
+        "[QA Engineer]",
+        "[Code Reviewer]",
+        "Never call `brain_turn`",
+    ):
+        assert needle in section, needle
+
+
+def test_discovery_documents_fast_path_manual_mode():
+    """Discovery describes the batched fast path without mandatory subagent stitching."""
+    text = DISCOVERY.read_text(encoding="utf-8")
+    assert "one or two batched `custom_context` calls" in text
+    assert "Do not spawn subagents or merge edits by default" in text
+
+
+def test_prompt_refactor_uses_justification_not_reasoning_log():
+    """The prompt-refactor template never emits the banned reasoning log tag."""
+    text = (REPO / "skill-templates" / "prompt-refactor" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "reasoning_log" not in text
+    assert "<justification>" in text
+
+
+def test_skill_templates_document_dual_mode_awareness():
+    """Skill templates branch on the code-backed mode instead of forcing automation."""
+    search = (REPO / "skill-templates" / "code-search" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    generate = (
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md"
+    ).read_text(encoding="utf-8")
+    audit = (
+        REPO / "skill-templates" / "governance" / "templates" / "audit.md"
+    ).read_text(encoding="utf-8")
+    assert "Never call `brain_turn` in manual mode" in search
+    assert "In manual mode, keep the task in `tasks/backlog/`" in generate
+    assert "[PROJECT_ROOT]/.opencode/cognitive-mode.json" in audit
+    assert "manual mode, delivery is the `tasks/qa/` path" in audit

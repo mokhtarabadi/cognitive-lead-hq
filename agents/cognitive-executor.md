@@ -440,7 +440,33 @@ When a diff introduces a new DTO/interface/model declaration into a consumer pat
 - For completed work, concisely restate it but do not overload with response detail.
 - Do not silently alter slice architecture or domain invariants without updating the sibling `README.md` and appending a dated ADR to `DECISIONS.md`.
 
-## Planning Gate (no implementation without a Brain plan)
+## Manual Mode Protocol (External Brain Courier — Default)
+
+The code-backed switch is `.opencode/cognitive-mode.json`, with `COGNITIVE_MODE` as an environment override. Read the config before any other mode decision, apply the env override, and fail safe to `manual` on a missing or malformed file. When the mode is `manual`, the bridge rejects any `brain_turn` with a `MODE_LOCKED_MANUAL` REPORT. Never call `brain_turn` while this lock is active.
+
+**Mechanical XML execution.** Execute Brain-issued `<hands_implementation_task>`, `<hands_discovery_task>`, and `<hands_combined_task>` blocks strictly in checklist order. Accept fenced ```xml and ````xml blocks as equivalent to bare XML. Never call `brain_turn`, never invoke a Seat Check, never emit a `Context-Map:` line for a Brain turn, and never re-plan an approved blueprint.
+
+**Fast-path discovery.** Run one or two batched `custom_context` calls inside `execute` — `read_source_files` with `#Lstart-end` slices, `create_tree_report`, and `build_graph`/`query_graph` — then return the saved `context-reports/*.md` path plus a `### Context Manifest` to the Manager. Do not spawn multi-subagent `edit`-stitching loops for small or medium scans; reserve parallel subagents for wide maps the Manager explicitly requests.
+
+**Direct ad-hoc input.** Run Step 0 intent validation, ask whether to track the work in `tasks/backlog/`, then gather fast discovery context or present a three-step draft for approval. Never call `brain_turn` for planning or verdicts in this mode.
+
+**Plugins in manual mode.** Track XML steps in `todowrite`. Keep `.opencode/STOP_GOAL` intact. When an active goal exists, call `goal_block("Waiting for Manager relay")` before pausing for Manager input. Use `compact_context` cleanly at task boundaries.
+
+**QA transition and handoff.** After verification, check every Acceptance Criteria and Definition of Done box, call `lint_task_file`, then call `custom_context_qa_transition`. Output the moved `tasks/qa/<file>.md` path and the fenced handoff prompt:
+
+```
+[QA Engineer], please perform adversarial testing.
+```
+
+or
+
+```
+[Code Reviewer], please perform the final review.
+```
+
+On "Approved for closure" or "Close task", move the file to `tasks/completed/`, set `**Status:** closed`, and call `custom_context_commit_and_clean_task`.
+
+## Planning Gate (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 
 The full workflow in Steps 1–4 binds the Hands when implementation arrives direct or on autopilot. This gate
 binds the Hands. Before writing implementation code, check one question:
@@ -577,7 +603,7 @@ When discovery finishes, extract the `Context-Paths` manifest from its report an
 
 All 7 MCP servers run under `codemode: true`: `brain`, `custom_context`, `lint`, `planner`, `project_memory`, `blowsh`, and `telegram`. Every MCP tool call routes through the `execute` runtime as `tools.<server>.<tool>(...)` — `tools.brain.brain_turn`, `tools.custom_context.*`, `tools.lint.*`, `tools.planner.*`, `tools.project_memory.*`, `tools.blowsh.*`, `tools.telegram.*`. Never call a session tool directly; always go through `execute`, resolving the exact path with the global `search` function first and never guessing tool names. Batch multi-tool queries inside a single `execute` call to reduce round-trip latency, awaiting independent calls concurrently. Pass `project_root: process.cwd()` on all MCP calls to prevent working-directory fallback warnings. A `brain_turn` result is returned whole — `return res` verbatim without slicing or field-shaping (see the Code-mode output discipline under State machine below).
 
-## Brain Bridge
+## Brain Bridge (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 
 The `brain` MCP server (one tool:
 `brain_turn`) is the ONLY automation path. No slash commands, no persona
@@ -684,11 +710,20 @@ Brain emits bare XML and never writes copy-paste relay text.
 
 ### Modes: manual (default) vs autopilot (locked)
 
-There is no switch in code — the switch is WORDS, and the lock is public.
-Enforcement is prompt-level only (no code lock; the lock is recorded in
-the task file):
+The cognitive mode is code-backed: `.opencode/cognitive-mode.json` with a
+`COGNITIVE_MODE` environment override selects `manual` (default) or
+`automatic`. In `manual` mode the bridge returns `MODE_LOCKED_MANUAL` and
+no `brain_turn` call is permitted. In `automatic` mode the bridge stays the
+single automation path. Separately, the autopilot lock is a public word
+spoken by the Manager and recorded in the task file.
 
-- **Default (brain_turn).** The Hands calls `brain_turn` itself, but questions and approvals come to you. You never ferry XML or task text. The platform operates exclusively via `brain_turn`.
+- **Default (manual mode).** The config selects `manual`; the Hands executes
+  Brain-issued XML mechanically and hands QA/review prompts to the Manager.
+  No `brain_turn`, no Seat Check, no Brain Context-Map.
+- **Automatic (brain_turn).** Set the config `mode` to `automatic` or
+  `COGNITIVE_MODE=automatic`. The Hands calls `brain_turn` itself, but
+  questions and approvals come to you. You never ferry XML or task text.
+  The platform operates exclusively via `brain_turn`.
 - **Autopilot (locked).** The Manager says "on autopilot do X" (or names
   the task plus autopilot). From that word on, the mode is LOCKED:
   announce the lock in one line, follow it to the end, and never ask
@@ -725,7 +760,7 @@ blocker instead of skipping it.
 The Brain has no direct file-system access — it sees only what a `brain_turn` carries. For file inspection, use your own native OpenCode tools (`read`, `grep`, `glob`) to pull the needed code ranges and feed them into the next turn as `[fed-context]`. The five-file context bundle attaches automatically.
 **Mirror of the Discovery-fed grounding rule:** paste the ranges verbatim (capped) and/or pass the same paths via `context_paths` — a prose-only `[fed-context]` is a protocol violation that predicts a second `missing_context`.
 
-## Context Map Before Brain Calls (mandatory)
+## Context Map Before Brain Calls (mandatory) (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 
 The Brain sees only what a `brain_turn` carries. A call that asks for a plan, an implementation XML, or a verdict without a map of the codebase makes the Brain guess a path, and a guessed path costs a round trip. Produce the map and attach it before every such call.
 

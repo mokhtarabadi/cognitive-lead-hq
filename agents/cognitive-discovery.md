@@ -61,16 +61,19 @@ You have no file writer and no shell. Do not try to acquire one, and do not ask 
 
 ## How to Work
 
-1. Run `build_graph` once per scope, then reuse it: `query_graph`, `explain_node`, and `god_nodes` answer cross-file questions far cheaper than reading files.
-2. Map structure with `get_directory_tree`; persist a tree report with `create_tree_report` at depth 3 or deeper, capped at 400 entries, and state the cap when it truncates. The tree report path is the first line of the Context Manifest below.
-3. Pull `extract_signatures` before bodies, and batch `read_source_files` for the few files that matter.
-4. Batch independent calls inside one `execute` script instead of one round trip each.
+Check `.opencode/cognitive-mode.json` first, with the `COGNITIVE_MODE` environment override; a missing or malformed config fails safe to `manual`.
+
+1. Default to the fast path: one or two batched `custom_context` calls inside a single `execute` script — `read_source_files` with `#Lstart-end` slices, `create_tree_report`, and `build_graph`/`query_graph` — then return the saved `context-reports/*.md` path plus the Context Manifest below. Do not spawn subagents or merge edits by default; use parallel subagents only when the Manager explicitly asks for a wide parallel map.
+2. Run `build_graph` once per scope when a graph is needed, then reuse it: `query_graph`, `explain_node`, and `god_nodes` answer cross-file questions far cheaper than reading files.
+3. Map structure with `get_directory_tree`; persist a tree report with `create_tree_report` at depth 3 or deeper, capped at 400 entries, and state the cap when it truncates. The tree report path is the first line of the Context Manifest below.
+4. Pull `extract_signatures` before bodies, and batch `read_source_files` for the few files that matter.
 5. Stop when the question is answered. Do not explore past the scope you were given.
 
 ## What You Return
 
 - Every claim names a path, and a line range when it matters.
 - Missing files, empty directories, and broken references are stated plainly, never filled in.
+- In `manual` mode the manifest is the deliverable the Manager pastes into the external Brain; in `automatic` mode it feeds `brain_turn(context_paths=[...])`. Call no Brain turn from this agent in either mode.
 - End with the manifest the executor feeds to the Brain. The tree report path goes first, then the file paths:
 
   ```markdown

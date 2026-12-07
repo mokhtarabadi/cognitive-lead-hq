@@ -262,3 +262,14 @@ Context: Strict XML rejection previously replaced the provider answer with a com
 Decision: The executor now reads artifact `full_output` for reject-shaped reports and runs one deterministic parse helper before deciding whether complete XML is executable or a re-emission is required.
 Consequences: Hands can inspect the entire Brain answer without allowing malformed XML to execute; marker prefixes and bounded recovery remain unchanged.
 Rollback: Remove the reject-to-raw route and helper command from the recovery gate and Brain result section, then regenerate the prompt and re-run the suite.
+
+<!-- provenance: tasks/in-progress/450-dual-mode-code-switch-hands-and-mcp-fixes.md -->
+
+## Manual Mode Protocol
+
+Date: 2026-12-07
+Status: accepted
+Context: Manual courier execution was words-only in the agent files while the prompt layer already shipped a manual artifact. Without a code-backed switch the Hands could still call `brain_turn` in a manual session, and discovery defaulted to a heavy multi-subagent scan for small questions.
+Decision: The executor checks `.opencode/cognitive-mode.json` with the `COGNITIVE_MODE` override, fails safe to manual, and gains a mechanical XML section with a batched `custom_context` fast path and fenced QA/review handoffs. The discovery agent uses one or two batched calls by default. Automatic-mode sections stay intact and are labeled as such; all tested invariants are preserved.
+Consequences: Manual sessions run without bridge transport and produce a saved report path plus Context Manifest. Automatic sessions keep the Brain bridge and Context-Map contract. Marking the automatic headings does not change their tested literals.
+Rollback: Remove the Manual Mode Protocol section, restore the original mode wording, and re-run the executor and prompt-sync suites.

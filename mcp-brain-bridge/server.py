@@ -167,6 +167,7 @@ try:
         ALLOWED_STAGES as _ALLOWED_STAGES,
         PreflightError,
         require_bare_task_id,
+        resolve_cognitive_mode as _resolve_cognitive_mode,
         resolve_project_root as _resolve_project_root,
         validate_request as _validate_request,
     )
@@ -175,6 +176,7 @@ except ImportError:
         ALLOWED_STAGES as _ALLOWED_STAGES,
         PreflightError,
         require_bare_task_id,
+        resolve_cognitive_mode as _resolve_cognitive_mode,
         resolve_project_root as _resolve_project_root,
         validate_request as _validate_request,
     )
@@ -4598,6 +4600,49 @@ def brain_turn(
         include_diff=include_diff,
         required_tools=required_tools,
     )
+    # Manual-mode lock (code-backed switch): resolve BEFORE any history
+    # load, file attach, system-prompt read, or provider transport. A
+    # locked project gets the standard REPORT schema with a machine-readable
+    # diagnostic and zero provider calls; an unset config preserves the
+    # legacy automatic path for projects that never declared a mode.
+    # Only an explicitly supplied project root carries a mode config.
+    # Ambient/walk-up resolution stays on the legacy automatic path so
+    # unbound turns and older callers are never silently locked; the env
+    # override still applies to every turn because it is checked inside
+    # the resolver even when no root is supplied.
+    _mode_root = _explicit_root(_requested_root)
+    _active_mode, _mode_source = _resolve_cognitive_mode(_mode_root)
+    if _active_mode == "manual":
+        return {
+            "status": "REPORT",
+            "xml_blocks": [],
+            "output": (
+                f"[mode-locked] Project is locked to manual mode ({_mode_source}); "
+                "brain_turn is disabled. Emit fenced prompt/task text for the "
+                "Manager or switch .opencode/cognitive-mode.json (or "
+                "COGNITIVE_MODE=automatic) to enable brain_turn."
+            ),
+            "model": _get_brain_model(),
+            "block_count": 0,
+            "diagnostics": {
+                "code": "MODE_LOCKED_MANUAL",
+                "withheld_chars": 0,
+                "raw_bytes": 0,
+                "raw_persisted": False,
+            },
+            "mode": "manual",
+            "mode_source": _mode_source,
+            "history_turns_dropped": 0,
+            "truncated_count": 0,
+            "attachments_truncated": [],
+            "attachment_parts": [],
+            "attachment_budget_chars": 0,
+            "attachment_chars_used": 0,
+            "attachment_chars_remaining": 0,
+            "budget_chars": 0,
+            "retry_count": 0,
+            "prompt_cache_split": None,
+        }
     task_id = _pre.task_id
     session_id = _pre.session_id
     project_root = str(_pre.project_root) if _pre.project_root is not None else None

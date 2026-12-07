@@ -4,11 +4,16 @@
 """Filesystem scanning: gitignore filtering, trees, source reads, report writes. Stdlib-pure: no MCP imports, no registration, no import back to server."""
 
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Optional
 
 import pathspec
+
+#: A trailing ``#L...`` suffix on a source path selects a 1-based inclusive
+#: line slice. Literal ``#`` elsewhere in a filename is left untouched.
+_SOURCE_LINE_RANGE_RE = re.compile(r"#L([^/]*)$")
 
 
 class GitIgnoreFilter:
@@ -182,11 +187,64 @@ def generate_tree(
     return "\n".join(lines)
 
 
-def process_source_file(file_path: Path, max_size: int, line_numbers: bool) -> str:
-    lines = [f"### `{file_path}`", ""]
+def _split_source_line_range(
+    spec: str,
+) -> tuple[str, Optional[tuple[int, Optional[int]]]]:
+    """Split a trailing ``#L`` line-range suffix from a source path.
+
+    Accepted forms are ``#L<start>-<end>``, ``#L<start>-`` (through EOF),
+    and ``#L<line>``. Only a suffix at the very end of ``spec`` counts, so
+    a literal ``#`` inside a filename (``notes#1.md``) is preserved. A
+    trailing ``#L`` with a non-numeric body, a start below one, or an end
+    before the start raises ``ValueError``; callers turn that into an
+    explicit skipped block instead of a blanket "no files found" error.
+    """
+    match = _SOURCE_LINE_RANGE_RE.search(spec)
+    if match is None:
+        return (spec, None)
+    suffix = match.group(1)
+    parsed = re.fullmatch(r"(\d+)(?:-(\d*))?", suffix)
+    if parsed is None:
+        raise ValueError(f"Invalid line range in {spec!r}")
+    path_part = spec[: match.start()]
+    if not path_part:
+        raise ValueError(f"Invalid line range in {spec!r}")
+    start = int(parsed.group(1))
+    raw_end = parsed.group(2)
+    if start < 1:
+        raise ValueError(f"Invalid line range in {spec!r}")
+    if raw_end is None:
+        return (path_part, (start, start))
+    if raw_end == "":
+        return (path_part, (start, None))
+    end = int(raw_end)
+    if end < start:
+        raise ValueError(f"Invalid line range in {spec!r}")
+    return (path_part, (start, end))
+
+
+def process_source_file_with_status(
+    file_path: Path,
+    max_size: int,
+    line_numbers: bool,
+    line_range: Optional[tuple[int, Optional[int]]] = None,
+    display_label: Optional[str] = None,
+) -> tuple[str, bool]:
+    """Render one source file as a fenced Markdown block plus skip status.
+
+    ``line_range`` is an inclusive 1-based ``(start, end)`` pair; an
+    ``end`` of ``None`` means through EOF. Line numbering restarts at
+    ``start`` so the rendered text keeps the file's original numbers.
+    ``display_label`` lets a caller name a ranged spec in the header.
+    The boolean return is True only for genuine skips (missing file,
+    size cap, binary, undecodable, or empty range) — never for a body
+    that merely contains the literal ``> Skipped:`` marker.
+    """
+    label = display_label or str(file_path)
+    lines = [f"### `{label}`", ""]
     if not file_path.exists():
         lines.append("> Skipped: (File not found)\n")
-        return "\n".join(lines)
+        return ("\n".join(lines), True)
     try:
         size = file_path.stat().st_size
         if size > max_size:
@@ -219,13 +277,13 @@ def process_source_file(file_path: Path, max_size: int, line_numbers: bool) -> s
                     )
             except Exception as sig_err:
                 lines.append(f"> Signature fallback failed: ({sig_err})\n")
-            return "\n".join(lines)
+            return ("\n".join(lines), True)
     except OSError as e:
         lines.append(f"> Skipped: (OS Error: {e})\n")
-        return "\n".join(lines)
+        return ("\n".join(lines), True)
     if is_binary(file_path):
         lines.append("> Skipped: (Binary file)\n")
-        return "\n".join(lines)
+        return ("\n".join(lines), True)
     ext = file_path.suffix.lstrip(".") or "text"
     content_text = None
     for enc in TEXT_ENCODINGS:
@@ -239,19 +297,42 @@ def process_source_file(file_path: Path, max_size: int, line_numbers: bool) -> s
         lines.append(
             f"> Skipped: (Could not decode file with any supported encoding)\n"
         )
-        return "\n".join(lines)
+        return ("\n".join(lines), True)
     file_lines = content_text.split("\n")
     if file_lines and file_lines[-1] == "":
         file_lines.pop()
+    first_line = 1
+    if line_range is not None:
+        start, end = line_range
+        if start > len(file_lines):
+            lines.append(
+                f"> Skipped: (Empty range: start line {start} exceeds "
+                f"EOF {len(file_lines)})\n"
+            )
+            return ("\n".join(lines), True)
+        effective_end = len(file_lines) if end is None else min(end, len(file_lines))
+        file_lines = file_lines[start - 1 : effective_end]
+        first_line = start
     if line_numbers:
-        content = "\n".join(f"{i}: {line}" for i, line in enumerate(file_lines, 1))
+        content = "\n".join(
+            f"{i}: {line}" for i, line in enumerate(file_lines, first_line)
+        )
     else:
         content = "\n".join(file_lines)
     lines.append(f"```{ext}")
     if content:
         lines.append(content)
     lines.append("```\n")
-    return "\n".join(lines)
+    return ("\n".join(lines), False)
+
+
+def process_source_file(file_path: Path, max_size: int, line_numbers: bool) -> str:
+    """Backward-compatible full-file renderer.
+
+    Delegates to :func:`process_source_file_with_status` and discards the
+    skip flag, keeping every existing caller and test unchanged.
+    """
+    return process_source_file_with_status(file_path, max_size, line_numbers)[0]
 
 
 def collect_files(

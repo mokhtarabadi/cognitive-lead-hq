@@ -132,3 +132,12 @@
 - **Decision:** Build a suffix index over indexed rel paths once per graph build and pass it to `_resolve_import_to_rel`. For non-relative imports, resolve a unique suffix match with the declared language extension. Ambiguous suffixes and external packages emit no edge rather than guessing. Keep same-directory preference and indexed-only emission unchanged. Raise the graph caps for large multi-stack projects and teach the `code-search` skill (both copies) the schema 3 extractor flag, imports semantics, comment and SQL contracts, and cap escalation.
 - **Consequences:** The same project now emits 386 `imports` links on a full build; the HQ project builds 11,206 nodes and 20,015 links with complete coverage at scaled caps. Old graphs stay readable; a rebuild is needed to gain the new edges. No new dependency and no change to the six public graph tool signatures.
 - **Rollback:** Remove the suffix index and the optional resolver argument; restore exact-candidate resolution only. The graph rebuilds from source and no stored file is deleted.
+
+<!-- provenance: tasks/in-progress/450-dual-mode-code-switch-hands-and-mcp-fixes.md -->
+
+## [2026-12-07] ADR-019: Source line ranges and explicit skip flags
+
+- **Context:** `read_source_files` could only read whole files, and its skip count came from a substring scan for `> Skipped:` across the rendered body. A file whose content contained that literal was falsely counted as skipped, and `#L` ranges were unsupported in this server even though the Brain bridge already used them.
+- **Decision:** Add `_split_source_line_range` in `fsutil.py` for trailing `#L` suffixes and `process_source_file_with_status`, which returns `(rendered, was_skipped)` and slices inclusive 1-based ranges with original line numbers. `read_source_files` keys entries by `(resolved_path, line_range)`, converts malformed suffixes into explicit skipped blocks, and increments skips from the renderer's flag. `process_source_file` delegates for backward compatibility.
+- **Consequences:** Distinct ranges of one file can appear in a single report; malformed ranges no longer fail the whole batch with "No files found"; bodies containing skip-marker text are counted as processed. The agent-addressed return string and the 16-tool registry are unchanged.
+- **Rollback:** Restore `process_source_file` as the sole renderer and the substring-based skip count in `read_source_files`; remove the range parser and range-keyed entries. No stored artifacts are deleted.

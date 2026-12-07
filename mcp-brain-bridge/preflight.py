@@ -13,6 +13,7 @@ Stdlib only — unit tests import this module without the MCP stack.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -208,6 +209,47 @@ def _check_required_tools(required_tools: object) -> tuple:
                 "be a non-empty tool-name string."
             )
     return tuple(t.strip() for t in required_tools)
+
+
+#: The two supported cognitive modes. ``manual`` locks the Bridge transport
+#: and hands fenced prompts to the Manager; ``automatic`` keeps the
+#: headless ``brain_turn`` path. Anything else fails closed to ``manual``.
+COGNITIVE_MODES = ("manual", "automatic")
+
+
+def resolve_cognitive_mode(
+    project_root: Optional[Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> tuple[Optional[str], str]:
+    """Resolve the active cognitive mode before any Bridge transport.
+
+    Precedence is environment, then project config, then the distinct
+    ``(None, "unset")`` state so unconfigured legacy projects keep the
+    automatic transport path. An invalid environment value or malformed
+    config fails closed to ``manual``: a broken switch must never unlock
+    the Bridge. The source string is returned so the lock REPORT can name
+    exactly which input selected the mode.
+    """
+    environ = os.environ if env is None else env
+    raw_env = (environ.get("COGNITIVE_MODE") or "").strip().lower()
+    if raw_env:
+        if raw_env in COGNITIVE_MODES:
+            return (raw_env, "env:COGNITIVE_MODE")
+        return ("manual", f"fallback:invalid-env:{raw_env}")
+    if project_root is not None:
+        cfg = project_root / ".opencode" / "cognitive-mode.json"
+        if cfg.is_file():
+            try:
+                with open(cfg, "r", encoding="utf-8") as handle:
+                    data = json.load(handle)
+            except (OSError, ValueError):
+                return ("manual", "fallback:invalid-config")
+            if isinstance(data, dict):
+                raw_cfg = str(data.get("mode", "")).strip().lower()
+                if raw_cfg in COGNITIVE_MODES:
+                    return (raw_cfg, "config:.opencode/cognitive-mode.json")
+            return ("manual", "fallback:invalid-config")
+    return (None, "unset")
 
 
 @dataclass(frozen=True)

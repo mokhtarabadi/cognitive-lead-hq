@@ -21,7 +21,7 @@ Define the environment the AI is operating in. What tools does it have? What are
 
 ### 3. `<agentic_reasoning>`
 
-This is the most critical block. You must instruct the target AI to output a `<reasoning_log>` BEFORE taking any action. The reasoning log must force the AI to evaluate:
+This is the most critical block. You must instruct the target AI to keep private deliberation internal and emit a `<justification>` block before taking any action. The four plain-text fields — decision, evidence, corrections, next — must force the AI to evaluate:
 
 1. Logical dependencies
 2. Risk assessment
@@ -75,7 +75,7 @@ Scope: code. You work in a Go service using Hexagonal Architecture...
 </constraints>
 
 <agentic_reasoning>
-Before writing code, you must output a <reasoning_log> analyzing the memory safety and big-O notation of your proposed algorithm.
+Before writing code, keep the analysis private and emit a <justification> block whose decision, evidence, corrections, and next fields cover memory safety and big-O notation for the proposed algorithm.
 </agentic_reasoning>
 
 <output_format>

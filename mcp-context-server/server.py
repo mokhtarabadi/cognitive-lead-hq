@@ -64,10 +64,12 @@ from fsutil import (
     TREE_MAX_ENTRIES,
     _ensure_context_reports_ignored,
     _is_banned_dir,
+    _split_source_line_range,
     collect_files,
     generate_tree,
     is_binary,
     process_source_file,
+    process_source_file_with_status,
 )
 from signatures import (
     _EXTENSION_LANG_MAP,
@@ -772,12 +774,28 @@ def read_source_files(
     _ensure_context_reports_ignored(workspace_root)
 
     ignore_filter = GitIgnoreFilter()
-    files_to_process: dict[Path, Path] = {}
+    # Keyed by (resolved_path, line_range) so the same file can appear at
+    # two different ranges in one compiled report without collision.
+    files_to_process: dict[
+        tuple[Path, Optional[tuple[int, Optional[int]]]],
+        tuple[Path, Path, Optional[tuple[int, Optional[int]]], Optional[str]],
+    ] = {}
+    malformed_blocks: list[str] = []
     for src in paths:
         # Safeguard: Do not recursively scan our own reports directory
         if "context-reports" in Path(src).parts:
             continue
-        src_path = src if Path(src).is_absolute() else str(workspace_root / src)
+        try:
+            path_part, line_range = _split_source_line_range(src)
+        except ValueError as exc:
+            # A bad #L suffix is one skipped entry, never a batch failure.
+            malformed_blocks.append(f"### `{src}`\n\n> Skipped: ({exc})\n")
+            continue
+        src_path = (
+            path_part
+            if Path(path_part).is_absolute()
+            else str(workspace_root / path_part)
+        )
         for p in collect_files(src_path, ignore_filter):
             if "context-reports" in p.parts:
                 continue
@@ -786,25 +804,42 @@ def read_source_files(
                 resolved.relative_to(workspace_root)
             except ValueError:
                 continue  # symlink/traversal escape: never read outside the project
-            files_to_process[resolved] = p
+            label = src if line_range is not None else None
+            files_to_process[(resolved, line_range)] = (
+                resolved,
+                p,
+                line_range,
+                label,
+            )
 
-    if not files_to_process:
+    if not files_to_process and not malformed_blocks:
         return "No files found or all files were ignored."
 
     started = time.monotonic()
     output_lines = ["## Source Files\n"]
     include_line_numbers = not no_line_numbers
-    skipped = 0
+    skipped = len(malformed_blocks)
     total_bytes = 0
-    for _, f in sorted(files_to_process.items(), key=lambda item: str(item[1]).lower()):
+    for _key, (resolved, f, line_range, label) in sorted(
+        files_to_process.items(), key=lambda item: str(item[1][1]).lower()
+    ):
         try:
-            total_bytes += f.stat().st_size
+            total_bytes += resolved.stat().st_size
         except OSError:
             pass
-        rendered = process_source_file(f, max_size, include_line_numbers)
-        if "> Skipped:" in rendered:
+        # The skip flag comes from the renderer, not from a substring scan
+        # of its output: a body may legitimately contain "> Skipped:".
+        rendered, was_skipped = process_source_file_with_status(
+            f,
+            max_size,
+            include_line_numbers,
+            line_range=line_range,
+            display_label=label,
+        )
+        if was_skipped:
             skipped += 1
         output_lines.append(rendered)
+    output_lines.extend(malformed_blocks)
     duration_s = time.monotonic() - started
 
     result_content = "\n".join(output_lines)
@@ -826,9 +861,10 @@ def read_source_files(
     except Exception as e:
         return f"Error writing report file: {e}"
 
+    compiled_count = len(files_to_process) + len(malformed_blocks)
     return (
-        f"✅ Success: Compiled context for {len(files_to_process)} files.\n"
-        f"📊 Report metrics: {len(files_to_process) - skipped} processed, "
+        f"✅ Success: Compiled context for {compiled_count} files.\n"
+        f"📊 Report metrics: {compiled_count - skipped} processed, "
         f"{skipped} skipped, {total_bytes} bytes read in {duration_s:.2f}s "
         f"(tree depth cap {TREE_MAX_DEPTH}, collect cap {COLLECT_MAX_FILES}).\n"
         f"📁 Generated Report: `{report_file}`\n\n"

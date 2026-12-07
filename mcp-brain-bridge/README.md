@@ -112,3 +112,7 @@ The helper re-parses `full_output`, applies the bridge's extraction and Hands se
 ## Sprint and Planner Stages
 
 sprint and planner are first-class stages alongside plan, implement, qa, review, closure, and brainstorm, present in the preflight enum, the routing manifest, and the stage tiers. Manager-term aliases (code review, planning) map to review and plan; the manifest description records the map. A regression test rejects any invalid stage literal in prompt-facing Markdown.
+
+## Manual-Mode Lock
+
+`preflight.resolve_cognitive_mode` resolves the code-backed switch before any transport: `COGNITIVE_MODE` wins, then `<project_root>/.opencode/cognitive-mode.json`, then the distinct `(None, "unset")` state that preserves legacy automatic behavior. Invalid env values and malformed config fail closed to `manual`. `brain_turn` calls the resolver immediately after request preflight; a manual result returns a standard REPORT with `diagnostics.code = MODE_LOCKED_MANUAL`, zero history loads, and zero provider calls. Only an explicitly supplied `project_root` carries a mode config; ambient resolution stays on the legacy path. `COGNITIVE_MODE=automatic` re-enables the bridge over a manual config.

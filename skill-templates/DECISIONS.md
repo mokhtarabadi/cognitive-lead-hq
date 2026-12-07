@@ -54,3 +54,12 @@
 - **Decision:** Add one portable sentence stating that the deployed bridge preserves raw provider text and exposes one deterministic parse helper, so rejected extraction never hides the complete answer.
 - **Consequences:** Downstream users know to read the artifact and validate with the helper before re-emitting, without inheriting HQ repository paths.
 - **Rollback:** Remove the added sentence and regenerate the affected skill copy.
+
+<!-- provenance: tasks/in-progress/450-dual-mode-code-switch-hands-and-mcp-fixes.md -->
+
+## [2026-12-07] ADR-008: Dual-mode skill contracts and justification-only refactoring
+
+- **Context:** Skill templates described a single automatic path: search always fed `brain_turn`, task generation always invoked it, and the audit skill treated every Brain call as mandatory. The prompt layer had already shipped a manual courier mode, so templates contradicted the enforced switch. `prompt-refactor` also instructed the target model to emit a banned reasoning-extraction tag.
+- **Decision:** Branch `code-search`, `01-generate.md`, and `governance/audit.md` on `.opencode/cognitive-mode.json`: manual mode hands a report path or fenced QA/review prompt to the Manager, automatic mode keeps `brain_turn(context_paths=[...])`. Keep the cognitive-mode config in the audit scope-confinement ignore list. Replace `reasoning_log` in `prompt-refactor` with the four-field `<justification>` contract. Sync both installed skill copies.
+- **Consequences:** Templates no longer force automation in a locked project, and downstream users get a portable manual path. The banned tag is gone from the refactor template and its installed copy.
+- **Rollback:** Restore the unconditional `brain_turn` wording in the four templates and both installed copies, and re-run the prompt-sync suite.

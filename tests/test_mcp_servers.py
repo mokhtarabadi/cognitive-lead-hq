@@ -2648,6 +2648,75 @@ def test_process_source_file_too_large_attaches_signatures():
         assert "signature" in out.lower()
 
 
+def test_read_source_files_does_not_count_literal_skipped_in_body():
+    """A file whose body contains the skip marker literal is still processed."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    mod = _load_context_server_hardening()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = Path(tmpdir)
+        (repo / "notes.txt").write_text(
+            'this line contains "> Skipped:" as literal body text\nsecond line\n',
+            encoding="utf-8",
+        )
+        result = mod.read_source_files(["notes.txt"], project_root=str(repo))
+        assert "No files found" not in result
+        assert "1 processed" in result, result[:300]
+        assert "0 skipped" in result, result[:300]
+        shutil.rmtree(repo / "context-reports", ignore_errors=True)
+
+
+def test_read_source_files_line_range_slicing():
+    """`#L` suffixes select inclusive 1-based line slices with original numbers."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    mod = _load_context_server_hardening()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = Path(tmpdir)
+        (repo / "sample.txt").write_text(
+            "one\ntwo\nthree\nfour\nfive\n", encoding="utf-8"
+        )
+        cases = (
+            (
+                "sample.txt#L2-4",
+                ("2: two", "3: three", "4: four"),
+                ("1: one", "5: five"),
+            ),
+            ("sample.txt#L4-", ("4: four", "5: five"), ("3: three",)),
+            ("sample.txt#L3", ("3: three",), ("2: two", "4: four")),
+        )
+        for spec, present, absent in cases:
+            result = mod.read_source_files([spec], project_root=str(repo))
+            assert "No files found" not in result, result[:300]
+            report = Path(result.split("`")[1]).read_text(encoding="utf-8")
+            for needle in present:
+                assert needle in report, (spec, needle, report)
+            for needle in absent:
+                assert needle not in report, (spec, needle, report)
+        shutil.rmtree(repo / "context-reports", ignore_errors=True)
+
+
+def test_read_source_files_malformed_line_range_skips_gracefully():
+    """A malformed `#L` suffix yields a skipped block, not a no-files error."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    mod = _load_context_server_hardening()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = Path(tmpdir)
+        (repo / "sample.txt").write_text("one\ntwo\n", encoding="utf-8")
+        result = mod.read_source_files(["sample.txt#Lbad"], project_root=str(repo))
+        assert "No files found" not in result, result[:300]
+        report = Path(result.split("`")[1]).read_text(encoding="utf-8")
+        assert "Skipped" in report, report[:400]
+        shutil.rmtree(repo / "context-reports", ignore_errors=True)
+
+
 def test_check_conventional_commit_accepts_all_types():
     """Task 211: validator accepts every documented type with `type: subject`."""
     mod = _load_context_server_hardening()

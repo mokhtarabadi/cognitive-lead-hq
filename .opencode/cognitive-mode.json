@@ -1,0 +1,4 @@
+{
+  "mode": "manual",
+  "reason": "Manual AI Studio Courier Mode is active by default; set mode to automatic or COGNITIVE_MODE=automatic to re-enable brain_turn."
+}

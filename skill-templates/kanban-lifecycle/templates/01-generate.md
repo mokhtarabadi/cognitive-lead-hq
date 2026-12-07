@@ -225,7 +225,7 @@ _(Git diff will be automatically injected here by the MCP tool. Do not edit this
 <!-- END_GIT_DIFF -->
 ```
 
-5. **Halt and Handover:** DO NOT execute the task. Keep the generated task in `tasks/backlog/`. Invoke `brain_turn` directly under the active session thread with the generated task ID and task-file context. The Manager must not copy, paste, or relay task contents. Continue only through the normal planning and approval gates.
+5. **Halt and Handover:** DO NOT execute the task. Check `.opencode/cognitive-mode.json` with the `COGNITIVE_MODE` override; a missing or malformed config fails safe to manual. In manual mode, keep the task in `tasks/backlog/` and return the task file path to the Manager for external Brain planning. In automatic mode, invoke `brain_turn` directly under the active session thread with the generated task ID and task-file context; the Manager must not copy, paste, or relay task contents. Continue only through the normal planning and approval gates.
 
 ## Bundle Workflow (Meta-Tasks, Pure MCP)
 

@@ -5412,3 +5412,70 @@ def test_429_is_reported_like_any_other_provider_error(monkeypatch):
     assert "no retry" not in message
     assert fake.calls == 1
     assert fake.last_kwargs["num_retries"] == 0
+
+
+def _mk_mode_project(tmp_path, monkeypatch, mode_doc):
+    """Build a project with a cognitive-mode config and a fake provider seam."""
+    proj = tmp_path / "proj"
+    (proj / "tasks").mkdir(parents=True)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text(mode_doc, encoding="utf-8")
+    _mk_sys_prompt(tmp_path, monkeypatch)
+    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
+    monkeypatch.setenv("BRAIN_SESSIONS_ROOT", str(tmp_path / "sessions"))
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    return proj
+
+
+def _locked_report(result, fake):
+    """Assert the standard mode-lock REPORT and zero provider transport."""
+    assert result["status"] == "REPORT", result
+    assert result["diagnostics"]["code"] == "MODE_LOCKED_MANUAL"
+    assert result["xml_blocks"] == []
+    assert "brain_turn is disabled" in result["output"]
+    assert fake.calls == 0
+
+
+def test_brain_turn_manual_config_locks_before_transport(tmp_path, monkeypatch):
+    """A manual config file blocks brain_turn without touching the provider."""
+    proj = _mk_mode_project(tmp_path, monkeypatch, '{"mode": "manual"}')
+    fake = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    call = bridge.brain_turn
+    target = call.fn if hasattr(call, "fn") else call
+    result = target("q", task_id="257", project_root=str(proj))
+    _locked_report(result, fake)
+
+
+def test_brain_turn_manual_env_locks_even_with_automatic_config(tmp_path, monkeypatch):
+    """COGNITIVE_MODE=manual overrides an automatic config file."""
+    proj = _mk_mode_project(tmp_path, monkeypatch, '{"mode": "automatic"}')
+    monkeypatch.setenv("COGNITIVE_MODE", "manual")
+    fake = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    call = bridge.brain_turn
+    target = call.fn if hasattr(call, "fn") else call
+    result = target("q", task_id="257", project_root=str(proj))
+    _locked_report(result, fake)
+
+
+def test_brain_turn_malformed_config_fails_safe_to_mode_lock(tmp_path, monkeypatch):
+    """Malformed mode config fails closed without a provider call."""
+    proj = _mk_mode_project(tmp_path, monkeypatch, "{not json")
+    fake = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    call = bridge.brain_turn
+    target = call.fn if hasattr(call, "fn") else call
+    result = target("q", task_id="257", project_root=str(proj))
+    _locked_report(result, fake)
+
+
+def test_brain_turn_automatic_env_overrides_manual_config(tmp_path, monkeypatch):
+    """COGNITIVE_MODE=automatic re-enables the bridge over a manual config."""
+    proj = _mk_mode_project(tmp_path, monkeypatch, '{"mode": "manual"}')
+    monkeypatch.setenv("COGNITIVE_MODE", "automatic")
+    fake = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    call = bridge.brain_turn
+    target = call.fn if hasattr(call, "fn") else call
+    result = target("q", task_id="257", project_root=str(proj))
+    assert result["status"] == "REPORT", result
+    assert result["output"] == "ok"
+    assert fake.calls == 1

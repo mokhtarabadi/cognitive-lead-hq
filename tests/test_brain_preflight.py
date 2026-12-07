@@ -338,3 +338,76 @@ def test_brain_turn_legacy_shape_still_works(tmp_path, monkeypatch):
     result = _brain_turn()("q", task_id="257", project_root=str(proj))
     assert result["status"] == "REPORT"
     assert result["output"] == "ok"
+
+
+def test_resolve_cognitive_mode_env_manual_overrides_automatic_config(
+    tmp_path, monkeypatch
+):
+    """An explicit manual env var beats an automatic config file."""
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "automatic"}', encoding="utf-8")
+    monkeypatch.setenv("COGNITIVE_MODE", "manual")
+    assert preflight.resolve_cognitive_mode(proj) == ("manual", "env:COGNITIVE_MODE")
+
+
+def test_resolve_cognitive_mode_env_automatic_overrides_manual_config(
+    tmp_path, monkeypatch
+):
+    """An explicit automatic env var beats a manual config file."""
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "manual"}', encoding="utf-8")
+    monkeypatch.setenv("COGNITIVE_MODE", "automatic")
+    assert preflight.resolve_cognitive_mode(proj) == ("automatic", "env:COGNITIVE_MODE")
+
+
+def test_resolve_cognitive_mode_blank_env_falls_through_to_config(
+    tmp_path, monkeypatch
+):
+    """A blank env value means unset, so the config file decides."""
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "manual"}', encoding="utf-8")
+    monkeypatch.setenv("COGNITIVE_MODE", "")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "config:.opencode/cognitive-mode.json",
+    )
+
+
+def test_resolve_cognitive_mode_invalid_env_fails_safe_to_manual(tmp_path, monkeypatch):
+    """An unrecognized env value never unlocks the bridge."""
+    proj = _mk_project(tmp_path)
+    monkeypatch.setenv("COGNITIVE_MODE", "bogus")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-env:bogus",
+    )
+
+
+def test_resolve_cognitive_mode_malformed_config_fails_safe_to_manual(
+    tmp_path, monkeypatch
+):
+    """Malformed config JSON fails closed to manual, never automatic."""
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-config",
+    )
+
+
+def test_resolve_cognitive_mode_missing_file_and_unset_env_is_unset(
+    tmp_path, monkeypatch
+):
+    """No config and no env reports a distinct unset state for legacy behavior."""
+    proj = _mk_project(tmp_path)
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    assert preflight.resolve_cognitive_mode(proj) == (None, "unset")
