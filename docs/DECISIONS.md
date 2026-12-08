@@ -90,3 +90,10 @@
 - **Decision:** Retune repo and global `smart-compact.jsonc` proportionally to `contextWindowTokens` 200000, `warnAtTokens` 36000, `emergencyAtTokens` 60000; keep `autoTrimRatio` 0.20, `warnRatio` 0.25, `emergencyRatio` 0.45, and other pruning/strategy fields. Document the same numbers in `docs/compaction.md`, `LLM.txt`, and `agents/cognitive-executor.md`. ADR-011 remains historical for the 500k task; live operating numbers are 200k.
 - **Consequences:** Pressure lines and lossless auto-trim match the 200k working window. Re-tune if the primary Hands model changes again.
 - **Rollback:** Restore ADR-011 numbers in both JSONC files and docs, then re-run the smart-compact tests in `tests/test_prompt_sync.py`.
+
+## [2026-12-08] ADR-014: Antigravity Hands adapter as an additive plugin
+
+- **Context:** The platform was built for OpenCode and OpenChamber. The Manager wants Antigravity as a second Hands without touching the working OpenCode setup, and later Cursor and Grok Build.
+- **Decision:** Ship `.agents/plugins/cognitive-lead/` (manifest, MCP config for the seven daemons, executor and discovery agents, a PreToolUse ZAC hook, and a tool-mapping rule). Do not port Smart Compact, the Goal plugin, or todolist: Antigravity has native `/compact`, `/goal`, and `update_steps`. Do not use unofficial OAuth bridge plugins (Antigravity terms forbid third-party use of its OAuth tokens).
+- **Consequences:** OpenCode files are unchanged. The executor protocol still lives in `agents/cognitive-executor.md`; the Antigravity agent defers to it and only maps tool names. The Goal plugin's executed-evidence gate has no native twin, so Antigravity relies on the task file's Verification Evidence.
+- **Rollback:** Delete `.agents/plugins/cognitive-lead/` and `docs/antigravity.md`, then revert the docs index and this entry.

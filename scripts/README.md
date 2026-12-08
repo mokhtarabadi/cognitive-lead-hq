@@ -7,6 +7,7 @@ Maintenance tooling: docs-sync gate and system-prompt assembler/splitter. Enforc
 ## Files
 
 - `check_docs_sync.py` — Docs-sync gate: repo vs global `opencode.json` permission deny-set parity plus orphan-script scan.
+- `build_antigravity_plugin.py` — Generates the Antigravity plugin's `agents/*.md` (verbatim OpenCode bodies with Antigravity frontmatter and platform banner) and `skills/*/` (splitting oversized `SKILL.md` bodies into `references/continued-*.md` to fit Antigravity's 24 KB limit). `--check` exits 1 on drift.
 - `prompt-build/assemble_system_prompt.py` — Assembles `system-prompt.md` from `prompts/` in `manifest.txt` order. `--mode manual|automatic` selects the emission topology (`automatic` → `system-prompt.md` + stage artifacts; `manual` → `system-prompt.manual.md`); `--check` gates both prompts and all stage artifacts.
 - `prompt-build/split_system_prompt.py` — Splits an assembled prompt back into fragment sources.
 - `format-guard.sh` — OpenCode formatter guard: dispatches Markdown/code formatting (prettier, ruff, shfmt) on `write`/`edit`/`patch` while skipping byte-sensitive artifacts (fragments, shared partials, assembled prompts, task files with injected diffs).

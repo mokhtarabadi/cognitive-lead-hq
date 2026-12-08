@@ -1,0 +1,25 @@
+# Cognitive Lead plugin for Antigravity
+
+Runs Antigravity as a Hands for the Cognitive Lead AI HQ. It is additive: it changes nothing OpenCode loads.
+
+## What it bundles
+
+- `mcp_config.json`: the HQ MCP daemons on `127.0.0.1` (8101 lint, 8102 context, 8103 memory, 8105 brain, 8106 telegram, 8107 web, 8108 planner). Start them first; see `docs/services.md`.
+- `agents/cognitive-executor.md`: main agent. Select it with `agy --agent cognitive-executor`.
+- `agents/cognitive-discovery.md`: read-only subagent for context gathering.
+- `hooks.json` + `scripts/zac_guard.py`: denies `git add`, `commit`, `checkout`, `push` (Zero-Autonomous-Commit).
+- `rules/antigravity-hands.md`: maps OpenCode tool names to Antigravity ones.
+
+## Install
+
+```bash
+agy plugin validate --strict .agents/plugins/cognitive-lead
+agy plugin install .agents/plugins/cognitive-lead
+agy plugin list
+```
+
+Inside this repo the plugin is also found automatically under `.agents/plugins/`.
+
+## Not ported on purpose
+
+Smart Compact, the Goal plugin, and the todolist plugin are OpenCode-only. Antigravity has native `/compact`, `/goal`, and the `update_steps` checklist. See `docs/antigravity.md`.

@@ -101,6 +101,11 @@ cp /tmp/cognitive-lead-hq/system-prompt.manual.md ~/.config/opencode/system-prom
 cd /tmp/cognitive-lead-hq && python3 scripts/prompt-build/assemble_system_prompt.py --stages
 mkdir -p ~/.config/opencode/build/stage-prompts
 cp build/stage-prompts/system-prompt.*.md ~/.config/opencode/build/stage-prompts/
+# Antigravity global plugin (if agy is installed — rebuild & reinstall from fresh clone):
+if command -v agy >/dev/null 2>&1; then
+  python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
+  agy plugin install /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead
+fi
 
 # 3. Refresh plugin caches so the next start reinstalls from the pushed sources.
 rm -rf ~/.cache/opencode/npm/git-opencode-*-plugin-* ~/.cache/opencode/packages/opencode-*-plugin*
@@ -787,6 +792,59 @@ runbook, and troubleshooting: `docs/openchamber.md` §10.
 
 ---
 
+## 7.11. Antigravity Global Install (Optional — Second Hands)
+
+If Google Antigravity (`agy` CLI, App, or IDE) is installed on this machine, install the bundled `cognitive-lead` plugin globally so Antigravity can act as a Hands in any project using the same 7 singleton MCP daemons. No OpenCode file is modified.
+
+```bash
+# 1. Verify the generated plugin (2 agents + 25 skills + 7 MCP servers + ZAC hook + rule)
+python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
+agy plugin validate --strict /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead
+
+# 2. Install globally into ~/.gemini/config/plugins/cognitive-lead
+agy plugin install /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead
+agy plugin list
+```
+
+Configure non-critical permissions in `~/.gemini/antigravity-cli/settings.json` (mirroring OpenCode's allow/ask/deny policy) so Antigravity does not prompt on every MCP call and does not require `--dangerously-skip-permissions`:
+
+```json
+{
+  "agentMode": "auto",
+  "permissions": {
+    "allow": [
+      "mcp(cognitive-lead_context/*)",
+      "mcp(cognitive-lead_memory/list_namespaces)",
+      "mcp(cognitive-lead_memory/search_memory)",
+      "mcp(cognitive-lead_memory/read_memory)",
+      "mcp(cognitive-lead_memory/store_memory)",
+      "mcp(cognitive-lead_memory/rebuild_memory_index)",
+      "mcp(cognitive-lead_lint/*)",
+      "mcp(cognitive-lead_brain/*)",
+      "mcp(cognitive-lead_web/*)",
+      "mcp(cognitive-lead_telegram/*)",
+      "mcp(cognitive-lead_planner/*)",
+      "read_file(/tmp)",
+      "write_file(/tmp)"
+    ],
+    "ask": [
+      "mcp(cognitive-lead_memory/delete_memory)",
+      "command(rm -rf)"
+    ],
+    "deny": [
+      "command(git add)",
+      "command(git checkout)",
+      "command(git commit)",
+      "command(git push)"
+    ]
+  }
+}
+```
+
+OpenCode's three plugins (`smart-compact`, `opencode-goal-plugin`, `opencode-todolist`) are not installed for Antigravity; Antigravity uses its native `/compact`, `/goal`, and `update_steps`. Full guide: `docs/antigravity.md`.
+
+---
+
 ## 8. Clean Up Temporary Clone
 
 Remove the cloned repository from `/tmp/`:
@@ -838,6 +896,7 @@ After completing all steps, verify:
 - [ ] (optional) Server Browser: if requested, extension installed + service approved + Browser provider = Server Browser, `config.json` carries `chromePath` (wrapper with `--no-sandbox` on servers) and `allowedOrigins`, `browser.open` returns a real `tabId`; runbook `docs/openchamber.md` §10
 - [ ] `~/.config/opencode/opencode.json` all 7 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8105 brain execution 1500000, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000) served by the supervised singletons — no stdio/`uv run` entries remain
 - [ ] `~/.config/opencode/opencode-shell-strategy.md` exists (instructions file referenced by the `instructions` key)
+- [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 25 skills, 2 agents, 1 rule, 7 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm -rf`, `deny` for `git add/checkout/commit/push`)
 - [ ] `/tmp/cognitive-lead-hq` no longer exists
 - [ ] `docker pull ghcr.io/mokhtarabadi/blowsh-mcp:latest` succeeds (or `docker` not installed → blowsh stays disabled, document it); `blowsh-singleton` runs and returns a Cloudflare trace through `fetch_web` (direct exit unless you configured a proxy; see `docs/blowsh-proxy-options.md`)
 - [ ] `~/.config/opencode/mcp-telegram-server/main.py` exists if telegram enabled (`ls $HOME/.config/opencode/mcp-telegram-server/main.py`); otherwise server stays `enabled:false` and no crash

@@ -8,6 +8,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
 - `architecture.md` — Repository topology for Manual and Automatic modes and the prompt assembly pipeline.
+- `antigravity.md` — Antigravity as a Hands: plugin contents, native replacements for OpenCode plugins, install steps.
 - `brain-bridge.md` — Brain Bridge protocol reference for QA/review turns and the environment table.
 - `blowsh-proxy-options.md` — Overview of blowsh egress: direct by default, any HTTP proxy as an opt-in backend.
 - `blowsh-direct-egress.md` — Default mode: no proxy container, direct egress.

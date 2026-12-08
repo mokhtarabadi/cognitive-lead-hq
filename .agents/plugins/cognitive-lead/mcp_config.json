@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "context": {
+      "serverUrl": "http://127.0.0.1:8102/mcp",
+      "timeoutSeconds": 120
+    },
+    "memory": {
+      "serverUrl": "http://127.0.0.1:8103/mcp",
+      "timeoutSeconds": 30
+    },
+    "lint": {
+      "serverUrl": "http://127.0.0.1:8101/mcp",
+      "timeoutSeconds": 30
+    },
+    "brain": {
+      "serverUrl": "http://127.0.0.1:8105/mcp",
+      "timeoutSeconds": 1800
+    },
+    "web": {
+      "serverUrl": "http://127.0.0.1:8107/mcp",
+      "timeoutSeconds": 60
+    },
+    "telegram": {
+      "serverUrl": "http://127.0.0.1:8106/mcp",
+      "timeoutSeconds": 30
+    },
+    "planner": {
+      "serverUrl": "http://127.0.0.1:8108/mcp",
+      "timeoutSeconds": 30
+    }
+  }
+}
