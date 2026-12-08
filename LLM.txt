@@ -627,7 +627,7 @@ This writes the spec into `plugins` in `~/.config/opencode/opencode.json`; OpenC
 Then create the recommended smart-compact global config at `~/.config/opencode/smart-compact.jsonc` (write it verbatim — same snippet as `docs/compaction.md` §Configuration):
 
 ```jsonc
-// Recommended global config for smart-compact (500k Hands model).
+// Recommended global config for smart-compact (200k Hands window).
 {
   "enabled": true,
   "pruning": {
@@ -644,11 +644,11 @@ Then create the recommended smart-compact global config at `~/.config/opencode/s
     "stripReasoning": { "enabled": true, "thresholdChars": 300 }
   },
   "tokens": { "enabled": true, "emergencyBudgetTokens": 0, "emergencyBudgetRatio": 0.5 },
-  "awareness": { "enabled": true, "warnRatio": 0.25, "emergencyRatio": 0.45, "rearmStep": 0.05, "autoTrimRatio": 0.20, "contextWindowTokens": 500000, "warnAtTokens": 90000, "emergencyAtTokens": 150000 }
+  "awareness": { "enabled": true, "warnRatio": 0.25, "emergencyRatio": 0.45, "rearmStep": 0.05, "autoTrimRatio": 0.20, "contextWindowTokens": 200000, "warnAtTokens": 36000, "emergencyAtTokens": 60000 }
 }
 ```
 
-> **The window is a denominator, not a budget.** `awareness.contextWindowTokens` is now a hard cap: the plugin measures against `min(registry limit, configured)`, and `warnAtTokens` / `emergencyAtTokens` decide when the reminder fires (`0` disables either). This global file names the 500k Hands window and sets the absolute pair at 90k warn / 150k emergency so a machine-wide budget is imposed below the ceiling; a project that wants a looser working budget can raise the cap and thresholds in its own `.opencode/smart-compact.jsonc`. Requires smart-compact 0.3.0 or newer; older builds log `Unknown config key` and ignore the pair.
+> **The window is a denominator, not a budget.** `awareness.contextWindowTokens` is now a hard cap: the plugin measures against `min(registry limit, configured)`, and `warnAtTokens` / `emergencyAtTokens` decide when the reminder fires (`0` disables either). This global file names the 200k Hands window and sets the absolute pair at 36k warn / 60k emergency (proportional to the former 500k/90k/150k tuning) so a machine-wide budget is imposed below the ceiling; a project that wants a different working budget can override cap and thresholds in its own `.opencode/smart-compact.jsonc`. Requires smart-compact 0.3.0 or newer; older builds log `Unknown config key` and ignore the pair.
 
 > **Do not add `skill` to `discardTools`.** Older recommended configs put a `"skill": "Skill contents omitted after compaction..."` entry there, which replaced every skill body with that notice — agents then fell back to filesystem search and `Load Skill` looked broken. `skill` must stay in `protectedTools` and out of `discardTools` (fixed in smart-compact 0.2.2).
 

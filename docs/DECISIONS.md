@@ -83,3 +83,10 @@
 - **Decision:** Tune `.opencode/smart-compact.jsonc` to 500k (`autoTrimRatio 0.20`, `warnAtTokens 90000`, `emergencyAtTokens 150000`, `preserveRecentTurns 1`, `taskMaxChars 2048`, `taskMaxWords 256`, `purgeErrors.turns 2`, `stripReasoning.thresholdChars 300`, `emergencyBudgetRatio 0.5`), and document the same numbers in `docs/compaction.md` and `LLM.txt`. Add the mandatory post-task `compact_context` reset to the executor's Manual Mode Protocol.
 - **Consequences:** Bulky tool output trims early without losing originals, and each task starts with a clean context. Memory shards and living docs are aligned to the same numbers.
 - **Rollback:** Restore the prior 1M/200k config and executor wording, then re-run the prompt-sync suite.
+
+## [2026-12-08] ADR-013: 200k SmartCompact tuning (supersedes ADR-011 operating numbers)
+
+- **Context:** The active Hands window is ~200k tokens. ADR-011 tuned Smart Compact for a 500k Hands window (90k/150k reminders). That denominator overshoots a 200k window when the registry omits a limit, so awareness fired too late.
+- **Decision:** Retune repo and global `smart-compact.jsonc` proportionally to `contextWindowTokens` 200000, `warnAtTokens` 36000, `emergencyAtTokens` 60000; keep `autoTrimRatio` 0.20, `warnRatio` 0.25, `emergencyRatio` 0.45, and other pruning/strategy fields. Document the same numbers in `docs/compaction.md`, `LLM.txt`, and `agents/cognitive-executor.md`. ADR-011 remains historical for the 500k task; live operating numbers are 200k.
+- **Consequences:** Pressure lines and lossless auto-trim match the 200k working window. Re-tune if the primary Hands model changes again.
+- **Rollback:** Restore ADR-011 numbers in both JSONC files and docs, then re-run the smart-compact tests in `tests/test_prompt_sync.py`.

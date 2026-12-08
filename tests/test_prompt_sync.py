@@ -1303,39 +1303,39 @@ def _parse_jsonc(text):
     return json.loads(text)
 
 
-def test_smart_compact_config_tuned_for_500k_window():
-    """The project smart-compact config is tuned for a 500k Hands window."""
+def test_smart_compact_config_tuned_for_200k_window():
+    """The project smart-compact config is tuned for a 200k Hands window."""
     path = REPO / ".opencode" / "smart-compact.jsonc"
     cfg = _parse_jsonc(path.read_text(encoding="utf-8"))
     awareness = cfg["awareness"]
     pruning = cfg["pruning"]
     assert cfg["enabled"] is True
-    assert awareness["contextWindowTokens"] == 500000
+    assert awareness["contextWindowTokens"] == 200000
     assert 0 < awareness["autoTrimRatio"] <= 0.25
-    assert 0 < awareness["warnAtTokens"] <= 100000
-    assert awareness["warnAtTokens"] < awareness["emergencyAtTokens"] <= 200000
+    assert 0 < awareness["warnAtTokens"] <= 50000
+    assert awareness["warnAtTokens"] < awareness["emergencyAtTokens"] <= 100000
     assert pruning["preserveRecentTurns"] == 1
     assert "skill" in pruning["protectedTools"]
     assert "skill" not in pruning["discardTools"]
 
 
-def test_executor_enforces_post_task_compact_and_500k_window():
-    """The executor carries a 500k SmartCompact trigger and post-task reset."""
+def test_executor_enforces_post_task_compact_and_200k_window():
+    """The executor carries a 200k SmartCompact trigger and post-task reset."""
     text = _read(EXECUTOR)
-    assert "500k" in text
-    assert "90k" in text
-    assert "150k" in text
+    assert "200k" in text
+    assert "36k" in text
+    assert "60k" in text
     assert "200k budget with a reminder at 120k and an emergency at 160k" not in text
     assert "compact_context" in text
     assert 'mode: "compact"' in text and "keepTurns: 0" in text
 
 
-def test_docs_compaction_aligned_to_500k():
-    """docs/compaction.md carries the 500k numbers and no stale 120k/160k lines."""
+def test_docs_compaction_aligned_to_200k():
+    """docs/compaction.md carries the 200k numbers and no stale 500k/90k/150k pins."""
     text = (REPO / "docs" / "compaction.md").read_text(encoding="utf-8")
-    for needle in ("500000", "90000", "150000", "0.20"):
+    for needle in ("200000", "36000", "60000", "0.20"):
         assert needle in text, f"missing {needle} in docs/compaction.md"
-    for stale in ("120000", "160000", "120k"):
+    for stale in ("500000", "90000", "150000"):
         assert stale not in text, f"stale {stale} in docs/compaction.md"
 
 

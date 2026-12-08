@@ -5,17 +5,17 @@
   // must ignore this file (never flag, patch, delete, or gitignore it).
   "enabled": true,
 
-  // Smart Compact v0.4.0 project config — tuned for a 500k Hands model window.
-  // Lossless auto-trim fires early at 20% (~100k visible tokens) so bulky tool
-  // outputs never accumulate across turns; warnings fire at 90k / 150k.
+  // Smart Compact v0.4.0 project config — tuned for a 200k Hands window.
+  // Lossless auto-trim fires early at 20% (~40k visible tokens) so bulky tool
+  // outputs never accumulate across turns; warnings fire at 36k / 60k.
   "awareness": {
-    "contextWindowTokens": 500000,
-    "warnAtTokens": 90000,
-    "emergencyAtTokens": 150000,
+    "contextWindowTokens": 200000,
+    "warnAtTokens": 36000,
+    "emergencyAtTokens": 60000,
     "warnRatio": 0.25,
     "emergencyRatio": 0.45,
     "rearmStep": 0.05,
-    "autoTrimRatio": 0.20,
+    "autoTrimRatio": 0.2,
   },
   "pruning": {
     "maxChars": 1024,
@@ -25,7 +25,7 @@
     "protectedTools": ["question", "skill"],
     "alwaysPruneTools": ["read"],
     "discardTools": {
-      "todowrite": "Successfully updated todos."
+      "todowrite": "Successfully updated todos.",
     },
     "preserveRecentTurns": 1,
     "truncateToolsChars": 1024,
@@ -36,13 +36,13 @@
     "purgeErrors": {
       "enabled": true,
       "turns": 2,
-      "protectedTools": ["question"]
+      "protectedTools": ["question"],
     },
-    "stripReasoning": { "enabled": true, "thresholdChars": 300 }
+    "stripReasoning": { "enabled": true, "thresholdChars": 300 },
   },
   "tokens": {
     "enabled": true,
     "emergencyBudgetTokens": 0,
-    "emergencyBudgetRatio": 0.5
+    "emergencyBudgetRatio": 0.5,
   },
 }
