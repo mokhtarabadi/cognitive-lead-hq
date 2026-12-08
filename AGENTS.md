@@ -29,7 +29,7 @@ This repository is the Headquarters for the Cognitive Lead AI multi-agent system
 - **Don't** edit `system-prompt.md` without updating the version identifier.
   -> **Do** increment the version inside `<system_version>` at the very top of `system-prompt.md`, update the active task file in `tasks/`, and log a formal entry in `CHANGELOG.md`.
 - **Don't** dump raw, multi-thousand-line files inline into the chat or rely on human copy-paste ferrying.
-  -> **Do** generate structured context reports via `custom_context`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])` in Automatic Mode. In Manual Mode, paste the saved `context-reports/*.md` path and its Context-Paths manifest into the external Brain instead.
+  -> **Do** generate structured context reports via `custom_context`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])` in Automatic Mode. In Manual Mode, compile all discovery context into ONE self-contained `context-reports/*.md` file via `custom_context.read_source_files` and hand only that single path line to the external Brain; no Context-Paths manifest.
 - **Do** keep technical English inside: translate user non-English input to technical English immediately upon ingestion, before planning or task generation.
 - **Do** run all MCP servers under the Universal Code Mode Policy (`codemode: true` default): route every MCP tool call through the `execute` runtime as `tools.<server>.<tool>`.
 - **Don't** create monolithic state files like `TODO.md` or `STATE.md`.

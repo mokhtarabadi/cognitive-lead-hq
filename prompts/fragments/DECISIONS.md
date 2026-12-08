@@ -170,3 +170,12 @@ Rollback: Restore the Brain-owned automatic-mode overrides and remove the corres
 - **Decision:** Add balanced `<!--MODE:automatic--> ... <!--/MODE:automatic-->` and `<!--MODE:manual--> ... <!--/MODE:manual-->` blocks to fragments and personas. The assembler's `--mode` filter keeps only the matching block. `13-constraints.md` adds the manual Executive Technical Output Contract (Gemini-structured, high-density, fenced XML handoffs). Version bumped 9.98.0 → 9.99.0.
 - **Consequences:** One fragment set generates both artifacts with zero leaked mode tags; automatic byte-identity is preserved; manual mode is a first-class courier prompt.
 - **Rollback:** Revert fragment edits and the assembler `--mode` filter to 9.98.0, regenerate, and drop `system-prompt.manual.md`.
+
+<!-- provenance: tasks/in-progress/453-manual-mode-single-file-discovery-and-concise-handoff.md -->
+
+## [2026-12-08] ADR-019: One-line path-only Manual Mode discovery handoff
+
+- **Context:** The manual discovery template emitted `### Context Manifest` and a `Context-Paths` list even though the external Brain cannot read local files. The Manager had to copy several paths and a verbose manifest into a chat that only needed one file.
+- **Decision:** Scope `### Context Manifest`, `Tree:`, `Context-Paths:`, and the discovery findings instruction to the automatic MODE block in `09-hands_protocols.md`. The manual MODE discovery execution and summary phases now direct ONE `custom_context.read_source_files` bundle with `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and optional `output_name`, forbid separate tree/graph/signature reports, and require the single-line reply ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` Step 1 of `11-execution_workflow.md` and the manual combined-task halt clauses match. `01-system_version.md` bumps 9.99.0 → 9.99.1; all prompt artifacts were regenerated.
+- **Consequences:** Manual Mode produces one self-contained file and a one-line handoff. Automatic Mode keeps byte-identical discovery manifests and `brain_turn` grounding. A regression test fails if the manual artifact reintroduces manifest wording.
+- **Rollback:** Restore the prior manual blocks in fragments `09` and `11`, restore version 9.99.0, regenerate all artifacts, and drop the regression test.

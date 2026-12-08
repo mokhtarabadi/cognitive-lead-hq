@@ -284,3 +284,14 @@ Context: The Hands model is capped at 500k tokens, but the repo config used a 1M
 Decision: Tune `.opencode/smart-compact.jsonc` to 500k (`autoTrimRatio 0.20`, `warnAtTokens 90000`, `emergencyAtTokens 150000`, `preserveRecentTurns 1`, `taskMaxChars 2048`, `purgeErrors.turns 2`, `stripReasoning.thresholdChars 300`, `emergencyBudgetRatio 0.5`), and add a mandatory post-task `compact_context` reset (`keepTurns: 0`, `mode: "compact"` or `"trim"`) plus a pre-handoff trim to the executor's Manual Mode Protocol.
 Consequences: Bulky tool output trims early without losing originals, and each task starts with a clean context. LLM.txt, docs/compaction.md, and the memory shards are aligned to the same numbers.
 Rollback: Restore the prior 1M/200k config and executor wording, then re-run the prompt-sync suite.
+
+<!-- provenance: tasks/in-progress/453-manual-mode-single-file-discovery-and-concise-handoff.md -->
+
+## Single-file Manual Mode discovery handoff
+
+Date: 2026-12-08
+Status: accepted
+Context: Manual courier discovery produced several report files and a `Context-Paths` manifest in chat, but the external Brain has no filesystem access, so manifests without file bodies were useless and the Manager had to ferry verbose prose.
+Decision: The executor, discovery agent, and both agent READMEs now bind Manual Mode to ONE `custom_context.read_source_files` bundle (`notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`) and a one-line path-only reply. Automatic Mode keeps the `### Context Manifest`, `Context-Paths`, and `Context-Map` contracts unchanged. Subagent delegation for discovery is scoped to Automatic Mode or an explicit wide map.
+Consequences: One self-contained file travels to the external Brain; no separate tree, graph, or signature reports and no manifest in Manual Mode chat. Prompt-sync tests pin both modes.
+Rollback: Restore the prior fast-path and manifest paragraphs in both agents and the READMEs, then re-run the prompt-sync suite.

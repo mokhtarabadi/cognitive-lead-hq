@@ -365,26 +365,20 @@ def _rank_graph_nodes(nodes: list[dict], question: str) -> list[tuple[int, dict]
     return scored
 
 
-@_project_tool
-def query_graph(
+def _render_query_graph_result(
+    data: dict,
+    workspace_root: Path,
+    gp: str,
     question: str,
-    graph_path: str | None = None,
     top_n: int = 10,
     mode: str = "bfs",
-    project_root: str | None = None,
 ) -> str:
-    """Queries the lite graph with plain words: scores nodes by token overlap, then traverses (bfs: 2-hop fan-out for 'what connects to X'; dfs: depth-6 chains for 'how does X reach Y') and returns a scoped subgraph. Zero hits suggest closest vocabulary tokens. Run build_graph first. Pass graph_path to pin a graph file, else the latest in context-reports/ is used."""
-    try:
-        workspace_root = _explicit_project_root(project_root, "query_graph")
-    except ValueError as e:
-        return f"Error: {e}"
-    if not isinstance(question, str) or not question.strip():
-        return "Error: question must be a non-empty string."
-    if mode not in ("bfs", "dfs"):
-        return "Error: mode must be 'bfs' or 'dfs'."
-    data, gp, err = _load_graph_data(workspace_root, graph_path)
-    if err or data is None:
-        return f"Error: {err}"
+    """Render one graph query into the canonical text returned by query_graph.
+
+    The single-file discovery bundle calls this helper directly so its graph
+    section is byte-identical to a standalone query and no extra report file
+    is written. Plain helper: sits above the tool decorator and stays unregistered.
+    """
     toks = _graph_tokens(question)
     scored = _rank_graph_nodes(data.get("nodes", []), question)
     # Hybrid vector re-rank (lean): fastembed CPU ONNX, no torch. Falls back to lexical only when deps missing.
@@ -516,6 +510,31 @@ def query_graph(
 
 
 @_project_tool
+def query_graph(
+    question: str,
+    graph_path: str | None = None,
+    top_n: int = 10,
+    mode: str = "bfs",
+    project_root: str | None = None,
+) -> str:
+    """Queries the lite graph with plain words: scores nodes by token overlap, then traverses (bfs: 2-hop fan-out for 'what connects to X'; dfs: depth-6 chains for 'how does X reach Y') and returns a scoped subgraph. Zero hits suggest closest vocabulary tokens. Run build_graph first. Pass graph_path to pin a graph file, else the latest in context-reports/ is used."""
+    try:
+        workspace_root = _explicit_project_root(project_root, "query_graph")
+    except ValueError as e:
+        return f"Error: {e}"
+    if not isinstance(question, str) or not question.strip():
+        return "Error: question must be a non-empty string."
+    if mode not in ("bfs", "dfs"):
+        return "Error: mode must be 'bfs' or 'dfs'."
+    data, gp, err = _load_graph_data(workspace_root, graph_path)
+    if err or data is None:
+        return f"Error: {err}"
+    return _render_query_graph_result(
+        data, workspace_root, gp, question, top_n=top_n, mode=mode
+    )
+
+
+@_project_tool
 def explain_node(
     label: Optional[str] = None,
     graph_path: Optional[str] = None,
@@ -637,22 +656,11 @@ def shortest_path(
     return "\n".join(lines)
 
 
-@_project_tool
-def god_nodes(
-    top_n: int = 10, graph_path: str | None = None, project_root: str | None = None
-) -> str:
-    """Lists the most-connected symbol concepts (degree ranking, file hubs and trivial-helper noise excluded). Use after build_graph to find what everything flows through."""
-    try:
-        workspace_root = _explicit_project_root(project_root, "god_nodes")
-    except ValueError as e:
-        return f"Error: {e}"
-    try:
-        top_n = max(1, min(int(top_n), 50))
-    except Exception:
-        top_n = 10
-    data, gp, err = _load_graph_data(workspace_root, graph_path)
-    if err or data is None:
-        return f"Error: {err}"
+def _render_god_nodes_result(data: dict, gp: str, top_n: int = 10) -> str:
+    """Render the hub ranking used by god_nodes and the discovery graph section.
+
+    Plain helper above the tool decorator, so the registry stays unchanged.
+    """
     weights = {"EXTRACTED": 2, "INFERRED": 1}
     deg: dict[str, int] = {n["id"]: 0 for n in data.get("nodes", [])}
     for e in data.get("links", []):
@@ -684,6 +692,25 @@ def god_nodes(
             f" (weighted degree {d})"
         )
     return "\n".join(lines)
+
+
+@_project_tool
+def god_nodes(
+    top_n: int = 10, graph_path: str | None = None, project_root: str | None = None
+) -> str:
+    """Lists the most-connected symbol concepts (degree ranking, file hubs and trivial-helper noise excluded). Use after build_graph to find what everything flows through."""
+    try:
+        workspace_root = _explicit_project_root(project_root, "god_nodes")
+    except ValueError as e:
+        return f"Error: {e}"
+    try:
+        top_n = max(1, min(int(top_n), 50))
+    except Exception:
+        top_n = 10
+    data, gp, err = _load_graph_data(workspace_root, graph_path)
+    if err or data is None:
+        return f"Error: {err}"
+    return _render_god_nodes_result(data, gp, top_n=top_n)
 
 
 def _graph_stale_source(data: dict, workspace_root: Path) -> str | None:
@@ -759,12 +786,37 @@ def graph_stats(graph_path: str | None = None, project_root: str | None = None) 
 
 @_project_tool
 def read_source_files(
-    paths: list[str],
+    paths: list[str] | None = None,
     max_size: int = 1048576,
     no_line_numbers: bool = False,
     project_root: str | None = None,
+    tree_path: str | None = None,
+    tree_depth: int = 3,
+    graph_questions: list[str] | None = None,
+    signature_paths: list[str] | None = None,
+    notes: str | None = None,
+    output_name: str | None = None,
 ) -> str:
-    """Reads multiple source files/directories, compiles their contents into a Markdown file under context-reports/, and returns the report file path. Use when exact source content from named files is required. Returns a path, not inline content. Use extract_signatures instead for a structural outline without file bodies. project_root: absolute path to the calling project's repository root. Used to scope file resolution to that project. If omitted, falls back to the server working directory for backward compatibility."""
+    """Compiles discovery notes, directory tree, knowledge-graph analysis, structural signatures, and source files/slices into ONE Markdown file under context-reports/ and returns the report file path. Returns a path, not inline content. project_root: absolute path to the calling project's repository root."""
+    safe_name: Optional[str] = None
+    if output_name is not None:
+        if not isinstance(output_name, str):
+            return (
+                "Error: output_name must be a plain filename without path separators."
+            )
+        safe_name = output_name.strip()
+        if (
+            "/" in safe_name
+            or "\\" in safe_name
+            or ".." in safe_name
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", safe_name)
+        ):
+            return (
+                "Error: output_name must be a plain filename without path separators."
+            )
+        if not safe_name.endswith(".md"):
+            safe_name += ".md"
+
     try:
         workspace_root = _explicit_project_root(project_root, "read_source_files")
     except ValueError as e:
@@ -781,7 +833,8 @@ def read_source_files(
         tuple[Path, Path, Optional[tuple[int, Optional[int]]], Optional[str]],
     ] = {}
     malformed_blocks: list[str] = []
-    for src in paths:
+    paths_list = paths if isinstance(paths, list) else []
+    for src in paths_list:
         # Safeguard: Do not recursively scan our own reports directory
         if "context-reports" in Path(src).parts:
             continue
@@ -812,47 +865,172 @@ def read_source_files(
                 label,
             )
 
-    if not files_to_process and not malformed_blocks:
+    has_notes = isinstance(notes, str) and bool(notes.strip())
+    has_tree = isinstance(tree_path, str) and bool(tree_path.strip())
+    has_graph = isinstance(graph_questions, list) and any(
+        isinstance(q, str) and q.strip() for q in graph_questions
+    )
+    has_sigs = isinstance(signature_paths, list) and any(
+        isinstance(sp, str) and sp.strip() for sp in signature_paths
+    )
+    if (
+        not files_to_process
+        and not malformed_blocks
+        and not (has_notes or has_tree or has_graph or has_sigs)
+    ):
         return "No files found or all files were ignored."
 
     started = time.monotonic()
-    output_lines = ["## Source Files\n"]
-    include_line_numbers = not no_line_numbers
+    output_lines: list[str] = []
     skipped = len(malformed_blocks)
     total_bytes = 0
-    for _key, (resolved, f, line_range, label) in sorted(
-        files_to_process.items(), key=lambda item: str(item[1][1]).lower()
-    ):
-        try:
-            total_bytes += resolved.stat().st_size
-        except OSError:
-            pass
-        # The skip flag comes from the renderer, not from a substring scan
-        # of its output: a body may legitimately contain "> Skipped:".
-        rendered, was_skipped = process_source_file_with_status(
-            f,
-            max_size,
-            include_line_numbers,
-            line_range=line_range,
-            display_label=label,
-        )
-        if was_skipped:
-            skipped += 1
-        output_lines.append(rendered)
-    output_lines.extend(malformed_blocks)
-    duration_s = time.monotonic() - started
 
+    if has_notes:
+        output_lines.append("## Discovery Notes\n")
+        output_lines.append(notes.strip() + "\n")
+
+    if has_tree:
+        tree_spec = tree_path.strip()
+        tree_target = (
+            Path(tree_spec)
+            if Path(tree_spec).is_absolute()
+            else workspace_root / tree_spec
+        ).resolve()
+        try:
+            tree_target.relative_to(workspace_root)
+        except ValueError:
+            output_lines.append(
+                "## Directory Tree\n\n> Skipped: (Path traversal detected)\n"
+            )
+        else:
+            if not tree_target.is_dir():
+                output_lines.append(
+                    "## Directory Tree\n\n> Skipped: (Not a directory)\n"
+                )
+            elif ignore_filter.is_ignored(tree_target):
+                output_lines.append(
+                    "## Directory Tree\n\n> Skipped: (Ignored directory)\n"
+                )
+            else:
+                tree_text = generate_tree(
+                    tree_target,
+                    ignore_filter,
+                    max_depth=_safe_depth(tree_depth),
+                    max_entries=TREE_MAX_ENTRIES,
+                )
+                output_lines.append(
+                    f"## Directory Tree\n\n- **Target:** `{tree_target}`\n\n{tree_text}\n"
+                )
+
+    if has_graph:
+        data, gp, err = _load_graph_data(workspace_root, None)
+        if err or data is None or _graph_stale_source(data, workspace_root):
+            # Build in memory only. No graph.json or graph_report_*.md is written,
+            # so the bundle stays a single report file for the external Brain.
+            built = _build_graph_data(workspace_root, workspace_root)
+            data = {
+                "nodes": built.get("nodes", []),
+                "links": built.get("links", []),
+                "graph": built.get("meta", {}),
+            }
+            gp = "in-memory (fresh build)"
+        output_lines.append("## Knowledge Graph Analysis\n")
+        output_lines.append(_graph_coverage_line(data, workspace_root))
+        output_lines.append(_render_god_nodes_result(data, gp, top_n=10))
+        for q in graph_questions:
+            if isinstance(q, str) and q.strip():
+                question = q.strip()
+                output_lines.append(f"### Graph Query: {question}\n")
+                output_lines.append(
+                    _render_query_graph_result(
+                        data, workspace_root, gp, question, top_n=10, mode="bfs"
+                    )
+                    + "\n"
+                )
+
+    if has_sigs:
+        output_lines.append("## Structural Signatures\n")
+        for sp in signature_paths:
+            if not isinstance(sp, str) or not sp.strip():
+                continue
+            spec = sp.strip()
+            sig_target = (
+                Path(spec) if Path(spec).is_absolute() else workspace_root / spec
+            )
+            try:
+                sig_target = sig_target.resolve()
+                sig_target.relative_to(workspace_root)
+            except ValueError:
+                output_lines.append(
+                    f"### `{spec}`\n\n> Skipped: (Path traversal detected)\n"
+                )
+                continue
+            if not sig_target.exists():
+                output_lines.append(f"### `{spec}`\n\n> Skipped: (File not found)\n")
+                continue
+            candidates = (
+                sorted(
+                    collect_files(str(sig_target), ignore_filter),
+                    key=lambda p: str(p).lower(),
+                )
+                if sig_target.is_dir()
+                else [sig_target]
+            )
+            shown = 0
+            for cand in candidates:
+                if shown >= 200:
+                    break
+                if cand.suffix.lower() not in _SIGNATURE_EXTS:
+                    continue
+                try:
+                    cand.resolve().relative_to(workspace_root)
+                except ValueError:
+                    continue
+                block = _signature_block(cand, str(cand.relative_to(workspace_root)))
+                if block:
+                    output_lines.append(block)
+                    shown += 1
+            if shown == 0:
+                output_lines.append(
+                    f"### `{spec}`\n\n> Skipped: (No signatures extracted)\n"
+                )
+
+    if files_to_process or malformed_blocks:
+        output_lines.append("## Source Files\n")
+        include_line_numbers = not no_line_numbers
+        for _key, (resolved, f, line_range, label) in sorted(
+            files_to_process.items(), key=lambda item: str(item[1][1]).lower()
+        ):
+            try:
+                total_bytes += resolved.stat().st_size
+            except OSError:
+                pass
+            # The skip flag comes from the renderer, not from a substring scan
+            # of its output: a body may legitimately contain "> Skipped:".
+            rendered, was_skipped = process_source_file_with_status(
+                f,
+                max_size,
+                include_line_numbers,
+                line_range=line_range,
+                display_label=label,
+            )
+            if was_skipped:
+                skipped += 1
+            output_lines.append(rendered)
+        output_lines.extend(malformed_blocks)
+
+    duration_s = time.monotonic() - started
     result_content = "\n".join(output_lines)
 
     # Ensure the PROJECT's output directory exists (never the server cwd).
     report_dir = workspace_root / "context-reports"
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    # Generate timestamped filename with a UUID suffix.
-    # F4 Fix: UUID suffix prevents same-second TOCTOU overwrite, mirroring create_tree_report logic.
+    # Generate timestamped filename with a UUID suffix unless the caller
+    # supplied a validated output_name.
     timestamp = time.strftime("%Y%m%d_%H%M%S")
     unique = uuid.uuid4().hex[:8]
-    report_file = report_dir / f"context_report_{timestamp}_{unique}.md"
+    report_file = report_dir / (safe_name or f"context_report_{timestamp}_{unique}.md")
 
     # Write to file
     try:

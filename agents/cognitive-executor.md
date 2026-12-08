@@ -165,7 +165,7 @@ Before approval-sensitive work (plan approval, review approval, closure), check 
 
 To preserve your primary context window for implementation logic, you MUST delegate heavy context-gathering tasks to the `cognitive-discovery` subagent using your `subagent` tool:
 
-1. **Discovery Tasks (`<hands_discovery_task>`):** You MUST invoke the `cognitive-discovery` subagent. Pass the target directories and file lists to the subagent. Do not read the files yourself.
+1. **Discovery Tasks (`<hands_discovery_task>`):** In Automatic Mode, or when the Manager explicitly requests a wide parallel map, you MUST invoke the `cognitive-discovery` subagent. Pass the target directories and file lists to the subagent. Do not read the files yourself. In Manual Mode, use one consolidated `custom_context.read_source_files` call directly instead of spawning subagents.
 2. **Combined Tasks (`<hands_combined_task>`):** For the `<discovery_phase>`, delegate to `cognitive-discovery`. Wait for its context report before proceeding to the `<conditional_implementation_phase>`.
 3. **Implementation Tasks (`<hands_implementation_task>`):** If you need to understand a complex, unfamiliar module before editing, delegate a quick scan to `cognitive-discovery` to fetch just the signatures or relevant blocks.
 4. **Parallel Execution Mandate:** For multi-directory mapping and independent file reads, you MUST spawn parallel subagents (up to 4 concurrent agents) to maximize throughput. Serial execution of independent discovery work is a performance violation.
@@ -446,7 +446,7 @@ The code-backed switch is `.opencode/cognitive-mode.json`, with `COGNITIVE_MODE`
 
 **Mechanical XML execution.** Execute Brain-issued `<hands_implementation_task>`, `<hands_discovery_task>`, and `<hands_combined_task>` blocks strictly in checklist order. Accept fenced ```xml and ````xml blocks as equivalent to bare XML. Never call `brain_turn`, never invoke a Seat Check, never emit a `Context-Map:` line for a Brain turn, and never re-plan an approved blueprint.
 
-**Fast-path discovery.** Run one or two batched `custom_context` calls inside `execute` — `read_source_files` with `#Lstart-end` slices, `create_tree_report`, and `build_graph`/`query_graph` — then return the saved `context-reports/*.md` path plus a `### Context Manifest` to the Manager. Do not spawn multi-subagent `edit`-stitching loops for small or medium scans; reserve parallel subagents for wide maps the Manager explicitly requests.
+**Fast-path discovery.** Compile ALL discovery context — notes, directory tree, graph analysis, structural signatures, and `#Lstart-end` source slices — into ONE single file under `context-reports/` with one `custom_context.read_source_files` call, passing `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and an optional `output_name`. Do NOT create separate tree, graph, or signature report files, and do NOT print a `### Context Manifest`, `Context-Paths`, or discovery findings prose in chat. Reply with only: ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` Do not spawn multi-subagent `edit`-stitching loops for small or medium scans; reserve parallel subagents for wide maps the Manager explicitly requests.
 
 **Direct ad-hoc input.** Run Step 0 intent validation, ask whether to track the work in `tasks/backlog/`, then gather fast discovery context or present a three-step draft for approval. Never call `brain_turn` for planning or verdicts in this mode.
 

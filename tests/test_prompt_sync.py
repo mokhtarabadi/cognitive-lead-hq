@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.99.0"
+    assert shipped == "9.99.1"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -379,9 +379,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_99_0():
+def test_shipped_prompt_version_is_9_99_1():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.99.0" in prompt
+    assert "9.99.1" in prompt
 
 
 def test_openui_validity_gate_in_executor_and_fragment():
@@ -754,7 +754,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.99.0</system_version>" in manual
+    assert "<system_version>9.99.1</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1376,3 +1376,28 @@ def test_docs_reconcile_dual_mode_switch():
     assert "2.4.2" in versions
     assert "2.8.1" in versions
     assert "2.9.0" in versions
+
+
+def test_manual_mode_discovery_is_single_file_and_concise():
+    """Manual Mode discovery compiles one file and outputs one path line only."""
+    manual = _read(REPO / "system-prompt.manual.md")
+    assert "<hands_discovery_task>" in manual
+    discovery_block = manual.split("<hands_discovery_task>", 1)[1].split(
+        "</hands_discovery_task>", 1
+    )[0]
+    assert "### Context Manifest" not in discovery_block
+    assert "Context-Paths:" not in discovery_block
+    assert "custom_context.read_source_files" in discovery_block
+    assert "Discovery report ready at" in discovery_block
+    assert (
+        "Do NOT create separate tree, graph, or signature report files"
+        in discovery_block
+    )
+    assert "\\`context-reports" not in manual
+
+    executor = _read(EXECUTOR)
+    manual_sec = executor.split("## Manual Mode Protocol", 1)[1].split(
+        "## Planning Gate", 1
+    )[0]
+    assert "Do NOT create separate" in manual_sec
+    assert "Discovery report ready at" in manual_sec

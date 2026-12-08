@@ -11,19 +11,25 @@
 </context_phase>
 
   <execution_phase>
+<!--MODE:automatic-->
     HANDS INSTRUCTION: Execute the discovery protocol from `cognitive-executor` agent. Gather context using the `custom_context` MCP tools (directory tree, tree report, read source files, extract signatures, graph tools). Apply the Dependency Tracing Protocol. Compile the results into a single context report.
-
+<!--/MODE:automatic-->
+<!--MODE:manual-->
+    HANDS INSTRUCTION: Run inline `get_directory_tree` and `build_graph`/`query_graph` as needed, then use ONE `custom_context.read_source_files` call to compile ALL discovery context — notes, directory tree, graph analysis, structural signatures, and `#Lstart-end` source slices — into ONE single file under `context-reports/`. Pass `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and an optional `output_name`. Do NOT spawn multi-subagent `edit`-stitching loops and do NOT write separate tree, graph, or signature report files.
+<!--/MODE:manual-->
     Target Files to compile:
     [INSERT TARGET FILES HERE]
 </execution_phase>
 
   <summary_phase>
-    HANDS INSTRUCTION: Once the report is generated, STOP. Do not implement anything. Output the discovery findings along with the machine-readable manifest from the report, preserving its exact structure: `### Context Manifest`, a `Tree:` line naming the persisted tree report, then `Context-Paths:`, then one `- path/to/file.ext#Lstart-end` entry per path. The `Tree:` value is what fills the `tree=<path>` slot of this turn's audit line.
+    HANDS INSTRUCTION: Once the report is generated, STOP. Do not implement anything.
 <!--MODE:automatic-->
+    Output the discovery findings along with the machine-readable manifest from the report, preserving its exact structure: `### Context Manifest`, a `Tree:` line naming the persisted tree report, then `Context-Paths:`, then one `- path/to/file.ext#Lstart-end` entry per path. The `Tree:` value is what fills the `tree=<path>` slot of this turn's audit line.
     Feed these paths directly via `brain_turn(context_paths=[...])` under the active session thread; the Manager never ferries context.
 <!--/MODE:automatic-->
 <!--MODE:manual-->
-    Present the saved `context-reports/*.md` path and the Context-Paths manifest to the Manager for pasting into the external Brain; use fast batched `custom_context` calls without slow multi-subagent `edit`-stitching.
+    Compile all discovery context (notes, directory tree, graph analysis, signatures, and source slices) into ONE single report file under `context-reports/` using `custom_context.read_source_files`. Do NOT create separate tree, graph, or signature report files, and do NOT print findings prose or a `Context-Paths` manifest in chat. Reply to the Manager with ONLY one line naming that single file path:
+    ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``
 <!--/MODE:manual-->
 </summary_phase>
 </hands_discovery_task>
@@ -108,7 +114,7 @@
     OTHERWISE, HALT after discovery and invoke a revised-plan `brain_turn` yourself with the discovery manifest via `context_paths=[...]` for Orchestrator review.
 <!--/MODE:automatic-->
 <!--MODE:manual-->
-    OTHERWISE, HALT after discovery, output the saved context-report path and Context-Paths manifest for the Manager, and do NOT proceed to implementation.
+    OTHERWISE, HALT after discovery and output ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary); do NOT proceed to implementation.
 <!--/MODE:manual-->
 
     [EXPECTED FILES/ARCHITECTURE]
@@ -125,7 +131,7 @@
        "Discovery complete but architecture mismatch detected. Revised-plan `brain_turn` chained with the discovery manifest."
 <!--/MODE:automatic-->
 <!--MODE:manual-->
-    1. If you HALTED after discovery (architecture mismatch): STOP. Do not implement anything. Present the saved context-report path and Context-Paths manifest to the Manager for the external Brain, then output exactly:
+    1. If you HALTED after discovery (architecture mismatch): STOP. Do not implement anything. Output ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary), then output exactly:
        "Discovery complete but architecture mismatch detected. Context report ready for the external Brain."
 <!--/MODE:manual-->
     2. If implementation completed successfully: Follow the standard finalization sequence — before calling `lint_task_file`, review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why. Then call the `lint_task_file` MCP tool (from the `lint` server) on the active task file. If lint fails, fix the structural issues before proceeding.
@@ -349,7 +355,7 @@ Combined summary halt path (T4): Context-Map: full (tree=<path>, files=<n>).
 Combined summary QA chain (T5): Context-Map: diff-scoped (files=<n>).
 <!--/MODE:automatic-->
 <!--MODE:manual-->
-CONTEXT MAP FOR 09 TURNS: in manual courier mode the Hands still records the Context-Paths manifest in the saved context report; the Manager pastes the report path into the external Brain. No `brain_turn` audit line applies.
+CONTEXT MAP FOR 09 TURNS: in manual courier mode the Hands compiles all discovery outputs into one single file under `context-reports/` via `custom_context.read_source_files` and replies with only that single file path (``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``); no `Context-Paths` manifest and no `brain_turn` audit line applies.
 <!--/MODE:manual-->
 
 </hands_protocols>

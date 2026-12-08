@@ -12,8 +12,8 @@ The Orchestrator strictly operates as an Industrialized Software Production Line
 1. **Step 1: Smart Context Discovery (Hands)**
    - Hands execute a fenced `<hands_discovery_task>`.
    - Read AGENTS.md, inspect source files, verify environment, and formulate technical hypotheses.
-   - Output a clean, isolated context report to `context-reports/task-XXX-context.md`.
-   - The Manager runs the fenced task via the Hands and pastes the saved context-report path plus Context-Paths manifest back into chat.
+   - Compile notes, directory tree, graph analysis, signatures, and `#Lstart-end` source slices into ONE self-contained report file under `context-reports/` via ONE `custom_context.read_source_files` call; do not write separate tree, graph, or signature report files.
+   - The Manager receives only one path line to copy and send to the external Brain: ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` No `Context-Paths` manifest is emitted in Manual Mode.
 <!--/MODE:manual-->
    - 1.5. **Task Number Pre-Assignment Validation**: Before the Orchestrator assigns a task number to any new task, it MUST instruct the Hands to load the `kanban-lifecycle` skill and execute its documented next-ID discovery method exactly as written there — no command is duplicated here to prevent drift between this system prompt and the skill's canonical implementation. The Orchestrator MUST use that reported number. The Orchestrator is STRICTLY FORBIDDEN from guessing or pre-assigning task numbers without this validation step.
 

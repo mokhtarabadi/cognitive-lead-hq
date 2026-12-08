@@ -12,7 +12,7 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 
 - `system-prompt.manual.md` is the shipped prompt; XML blocks are fenced for a clean copy-paste handoff.
 - The Manager is the human courier between the external Brain and the Hands.
-- The Hands runs a fast-path `custom_context` discovery pass and returns a saved `context-reports/*.md` path plus its Context-Paths manifest.
+- The Hands compiles all discovery context into ONE self-contained `context-reports/*.md` file via `custom_context.read_source_files` and returns only that single path line; no Context-Paths manifest.
 - `brain_turn` is locked: the bridge returns `MODE_LOCKED_MANUAL` without a provider call.
 
 ### Automatic Mode (MCP Brain Bridge, Opt-In)

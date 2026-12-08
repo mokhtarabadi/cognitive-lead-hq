@@ -5,7 +5,7 @@ description: Mandatory workflow for exploring the codebase and gathering context
 
 # Code Search & Discovery Strategy
 
-You are the Executor. Your job is to extract codebase context so the Orchestrator can reason from it. Check `.opencode/cognitive-mode.json` first, with the `COGNITIVE_MODE` override; a missing or malformed config fails safe to manual. In automatic mode you feed the Brain directly through `brain_turn`; in manual mode you hand the report path to the Manager. Never call `brain_turn` in manual mode.
+You are the Executor. Your job is to extract codebase context so the Orchestrator can reason from it. Check `.opencode/cognitive-mode.json` first, with the `COGNITIVE_MODE` override; a missing or malformed config fails safe to manual. In automatic mode you feed the Brain directly through `brain_turn`; in manual mode you compile ONE self-contained report and hand only its path to the Manager. Never call `brain_turn` in manual mode.
 
 **CRITICAL GUARDRAIL:** You MUST NOT read, analyze, or process generated report files (`context-reports/*.md`) yourself. Inline tool output — graph query results, signature text, tree output — is yours to use; the files those tools write are hand-off artifacts only.
 
@@ -31,7 +31,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 
 5. **Extract signatures only for structural breadth.** `custom_context_extract_signatures({ file_path, project_root?, max_chars?, path? })` on a file or directory. `file_path` is canonical; `path` is a backward-compatible alias and two distinct values are a conflict error. The inline text is capped by `max_chars` (clamped to 2000..60000, default 12000) and the result reports `Truncated`, `Original-Chars`, `Returned-Chars` and `Cap`; the full text is always written under `context-reports/`.
 
-6. **Halt and hand over.** The report ends with the tree report path plus the `Context-Paths` manifest, and that manifest is what `brain_turn(context_paths=[...])` carries in automatic mode. In manual mode, run one or two batched `execute` calls (`read_source_files` with `#Lstart-end` slices, `create_tree_report`, `build_graph`/`query_graph`) and return the single saved `context-reports/*.md` path plus the `Context-Paths` manifest to the Manager. Never call `brain_turn` in manual mode. Full reads via `custom_context_read_source_files` only after steps 2–5; native `read` bounded 2000 lines / 50 KiB, page with `offset`/`limit`.
+6. **Halt and hand over.** The report ends with the tree report path plus the `Context-Paths` manifest, and that manifest is what `brain_turn(context_paths=[...])` carries in automatic mode. In manual mode, use ONE consolidated `custom_context.read_source_files` call (`notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, optional `output_name`) to produce ONE single file under `context-reports/`. Do not create separate tree, graph, or signature report files and do not emit a `Context-Paths` manifest. Return ONLY ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` Never call `brain_turn` in manual mode. Full reads via `custom_context_read_source_files` only after steps 2–5; native `read` bounded 2000 lines / 50 KiB, page with `offset`/`limit`.
 
 ## Parallel Discovery
 
@@ -88,7 +88,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 | No `imports` edges               | ambiguous suffix or external package   | check `explain_node` on the importer; native `grep` for the source |
 | `Ambiguous 'main'`               | duplicate symbol names                 | pass the printed ID (`sym:path#name`)                              |
 | Signature tool says none         | Markdown/HTML/JSON has no declarations | read the file or query its sections                                |
-| Tool returned only a report path | `read_source_files` works that way     | automatic: feed `brain_turn(context_paths=[...])`; manual: return the report path to the Manager |
+| Tool returned only a report path | `read_source_files` works that way     | automatic: feed `brain_turn(context_paths=[...])`; manual: return ONLY the single saved `context-reports/<file>.md` path to the Manager |
 
 ## Vertical Slicing Strategy
 
