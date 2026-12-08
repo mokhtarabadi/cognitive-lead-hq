@@ -40,7 +40,13 @@
     <section class="card section-gap" aria-labelledby="system-instructions-heading">
       <div class="card-header d-flex justify-content-between align-items-center">
         <span id="system-instructions-heading">1 · System instructions</span>
-        <span id="fetch-status" class="text-muted fw-normal" style="text-transform:none;letter-spacing:0"></span>
+        <div class="d-flex align-items-center gap-2">
+          <select id="prompt-mode" class="form-select form-select-sm w-auto" aria-label="System prompt mode" onchange="onPromptModeChange()">
+            <option value="manual">Manual (AI Studio Courier)</option>
+            <option value="automatic">Automatic (Brain Bridge)</option>
+          </select>
+          <span id="fetch-status" class="text-muted fw-normal" style="text-transform:none;letter-spacing:0"></span>
+        </div>
       </div>
       <div class="card-body">
         <div class="d-flex gap-2 mb-2">
@@ -156,7 +162,10 @@
      * Functions stay on the global scope because inline handlers call them.
      */
 
-    const SYSTEM_PROMPT_URL = 'https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.md';
+    const SYSTEM_PROMPT_URLS = {
+      manual: 'https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.manual.md',
+      automatic: 'https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.md',
+    };
 
     /** @type {{ activeProject: string, projects: Record<string, Record<string, string>> }} */
     let appState = { activeProject: 'Default', projects: {} };
@@ -183,7 +192,7 @@
     }
 
     function getEmptyProjectState() {
-      return { 'system-prompt': '', 'manager-message': '', 'custom-notes': '', 'project-tree': '', 'context-report': '', 'task-file': '' };
+      return { 'system-prompt': '', 'prompt-mode': 'manual', 'manager-message': '', 'custom-notes': '', 'project-tree': '', 'context-report': '', 'task-file': '' };
     }
 
     function syncDOMToState() {
@@ -192,6 +201,8 @@
         const el = document.getElementById(id);
         if (el) proj[id] = el.value;
       });
+      const modeSelect = document.getElementById('prompt-mode');
+      if (modeSelect) proj['prompt-mode'] = modeSelect.value || 'manual';
       saveState();
     }
 
@@ -201,6 +212,8 @@
         const el = document.getElementById(id);
         if (el) el.value = proj[id] || '';
       });
+      const modeSelect = document.getElementById('prompt-mode');
+      if (modeSelect) modeSelect.value = proj['prompt-mode'] || 'manual';
     }
 
     function switchProject(name) {
@@ -306,16 +319,26 @@
     async function fetchSystemPrompt() {
       const textarea = document.getElementById('system-prompt');
       const status = document.getElementById('fetch-status');
-      status.textContent = 'Fetching…';
+      const modeSelect = document.getElementById('prompt-mode');
+      const proj = appState.projects[appState.activeProject];
+      const mode = (modeSelect && modeSelect.value) || proj['prompt-mode'] || 'manual';
+      status.textContent = `Fetching ${mode}…`;
       try {
-        const response = await fetch(SYSTEM_PROMPT_URL);
+        const response = await fetch(SYSTEM_PROMPT_URLS[mode]);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = await response.text();
         textarea.value = text;
-        status.textContent = `Loaded · ${(text.length / 1024).toFixed(1)} KB`;
+        proj['system-prompt'] = text;
+        status.textContent = `${mode} · ${(text.length / 1024).toFixed(1)} KB`;
+        saveState();
       } catch (error) {
         status.textContent = `Fetch failed (${error.message}) — paste manually.`;
       }
+    }
+
+    function onPromptModeChange() {
+      syncDOMToState();
+      fetchSystemPrompt();
     }
 
     function selectPreset(command) {

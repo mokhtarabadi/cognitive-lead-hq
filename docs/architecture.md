@@ -6,10 +6,19 @@ The Cognitive Lead AI HQ is the headquarters repository for a multi-agent AI orc
 
 ## Topology
 
-Two operating modes: **Automatic** (MCP Brain Bridge, default) and **Manual** (supervised approvals, Manager gates).
+Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` default, `COGNITIVE_MODE` environment override): **Manual Mode (External Brain Courier, Default)** and **Automatic Mode (MCP Brain Bridge, Opt-In)**.
 
-### Automatic Mode (MCP Brain Bridge)
+### Manual Mode (External Brain Courier, Default)
 
+- `system-prompt.manual.md` is the shipped prompt; XML blocks are fenced for a clean copy-paste handoff.
+- The Manager is the human courier between the external Brain and the Hands.
+- The Hands runs a fast-path `custom_context` discovery pass and returns a saved `context-reports/*.md` path plus its Context-Paths manifest.
+- `brain_turn` is locked: the bridge returns `MODE_LOCKED_MANUAL` without a provider call.
+
+### Automatic Mode (MCP Brain Bridge, Opt-In)
+
+- Set `mode` to `automatic` in the config or `COGNITIVE_MODE=automatic`.
+- `system-prompt.md` plus the stage artifacts are the shipped prompt set; XML is bare.
 - OpenCode runs with `mcp-brain-bridge` active.
 - The Hands calls `brain_turn` directly via the MCP server.
 - The Manager supervises and approves gates, never ferrying task text.
@@ -32,7 +41,7 @@ Two operating modes: **Automatic** (MCP Brain Bridge, default) and **Manual** (s
 
 ### Agent Architecture
 
-- **Brain (Cognitive Lead AI):** Receives system prompt + task context. Produces XML task blocks. Runs in external chat (Manual Mode) or via MCP (Automatic Mode).
+- **Brain (Cognitive Lead AI):** Receives `system-prompt.manual.md` in external chat (Manual Mode) or the assembled `system-prompt.md` via MCP (Automatic Mode). Produces XML task blocks in both topologies, fenced for the human courier in Manual Mode and bare through the bridge in Automatic Mode.
 - **Hands (Cognitive Executor):** Local execution agent. Reads task files, executes XML instructions, runs tests, stages diffs, manages Kanban state.
 - **Cognitive Discovery:** Read-only subagent for context gathering.
 
@@ -50,11 +59,11 @@ Two operating modes: **Automatic** (MCP Brain Bridge, default) and **Manual** (s
 
 ### Assembly Pipeline
 
-`system-prompt.md` is assembled from `prompts/fragments/` in `prompts/manifest.txt` order, with `<!--INCLUDE:shared/validation-phase.md|NEXT_PHASE=...-->` partials, stage-to-persona routing in `prompts/stage-manifest.json`, and the assembler byte-identity gate (`test_assembler_output_matches_shipped`) proving the shipped file equals the fragment set. The `<personas>` block composes the seven verbatim persona slices (in `personas/manifest.txt` order) spliced between the `<personas>` wrapper and the `<auto_load>` block of `06-personas-catalog.md`, so that `<roster_ref>` follows the seven persona elements.
+`system-prompt.md` and `system-prompt.manual.md` are assembled from one fragment set in `prompts/fragments/`, in `prompts/manifest.txt` order, with `<!--INCLUDE:shared/validation-phase.md|NEXT_PHASE=...-->` partials, stage-to-persona routing in `prompts/stage-manifest.json`, and the assembler byte-identity gate proving each shipped file equals its mode's fragment view. `--mode automatic` writes `system-prompt.md` plus the stage artifacts; `--mode manual` writes `system-prompt.manual.md`; `--check` gates both prompts and every stage artifact. The `<personas>` block composes the seven verbatim persona slices (in `personas/manifest.txt` order) spliced between the `<personas>` wrapper and the `<auto_load>` block of `06-personas-catalog.md`, so that `<roster_ref>` follows the seven persona elements.
 
 ### Key Data Flows
 
-- Brain → Hands: XML task blocks via `brain_turn` in every autonomy level
+- Brain → Hands: fenced XML task blocks pasted by the Manager in Manual Mode; bare XML task blocks via `brain_turn` in Automatic Mode
 - Hands → Brain: context reports, execution logs, verification evidence
 - Hands → Brain: every planning or verdict `brain_turn` carries a verified Context-Map (graph, capped directory tree, `context_paths` manifest) with one `Context-Map:` audit line beside the mode line
 - Hands → Manager: approval requests, QA/review verdicts, closure requests

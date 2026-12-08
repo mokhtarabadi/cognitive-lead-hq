@@ -85,3 +85,17 @@ def test_skill_hard_codes_no_hq_repository_paths():
         "prompts/stage-manifest.json",
     ):
         assert banned not in text, f"HQ repository path leaked into template: {banned}"
+
+
+def test_skill_documents_code_backed_dual_mode():
+    """The portable skill describes both modes without HQ repository paths."""
+    text = SKILL.read_text(encoding="utf-8")
+    for token in (
+        "manual",
+        "automatic",
+        "MODE_LOCKED_MANUAL",
+        "external courier",
+    ):
+        assert token in text, f"dual-mode contract missing from skill: {token}"
+    for banned in ("cognitive-lead-hq", "tasks/qa", "system-prompt.manual.md"):
+        assert banned not in text, f"HQ path leaked into portable skill: {banned}"

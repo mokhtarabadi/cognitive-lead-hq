@@ -7,7 +7,8 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 ## Files
 
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
-- `brain-bridge.md` — Brain Bridge protocol reference for QA/review turns.
+- `architecture.md` — Repository topology for Manual and Automatic modes and the prompt assembly pipeline.
+- `brain-bridge.md` — Brain Bridge protocol reference for QA/review turns and the environment table.
 - `blowsh-proxy-options.md` — Overview of blowsh egress: direct by default, any HTTP proxy as an opt-in backend.
 - `blowsh-direct-egress.md` — Default mode: no proxy container, direct egress.
 - `compaction.md` — Context compaction and smart-compact usage.

@@ -10,8 +10,10 @@
 
 | Component   | Version | Update command                                           | Source of truth                                                                  |
 | ----------- | ------- | -------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| OpenCode    | 2.3.2   | `curl -fsSL https://opencode.ai/v2/install \| bash` (V2) | `opencode --version`; latest via `https://opencode.ai/update/api/latest/cli/npm` |
-| OpenChamber | 2.7.3   | `npm install -g @openchamber/web@latest`                 | `openchamber --version`; latest via `npm view @openchamber/web version`          |
+| OpenCode    | 2.4.2   | `curl -fsSL https://opencode.ai/v2/install \| bash` (V2) | `opencode --version`; latest via `https://opencode.ai/update/api/latest/cli/npm` |
+| OpenChamber | 2.8.1   | `npm install -g @openchamber/web@latest`                 | `openchamber --version`; latest via `npm view @openchamber/web version`          |
+
+Verified 2026-12-06: `@openchamber/web` latest on npm is `2.9.0`; the installed OpenChamber binary is `2.8.1`.
 
 OpenChamber and OpenCode update **separately**. OpenChamber offers OpenCode
 updates in its UI and restarts the server afterward; you can also run the V2

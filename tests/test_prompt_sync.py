@@ -1290,3 +1290,42 @@ def test_skill_templates_document_dual_mode_awareness():
     assert "In manual mode, keep the task in `tasks/backlog/`" in generate
     assert "[PROJECT_ROOT]/.opencode/cognitive-mode.json" in audit
     assert "manual mode, delivery is the `tasks/qa/` path" in audit
+
+
+def test_prompt_composer_defaults_to_manual_prompt():
+    """The composer fetches the manual prompt by default and keeps a switcher."""
+    html = (REPO / "tools" / "prompt-composer" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "system-prompt.manual.md" in html
+    assert "'prompt-mode': 'manual'" in html
+    assert 'id="prompt-mode"' in html
+    assert "onPromptModeChange()" in html
+    assert "system-prompt.md" in html
+    readme = (REPO / "tools" / "prompt-composer" / "README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "GitHub Pages" in readme
+    assert "system-prompt.manual.md" in readme
+    for stale in ("fragment sources", "manifest.txt", "authoring workflow"):
+        assert stale not in readme, f"stale composer description: {stale}"
+
+
+def test_docs_reconcile_dual_mode_switch():
+    """Root and bound docs describe the code-backed mode switch consistently."""
+    for name in ("AGENTS.md", "docs/architecture.md", "docs/brain-bridge.md"):
+        text = (REPO / name).read_text(encoding="utf-8")
+        for needle in (
+            ".opencode/cognitive-mode.json",
+            "COGNITIVE_MODE",
+            "system-prompt.manual.md",
+        ):
+            assert needle in text, f"{name} missing {needle}"
+    bridge = (REPO / "docs" / "brain-bridge.md").read_text(encoding="utf-8")
+    assert "MODE_LOCKED_MANUAL" in bridge
+    assert "Hands invokes brain_turn directly" not in bridge
+    assert "MODE: MANUAL — xml-fenced blocks expected" not in bridge
+    versions = (REPO / "docs" / "openchamber.md").read_text(encoding="utf-8")
+    assert "2.4.2" in versions
+    assert "2.8.1" in versions
+    assert "2.9.0" in versions

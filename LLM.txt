@@ -96,9 +96,11 @@ rm -f ~/.config/opencode/skills/{DECISIONS.md,README.md}
 cp /tmp/cognitive-lead-hq/agents/cognitive-{executor,discovery}.md ~/.config/opencode/agents/
 rm -f ~/.config/opencode/agents/{DECISIONS.md,README.md}
 cp /tmp/cognitive-lead-hq/system-prompt.md ~/.config/opencode/system-prompt.md
-# Stage-scoped prompt artifacts (Stage-aware Brain, task 396).
+cp /tmp/cognitive-lead-hq/system-prompt.manual.md ~/.config/opencode/system-prompt.manual.md
+# Stage-scoped prompt artifacts (Stage-aware Brain); stage files live under build/stage-prompts/.
 cd /tmp/cognitive-lead-hq && python3 scripts/prompt-build/assemble_system_prompt.py --stages
-cp build/stage-prompts/system-prompt.*.md ~/.config/opencode/
+mkdir -p ~/.config/opencode/build/stage-prompts
+cp build/stage-prompts/system-prompt.*.md ~/.config/opencode/build/stage-prompts/
 
 # 3. Refresh plugin caches so the next start reinstalls from the pushed sources.
 rm -rf ~/.cache/opencode/npm/git-opencode-*-plugin-* ~/.cache/opencode/packages/opencode-*-plugin*
@@ -114,7 +116,7 @@ systemctl --user restart zen-bridge
 diff -q /tmp/cognitive-lead-hq/system-prompt.md ~/.config/opencode/system-prompt.md
 ls -1d ~/.config/opencode/skills/*/ | wc -l          # expect 24
 ls ~/.config/opencode/agents/*.md | wc -l            # expect 2
-ls ~/.config/opencode/system-prompt.*.md | wc -l     # expect 7 (full + 6 stages)
+ls ~/.config/opencode/build/stage-prompts/system-prompt.*.md | wc -l     # expect 8 (stage artifacts)
 systemctl --user is-active mcp-brain mcp-context mcp-lint mcp-memory mcp-planner zen-bridge
 ```
 
@@ -193,11 +195,16 @@ cp /tmp/cognitive-lead-hq/zen-bridge/{proxy.py,pyproject.toml,README.md,DECISION
    ~/.config/opencode/zen-bridge/
 chmod +x ~/.config/opencode/zen-bridge/proxy.py
 
-# Preserve system-prompt.md globally for the user's Orchestrator
+# Preserve both system prompts globally for the user's Orchestrator
 cp /tmp/cognitive-lead-hq/system-prompt.md ~/.config/opencode/system-prompt.md
+cp /tmp/cognitive-lead-hq/system-prompt.manual.md ~/.config/opencode/system-prompt.manual.md
 
 # Vendor the non-interactive shell strategy globally (instructions file)
 cp /tmp/cognitive-lead-hq/docs/opencode-shell-strategy.md ~/.config/opencode/opencode-shell-strategy.md
+
+# Code-backed mode switch: projects ship `.opencode/cognitive-mode.json`
+# ({ "mode": "manual" } by default; set "automatic" or `COGNITIVE_MODE=automatic`
+# to re-enable `brain_turn`). `COGNITIVE_MODE` overrides the file per session.
 
 # --- credentials: create the repo .env, then seed it globally ---------------
 # 1. Create the repo .env from the template and fill the keys:
@@ -792,7 +799,7 @@ rm -rf /tmp/cognitive-lead-hq
 
 ## 9. Customize the Manager Profile
 
-A copy of `system-prompt.md` has been saved to `~/.config/opencode/system-prompt.md` for your convenience. V9.1.0 has removed the embedded `<manager_profile>` — the system prompt now provides the operational framework (personas, workflows, constraints) while project-specific Manager configuration lives in your project's `AGENTS.md` file. V9.1.0 adds three hardening enhancements: Clarification Halt (halt and ask when input is ambiguous), Goal-Oriented Tasks (load skills + treat multi-step as Goals), and Parallel Agent Execution (spawn parallel subagents for independent workstreams).
+Copies of `system-prompt.md` and `system-prompt.manual.md` have been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) uses the manual artifact; `COGNITIVE_MODE=automatic` or `"mode": "automatic"` re-enables the Brain Bridge. V9.1.0 has removed the embedded `<manager_profile>` — the system prompt now provides the operational framework (personas, workflows, constraints) while project-specific Manager configuration lives in your project's `AGENTS.md` file. V9.1.0 adds three hardening enhancements: Clarification Halt (halt and ask when input is ambiguous), Goal-Oriented Tasks (load skills + treat multi-step as Goals), and Parallel Agent Execution (spawn parallel subagents for independent workstreams).
 
 **Instruction for AI:** If you are setting this up for a new user, advise them to add a `## Manager Notes` section to their project's `AGENTS.md` with their identity, background, technical skills, and leadership goals. The system prompt handles HOW the AI works; the project's AGENTS.md handles WHO it works for.
 
@@ -808,6 +815,10 @@ After completing all steps, verify:
 - [ ] `uv` is installed and available (`uv --version`)
 - [ ] `gh` is installed (`gh --version`)
 - [ ] `gh` is authenticated (`gh auth status`)
+- [ ] `~/.config/opencode/system-prompt.md` exists
+- [ ] `~/.config/opencode/system-prompt.manual.md` exists
+- [ ] `~/.config/opencode/build/stage-prompts/system-prompt.*.md` holds the 8 stage artifacts
+- [ ] `.opencode/cognitive-mode.json` in the active project selects `manual` (default) or `automatic`; `COGNITIVE_MODE` can override it
 - [ ] `~/.config/opencode/mcp-context-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-memory-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-lint-server/server.py` exists and is executable

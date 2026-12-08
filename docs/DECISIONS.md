@@ -65,3 +65,12 @@
 - **Alternatives considered:** (a) keep both contexts as optional — rejected, the Manager required their removal; (b) keep only one — rejected, the request covered both; (c) drop proxy support entirely — rejected, blowsh still needs an opt-in proxy path.
 - **Consequences:** no backend image is maintained here. An operator who needs a specific exit operates their own proxy and points blowsh at it; the deployment must share a Docker network with blowsh, publish no host ports, and keep `PROXY_BYPASS=localhost,127.0.0.1`.
 - **Rollback:** restore either directory from git history at the commit preceding this ADR and rebuild the image; the `PROXY_*` contract is unchanged.
+
+<!-- provenance: tasks/in-progress/451-prompt-composer-docs-and-global-sync.md -->
+
+## [2026-12-07] ADR-010: Dual-mode documentation and version reconciliation
+
+- **Context:** The docs still described Automatic Mode as the default and the Brain Bridge as the only path, while the code-backed `.opencode/cognitive-mode.json` switch defaults to Manual Mode and the bridge returns `MODE_LOCKED_MANUAL` when locked. Compaction prose mixed a 200k budget with a 1M window, and the OpenChamber version table lagged the verified install.
+- **Decision:** Document both topologies across `AGENTS.md`, `architecture.md`, and `brain-bridge.md`, name the manual artifact and the lock diagnostic, add `COGNITIVE_MODE` to the environment table, state the configured compaction numbers without a second budget, and update the version table to the verified `2.4.2` / `2.8.1` pair with `2.9.0` noted as latest. The exact Automatic Mode notification sentence stays in `AGENTS.md`.
+- **Consequences:** The docs no longer contradict the enforced switch or the installed versions. Manual readers get the courier path and `system-prompt.manual.md`; automatic readers keep the bridge contract.
+- **Rollback:** Restore the prior topology, environment, compaction, and version prose; re-run the prompt-sync suite.

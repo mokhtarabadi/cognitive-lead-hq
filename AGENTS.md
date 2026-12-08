@@ -29,7 +29,7 @@ This repository is the Headquarters for the Cognitive Lead AI multi-agent system
 - **Don't** edit `system-prompt.md` without updating the version identifier.
   -> **Do** increment the version inside `<system_version>` at the very top of `system-prompt.md`, update the active task file in `tasks/`, and log a formal entry in `CHANGELOG.md`.
 - **Don't** dump raw, multi-thousand-line files inline into the chat or rely on human copy-paste ferrying.
-  -> **Do** generate structured context reports via `custom_context`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])`.
+  -> **Do** generate structured context reports via `custom_context`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])` in Automatic Mode. In Manual Mode, paste the saved `context-reports/*.md` path and its Context-Paths manifest into the external Brain instead.
 - **Do** keep technical English inside: translate user non-English input to technical English immediately upon ingestion, before planning or task generation.
 - **Do** run all MCP servers under the Universal Code Mode Policy (`codemode: true` default): route every MCP tool call through the `execute` runtime as `tools.<server>.<tool>`.
 - **Don't** create monolithic state files like `TODO.md` or `STATE.md`.
@@ -50,7 +50,7 @@ This repository is the Headquarters for the Cognitive Lead AI multi-agent system
 - **Don't** carry over assumptions, partial results, or architectural hypotheses from a previous task.
   -> **Do** flush context and treat every task as contextually independent (Buffer Isolation directive in validation-phase). Flushing covers working execution assumptions only — the Brain session thread persists across tasks under the active session ID (`brain_turn(session_id=...)`), so conversational context survives task boundaries while each task is still judged on its own evidence.
 - **Don't** execute raw, informal, or non-English prompts directly.
-  -> **Do** ALWAYS process through the Input Validation Pipeline first: Validate → Translate → Enrich → Refactor → Execute. If the input is unclear, HALT and request clarification. NEVER proceed to task generation with unvalidated input. (Note: If you receive a standard XML task block, skip this and execute normally).
+  -> **Do** ALWAYS process through the Input Validation Pipeline first: Validate → Translate → Enrich → Refactor → Execute. If the input is unclear, HALT and request clarification. NEVER proceed to task generation with unvalidated input. In Manual Mode the external Brain runs Step 0 in chat; in Automatic Mode the Hands feeds direct input to a `brain_turn` planning round. (Note: If you receive a standard XML task block, skip this and execute normally).
 - **Don't** attempt to resolve cross-disciplinary ambiguity within a single persona.
   -> **Do** trigger the Multi-Agent Brainstorming Loop if the Manager explicitly requests brainstorming or a task exhibits cross-disciplinary ambiguity. Interpret the `<brainstorming_session>` results in backlog tasks as non-functional guidelines that govern execution.
 - **Don't** skip the execution workflow for trivial, single-file changes.
@@ -89,6 +89,7 @@ You MUST strictly adhere to these exact paths. Do not create duplicates elsewher
 - **Agent Skills:** `.opencode/skills/<skill-name>/SKILL.md` (Local workspace)
 - **Active Tasks:** `tasks/backlog/<task-number>-<name>.md` (backlog), `tasks/in-progress/`, `tasks/qa/`, `tasks/completed/`, `tasks/archive/`
 - **Bundle Tool:** `bundle_tasks` MCP tool (`mcp-context-server/server.py`) — deterministic meta-task bundler for `kanban-lifecycle`
+- **Cognitive Mode:** `.opencode/cognitive-mode.json` selects `manual` (default) or `automatic`; `COGNITIVE_MODE` overrides it. Manual Mode uses `system-prompt.manual.md` and an external Brain courier; Automatic Mode uses `system-prompt.md` plus the stage artifacts and the `brain_turn` bridge.
 
 ## 🛑 HQ-ONLY RULES (cognitive-lead-hq — Local, NOT part of global governance)
 
@@ -134,6 +135,7 @@ At the start of every task, you MUST call `search_memory` or `list_namespaces` t
 ## 🛑 BRAIN BRIDGE
 
 - Multi-project root resolution: always pass `project_root` (or set `BRAIN_PROJECT_ROOT` per project launch) when more than one project is active; a bridge log line about falling back to the install dir is a defect report, not a warning to ignore.
+- The code-backed switch in `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` overrides) returns a `MODE_LOCKED_MANUAL` REPORT and disables `brain_turn` while `manual` is active. Set the config to `automatic` or `COGNITIVE_MODE=automatic` to re-enable the bridge.
 
 ## 🛑 MANDATORY END-OF-TASK SEQUENCE
 
@@ -147,4 +149,4 @@ When finishing a task, you MUST execute these exact steps in order:
 4. **QA Transition (implementation tasks only):** After successful staging, move the implementation task file from `tasks/in-progress/` to `tasks/qa/` via the explicitly authorized `git mv` — the ONLY autonomous Git operation, reserved for Kanban transitions. Discovery tasks stay in place. Do NOT move the task to `tasks/completed/` at this stage.
 5. **Kanban Metadata Synchronization (mandatory after ANY authorized `git mv`):** After the move, you MUST update the task file's `**File:**` metadata header to the new path. If the move happened AFTER staging, you MUST also re-run `lint_task_file` and call `custom_context_stage_and_inject_diff` again using the NEW task path before notifying the Manager — the re-stage keeps the injected diff and the staging state in sync with the final path. Never notify the Manager with a stale `**File:**` header.
 6. **Closure (Manager-authorized only):** Move the task to `tasks/completed/` and update its status to `closed` ONLY after the Manager explicitly says "Approved for closure" or "Close task"; after that closure move, update the `**File:**` metadata to the new `tasks/completed/` path; then use `custom_context_commit_and_clean_task` as the ONLY commit path.
-7. **Notify Manager:** Read the active task file's `**File:**` path, confirm it is under `tasks/qa/`, and include that actual path in the notification: "Reasoning logged, Git diff injected, QA/review chained via `brain_turn`. Manager, approvals and Relay answers only — no ferrying."
+7. **Notify Manager:** Read the active task file's `**File:**` path and confirm its lane. Automatic Mode notification: "Reasoning logged, Git diff injected, QA/review chained via `brain_turn`. Manager, approvals and Relay answers only — no ferrying." Manual Mode notification: "Reasoning logged, Git diff injected; QA/review prompt ready for the external Brain. Manager, paste the fenced prompt when ready — no autonomous Brain turn."

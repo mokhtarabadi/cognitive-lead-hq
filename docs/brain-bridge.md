@@ -11,10 +11,16 @@ retired persona engine. The Hands calls it for every Brain turn
    attached task file contents. The prompt MUST open with a one-line
    mode statement because the Brain cannot know which emission shape is
    live: `MODE: AUTOMATIC (autopilot locked) — emit bare unfenced XML
-only; no copy-paste relay instructions` in autopilot, `MODE: MANUAL
-— xml-fenced blocks expected; no copy-paste task ferrying instructions (Hands invokes brain_turn directly)`
-   otherwise (a four-backtick ````xml wrapper when the body carries its
-   own fenced code).
+only; no copy-paste relay instructions` for a bridge turn, `MODE: MANUAL
+(external Brain courier) — emit fenced XML for the Manager` for a courier turn
+   (a four-backtick ````xml wrapper when the body carries its
+   own fenced code). The `MODE: MANUAL (supervised approvals)` and
+   `MODE: AUTOMATIC (autopilot locked)` prompt banners describe approval
+   posture; they do not enable the bridge. The code-backed switch in
+   `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` override) decides the
+   topology: `manual` returns `MODE_LOCKED_MANUAL` with no provider call,
+   while `automatic` keeps the bridge path. External courier sessions use
+   `system-prompt.manual.md`; bridge sessions use `system-prompt.md`.
 2. **The bridge loads the system prompt** from the global install
    (`~/.config/opencode/system-prompt.md`, override via
    `BRAIN_SYSTEM_PROMPT`) and sends system + history + new prompt
@@ -129,6 +135,7 @@ repo-root `.env`). Real process env wins; blank counts as unset. See
 | `BRAIN_SYSTEM_PROMPT`           | `~/.config/opencode/system-prompt.md`                                                                                                                |
 | `BRAIN_SESSIONS_ROOT`           | `~/.config/opencode/brain-sessions`                                                                                                                  |
 | `OPENCODE_SESSION_ID`           | _(ambient, set by OpenCode V2)_ — auto-binds the turn to the active session when `session_id` is omitted; explicit `session_id` always wins          |
+| `COGNITIVE_MODE`                | unset — falls back to `<project_root>/.opencode/cognitive-mode.json`; `manual` or `automatic` override the file; invalid values and malformed config fail safe to `manual` |
 | `DECISION_MODEL`                | _(falls back to `BRAIN_MODEL` default)_                                                                                                              |
 | `DECISION_TEMPERATURE`          | `1.0`                                                                                                                                                |
 | `BRAIN_RISK_ROUTING_ENABLED`    | `true` (routing ON; set a falsy value to disable)                                                                                                    |

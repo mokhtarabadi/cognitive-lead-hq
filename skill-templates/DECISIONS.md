@@ -63,3 +63,12 @@
 - **Decision:** Branch `code-search`, `01-generate.md`, and `governance/audit.md` on `.opencode/cognitive-mode.json`: manual mode hands a report path or fenced QA/review prompt to the Manager, automatic mode keeps `brain_turn(context_paths=[...])`. Keep the cognitive-mode config in the audit scope-confinement ignore list. Replace `reasoning_log` in `prompt-refactor` with the four-field `<justification>` contract. Sync both installed skill copies.
 - **Consequences:** Templates no longer force automation in a locked project, and downstream users get a portable manual path. The banned tag is gone from the refactor template and its installed copy.
 - **Rollback:** Restore the unconditional `brain_turn` wording in the four templates and both installed copies, and re-run the prompt-sync suite.
+
+<!-- provenance: tasks/in-progress/451-prompt-composer-docs-and-global-sync.md -->
+
+## [2026-12-07] ADR-009: Brain-orchestration documents the code-backed dual-mode switch
+
+- **Context:** The portable Brain orchestration skill framed manual vs autopilot purely as approval posture while the platform added a code-backed `manual`/`automatic` mode switch. The skill would otherwise contradict the enforced `MODE_LOCKED_MANUAL` lock.
+- **Decision:** Add a portable note that a project mode setting selects external courier vs MCP bridge, manual returns fenced XML plus a report handoff, automatic runs `brain_turn`, and `MODE_LOCKED_MANUAL` means no Brain call. Keep every reference deployment-contract, not HQ repository paths.
+- **Consequences:** Downstream harness projects get accurate dual-mode guidance; portability tests still reject HQ-specific paths.
+- **Rollback:** Remove the added paragraph from `## Modes and Approvals`, the README note, and this ADR; re-sync the installed copy.

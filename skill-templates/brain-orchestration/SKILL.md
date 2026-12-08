@@ -30,6 +30,8 @@ The 9-step production line: discovery, optional brainstorm (required only when c
 
 ## Modes and Approvals
 
+The platform selects `manual` (default, external courier) vs `automatic` (MCP bridge) from a code-backed project mode setting; an environment override wins. Manual mode returns fenced XML and a saved report path for the Manager to relay; automatic mode runs `brain_turn` with bare XML, Context-Map, and Seat Check. `MODE_LOCKED_MANUAL` means `brain_turn` made no Brain call because `manual` is active. External courier mode and autopilot are independent axes.
+
 Manual mode: supervised approvals, the Manager gates each handoff. Autopilot: one plan-approval pause, then chained turns; only Relay questions and hard blockers interrupt. Approval phrases match as English literals only; blanket acknowledgements never count. Approval and closure questions ride the question tool; a required tool reported unavailable pauses with the relay block.
 
 ## Output Contracts

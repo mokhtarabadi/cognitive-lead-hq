@@ -17,3 +17,4 @@ Project-agnostic skill template catalog: source of truth copied into `.opencode/
 - Portable-core split is test-enforced for versioning and Brain orchestration: harness identifiers and HQ repository paths belong only in the labeled optional profile or deployed-contract wording.
 - Dual-mode awareness: `code-search`, task generation, and the governance audit branch on `.opencode/cognitive-mode.json`. Manual mode returns a saved report path and fenced QA/review prompts to the Manager; automatic mode feeds `brain_turn(context_paths=[...])`.
 - `prompt-refactor` emits a private-deliberation `<justification>` block and never the banned reasoning-extraction tag.
+- `brain-orchestration` documents both `manual` (external courier) and `automatic` (MCP bridge) topologies and the `MODE_LOCKED_MANUAL` lock diagnostic, while staying project-agnostic.
