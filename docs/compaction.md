@@ -100,20 +100,20 @@ JSONC, project over global: `.opencode/smart-compact.jsonc` over `~/.config/open
 The platform runs `warnRatio 0.5` / `emergencyRatio 0.8` for window-relative firing; on a 1M-token window those lines sit at 500k and 800k, which is why the absolute `warnAtTokens` / `emergencyAtTokens` pair carries the reminder in practice. `autoTrimRatio 0.5` is the one automatic action and it is lossless: it queues a tool-output-only trim for the next request, summarizes nothing, and leaves every pruned original in the cache. A per-session latch means one sustained pressure period trims once; it re-arms only after the fill grows by `rearmStep` or drops below the line and rises again, so a long session above the threshold does not queue a trim on every request.
 
 ```jsonc
-// Recommended global config for smart-compact.
+// Recommended global config for smart-compact (500k Hands window).
 {
   "enabled": true,
   "pruning": {
     "maxChars": 1024,
     "maxWords": 128,
-    "taskMaxChars": 4096,
-    "taskMaxWords": 512,
+    "taskMaxChars": 2048,
+    "taskMaxWords": 256,
     "protectedTools": ["question", "skill"],
     "alwaysPruneTools": ["read"],
     "discardTools": {
       "todowrite": "Successfully updated todos.",
     },
-    "preserveRecentTurns": 2,
+    "preserveRecentTurns": 1,
     "truncateToolsChars": 1024,
     "useTokens": true,
   },
@@ -121,25 +121,25 @@ The platform runs `warnRatio 0.5` / `emergencyRatio 0.8` for window-relative fir
     "deduplication": { "enabled": true, "protectedTools": ["question"] },
     "purgeErrors": {
       "enabled": true,
-      "turns": 4,
+      "turns": 2,
       "protectedTools": ["question"],
     },
-    "stripReasoning": { "enabled": true, "thresholdChars": 500 },
+    "stripReasoning": { "enabled": true, "thresholdChars": 300 },
   },
   "tokens": {
     "enabled": true,
     "emergencyBudgetTokens": 0,
-    "emergencyBudgetRatio": 0.6,
+    "emergencyBudgetRatio": 0.5,
   },
   "awareness": {
     "enabled": true,
-    "warnRatio": 0.5,
-    "emergencyRatio": 0.8,
+    "warnRatio": 0.25,
+    "emergencyRatio": 0.45,
     "rearmStep": 0.05,
-    "autoTrimRatio": 0.55,
-    "contextWindowTokens": 1000000,
-    "warnAtTokens": 0,
-    "emergencyAtTokens": 0,
+    "autoTrimRatio": 0.20,
+    "contextWindowTokens": 500000,
+    "warnAtTokens": 90000,
+    "emergencyAtTokens": 150000,
   },
 }
 ```
@@ -148,7 +148,7 @@ Four rules govern the numbers in that block.
 
 - **The emergency budget follows the window.** A positive `emergencyBudgetTokens` pins an exact number and behaves exactly as before. `0` means _derive_: the budget becomes `emergencyBudgetRatio` (default `0.6`) of the resolved context window, so a large-window model no longer warns from the first few turns. To switch the warning off, set `emergencyBudgetRatio` to `0` — **not** `emergencyBudgetTokens`, because zero there now means derive. An unknown window keeps the warning silent rather than firing against a guessed denominator.
 - **Awareness needs a denominator, and that number is a cap.** When the model registry entry carries no `limit.context`, set `awareness.contextWindowTokens` to the window size and the reminder states that the figure is configured rather than measured. With neither a registry limit nor a fallback, the advisory (and the lossless auto-trim that depends on the same ratio) stays inert — which is why the sample above carries an explicit `1000000` rather than the neutral `0`, and why a copied config with `0` here silently reproduces a plugin that never speaks. The same key is a hard ceiling: the plugin takes `min(registry limit, configured)`, so a project can lower the denominator below the model's real window and get a working budget instead of a percentage nobody ever reaches.
-- **Set the absolute pair where work degrades, not where the window ends.** `warnAtTokens` / `emergencyAtTokens` fire on token counts (`0` disables either). The global file leaves them at `0` so no machine-wide budget is imposed; a project that wants one pins it in its own `.opencode/smart-compact.jsonc`. This repo sets `awareness.contextWindowTokens` to `1000000`, `warnAtTokens` to `120000`, and `emergencyAtTokens` to `160000`: the denominator is the model's 1M window, and the absolute thresholds mark where work degrades. There is no separate 200k budget.
+- **Set the absolute pair where work degrades, not where the window ends.** `warnAtTokens` / `emergencyAtTokens` fire on token counts (`0` disables either). The global file leaves them at `0` so no machine-wide budget is imposed; a project that wants one pins it in its own `.opencode/smart-compact.jsonc`. This repo sets `awareness.contextWindowTokens` to `500000`, `warnAtTokens` to `90000`, and `emergencyAtTokens` to `150000`: the denominator is the 500k Hands window, and the absolute thresholds mark where work degrades. There is no separate 200k budget.
 - **Auto-trim is armed by default.** `autoTrimRatio` defaults to `0.55`, so bulky completed tool results become notices without any manual call, one trim per sustained pressure period. Pruning is lossless — the original stays cached — so this is safe to leave on.
 
 ### Retrieving pruned content
@@ -159,14 +159,14 @@ Each omission notice carries a Content ID (e.g. `omitted-0001`). Prefer a cheap 
 
 The plugin watches fill by itself and can take two actions. Neither one summarizes a turn, touches a user message, or aborts a step.
 
-Fill is measured against a bounded denominator, not against an unverified model maximum. `awareness.contextWindowTokens` is a hard cap on that denominator — the plugin measures against `min(registry limit, configured)` — so this repo's `1000000` setting is a declared ceiling for a model whose registry does not publish a limit. The ratio pair stays as the window-relative path (`warnRatio` 0.5 would first speak at 500k tokens), while the absolute pair in `.opencode/smart-compact.jsonc` gives the useful early signal: warn at `120000` tokens and emergency at `160000`. Both are configured explicitly; no second 200k budget exists.
+Fill is measured against a bounded denominator, not against an unverified model maximum. `awareness.contextWindowTokens` is a hard cap on that denominator — the plugin measures against `min(registry limit, configured)` — so this repo's `500000` setting is a declared ceiling for a model whose registry does not publish a limit. The ratio pair stays as the window-relative path (`warnRatio` 0.25 would first speak at 125k tokens), while the absolute pair in `.opencode/smart-compact.jsonc` gives the useful early signal: warn at `90000` tokens and emergency at `150000`. Both are configured explicitly; no second 200k budget exists.
 
 In Manual Mode, wait hygiene is explicit: `.opencode/STOP_GOAL` brakes the idle loop, and an active goal is parked with `goal_block("Waiting for Manager relay")` before pausing for the Manager. Compaction at a task boundary uses `compact_context`; the task file remains the sole reconcile target.
 
 | Action                                       | Trigger                                                                                                                                                                    | Effect                                                                                                                       | Lossy?                                        |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Advisory reminder                            | Fill crosses `awareness.warnAtTokens` (repo: 120k tokens) or `emergencyAtTokens` (160k); the ratio pair (`warnRatio` / `emergencyRatio`) stays as the window-relative path | One system part telling the agent how full the window is and what to call                                                    | No                                            |
-| Tool-output trim (`awareness.autoTrimRatio`) | Fill crosses the ratio (platform: `0.5`)                                                                                                                                   | Queues a `trim` for the next request, reusing the manual trim pass. Once per sustained pressure period, not once per request | No — originals stay cached under a Content ID |
+| Advisory reminder                            | Fill crosses `awareness.warnAtTokens` (repo: 90k tokens) or `emergencyAtTokens` (150k); the ratio pair (`warnRatio` / `emergencyRatio`) stays as the window-relative path | One system part telling the agent how full the window is and what to call                                                    | No                                            |
+| Tool-output trim (`awareness.autoTrimRatio`) | Fill crosses the ratio (platform: `0.20`)                                                                                                                                   | Queues a `trim` for the next request, reusing the manual trim pass. Once per sustained pressure period, not once per request | No — originals stay cached under a Content ID |
 
 `0` disables either absolute threshold, and an unknown window keeps the reminder silent rather than firing against a guessed denominator. The plugin logs one console line each time it fires a reminder and each time it queues a trim, so a silent log means nothing fired — never assume the mechanism is broken, and check the fill the `compact_stats` line reports.
 
@@ -177,8 +177,8 @@ Task file is the sole reconcile target. Smart Compact via `compact_context` is t
 ## Integration in this platform
 
 - **System prompt:** none — the prompt is plugin-blind on purpose (the retired `<compaction_protocol>` fragment sits in `prompts/archive/` and is never assembled), so the survival contract below and `agents/cognitive-executor.md` carry the whole rule set.
-- **Agent:** `agents/cognitive-executor.md` carries the operational steps: the agent calls `compact_context` itself under pressure (slash commands are Manager-only) and recommends `/magic-compact` only when a tool call is unavailable in manual mode.
-- **Config:** global `opencode.json` holds `plugins` + `compaction`; the repo `opencode.json` stays config-free of both.
+- **Agent:** `agents/cognitive-executor.md` carries the operational steps: the agent calls `compact_context` itself under pressure (slash commands are Manager-only) and recommends `/magic-compact` only when a tool call is unavailable in manual mode. It also enforces the post-task reset: after `custom_context_commit_and_clean_task` or `custom_context_qa_transition`, call `compact_context` with `keepTurns: 0` and `mode: "compact"` (or `mode: "trim"` when no turns need summarizing) before starting the next task, and `compact_context` with `mode: "trim"` and `keepTurns: 1` before heavy QA handoffs.
+- **Config:** tuned for a 500k Hands window — `contextWindowTokens: 500000`, `warnAtTokens: 90000`, `emergencyAtTokens: 150000`, `autoTrimRatio: 0.20`, `warnRatio: 0.25`, `emergencyRatio: 0.45`, `rearmStep: 0.05`, `preserveRecentTurns: 1`, `taskMaxChars: 2048`, `taskMaxWords: 256`, `purgeErrors.turns: 2`, `stripReasoning.thresholdChars: 300`, `emergencyBudgetRatio: 0.5`. Global `opencode.json` holds `plugins` + `compaction`; the repo `opencode.json` stays config-free of both, and the repo `.opencode/smart-compact.jsonc` plus the global `~/.config/opencode/smart-compact.jsonc` both carry the same 500k tuning.
 - **Global plugins:** Global plugins live in user config at tilde config opencode opencode dot json as github mokhtarabadi opencode-smart-compact plus github mokhtarabadi opencode-goal-plugin. Repo opencode dot json has no plugins key by intent. HQ task file stays truth. Use the goal plugin for long objectives (`/goal` set, status, block, complete with evidence, clear); its idle loop never fires past an approval gate.
 
 Compaction precedence: Smart Compact V2 session.hook context transform preserves per-turn summaries and prunable cached I/O per src/index.ts 238-254 with defaults maxChars1024 maxWords128 task4096. Goal compaction snapshot plus restore plus evidence nudge per src/compaction.ts 28-114 MUST NOT resurrect a cleared or completed objective. If goal status is clear or complete, restore is skipped. Task file remains truth.

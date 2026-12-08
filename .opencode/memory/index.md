@@ -11,18 +11,19 @@
 | architecture | responses_api_provider_diagnostics | # Responses-API servers must surface provider diagnostics |  |
 | architecture | skill-template-portability-rule | Skill templates are project-agnostic; harness-specific names belong only in an optional profile or deployed-contract ... | architecture, skills, portability |
 | architecture | zen-bridge-ownership | # zen-bridge is owned by this repo (2026-10-23) | zen-bridge, gateway, brain-provider, systemd, global-install |
+| opencode_config | active_proxy_mihomo_8118 | # Active proxy is mihomo HTTP on 100.92.154.49:8118 (2026-12-07) | opencode_config, proxy, mihomo, tailscale |
+| opencode_config | all_proxies_disabled | # All client proxies disabled again — direct egress (2026-12-08) | opencode_config, proxy, openchamber, blowsh, gradle, maven |
 | opencode_config | blowsh_image_policy | # Blowsh image and proxy policy — direct by default, any HTTP proxy by env (supersedes two-backend rule) | blowsh, docker, images, opencode, proxy |
 | opencode_config | brain-deepseek-fixes-2026-11-22 | # Brain DeepSeek hardening (2026-11-22) |  |
-| opencode_config | brain-model-routing-2026-10-24 | # Brain on zen-bridge chat mount with DeepSeek V4.1 Flash (Manager order 2026-11-22) |  |
 | opencode_config | brain-model-routing-2026-11-22 | # Brain on zen-bridge chat mount with DeepSeek V4.1 Flash (Manager order 2026-11-22) |  |
 | opencode_config | global-skills-copy-excludes-docs | # Global skills copy must exclude DECISIONS.md and README.md | skills, opencode |
-| opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-29 |  |
-| opencode_config | plugin_policy_magic_compact_2026_10_02 | # OpenCode plugin policy — Smart Compact (updated 2026-11-13) |  |
+| opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-29 (refreshed 2026-12-08) |  |
+| opencode_config | plugin_policy_magic_compact_2026_10_02 | # OpenCode plugin policy — Smart Compact (updated 2026-12-08) |  |
 | opencode_config | proxy_client_settings_and_egress | # Final proxy consumer settings and egress decision (2026-12-06) | opencode_config, proxy, gradle, maven, psiphon, telegram, egress |
 | opencode_config | psiphon_user_mode_proxy_setup | # Psiphon user-mode proxy setup (FR device, US egress, LAN 18118/11080) - reusable install record | opencode_config, proxy, psiphon, systemd, openchamber, blowsh, tailscale |
 | opencode_config | shared_http_proxy_endpoint | # Shared HTTP egress proxy moved to Psiphon user-mode endpoint (2026-12-06) | opencode_config, proxy, psiphon, openchamber, blowsh |
 | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode, openchamber |
-| opencode_config | smart_compact_verified_2026_10_13 | # Smart Compact v0.2.1 verified live (2026-10-13, post-restart smoke test) |  |
+| opencode_config | smart_compact_verified_2026_10_13 | # Smart Compact v0.4.0 verified (refreshed 2026-12-08) |  |
 | opencode_config | v2_server_password_sync_2026_09_26 | # V2 server auth — managed mode only (updated 2026-10-01) |  |
 | opencode_config | warp_magicdns_proxy_switch | # WARP MagicDNS proxy is now the active egress (2026-12-06) | opencode_config, proxy, warp, magicdns, tailscale, ipv6, openchamber, blowsh |
 | project | absent-file-policy | Absent-File Policy: If a referenced core file does not exist (e.g., DESIGN.md, docs/architecture.md, docs/data_model.... |  |

@@ -19,3 +19,6 @@ Every Brain tier runs on the zen-bridge Go chat mount with a single model and ma
 - BRAIN_RISK_ROUTING_ENABLED=true
 
 Smoke test: brain_turn returned SMOKE_OK on deepseek-v4.1-flash via chat_completions mode (status=completed).
+
+
+Status note (2026-12-08): brain_turn is currently locked by .opencode/cognitive-mode.json = manual; set COGNITIVE_MODE=automatic or mode automatic to re-enable the bridge. This shard is the single brain-model-routing record (the duplicate 2026-10-24 shard was removed).

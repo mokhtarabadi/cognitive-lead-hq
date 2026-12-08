@@ -273,3 +273,14 @@ Context: Manual courier execution was words-only in the agent files while the pr
 Decision: The executor checks `.opencode/cognitive-mode.json` with the `COGNITIVE_MODE` override, fails safe to manual, and gains a mechanical XML section with a batched `custom_context` fast path and fenced QA/review handoffs. The discovery agent uses one or two batched calls by default. Automatic-mode sections stay intact and are labeled as such; all tested invariants are preserved.
 Consequences: Manual sessions run without bridge transport and produce a saved report path plus Context Manifest. Automatic sessions keep the Brain bridge and Context-Map contract. Marking the automatic headings does not change their tested literals.
 Rollback: Remove the Manual Mode Protocol section, restore the original mode wording, and re-run the executor and prompt-sync suites.
+
+<!-- provenance: tasks/in-progress/452-memory-cleanup-500k-smart-compact-and-global-sync.md -->
+
+## 500k SmartCompact tuning and mandatory post-task reset
+
+Date: 2026-12-08
+Status: accepted
+Context: The Hands model is capped at 500k tokens, but the repo config used a 1M denominator with 200k/120k/160k lines that never fired early enough, and finished-task payloads lingered between tasks.
+Decision: Tune `.opencode/smart-compact.jsonc` to 500k (`autoTrimRatio 0.20`, `warnAtTokens 90000`, `emergencyAtTokens 150000`, `preserveRecentTurns 1`, `taskMaxChars 2048`, `purgeErrors.turns 2`, `stripReasoning.thresholdChars 300`, `emergencyBudgetRatio 0.5`), and add a mandatory post-task `compact_context` reset (`keepTurns: 0`, `mode: "compact"` or `"trim"`) plus a pre-handoff trim to the executor's Manual Mode Protocol.
+Consequences: Bulky tool output trims early without losing originals, and each task starts with a clean context. LLM.txt, docs/compaction.md, and the memory shards are aligned to the same numbers.
+Rollback: Restore the prior 1M/200k config and executor wording, then re-run the prompt-sync suite.

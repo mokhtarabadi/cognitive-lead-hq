@@ -74,3 +74,12 @@
 - **Decision:** Document both topologies across `AGENTS.md`, `architecture.md`, and `brain-bridge.md`, name the manual artifact and the lock diagnostic, add `COGNITIVE_MODE` to the environment table, state the configured compaction numbers without a second budget, and update the version table to the verified `2.4.2` / `2.8.1` pair with `2.9.0` noted as latest. The exact Automatic Mode notification sentence stays in `AGENTS.md`.
 - **Consequences:** The docs no longer contradict the enforced switch or the installed versions. Manual readers get the courier path and `system-prompt.manual.md`; automatic readers keep the bridge contract.
 - **Rollback:** Restore the prior topology, environment, compaction, and version prose; re-run the prompt-sync suite.
+
+<!-- provenance: tasks/in-progress/452-memory-cleanup-500k-smart-compact-and-global-sync.md -->
+
+## [2026-12-08] ADR-011: 500k SmartCompact tuning and post-task reset
+
+- **Context:** The Hands model is capped at 500k tokens, but the repo config used a 1M denominator with 200k/120k/160k lines that never fired early enough, and finished-task payloads lingered between tasks.
+- **Decision:** Tune `.opencode/smart-compact.jsonc` to 500k (`autoTrimRatio 0.20`, `warnAtTokens 90000`, `emergencyAtTokens 150000`, `preserveRecentTurns 1`, `taskMaxChars 2048`, `taskMaxWords 256`, `purgeErrors.turns 2`, `stripReasoning.thresholdChars 300`, `emergencyBudgetRatio 0.5`), and document the same numbers in `docs/compaction.md` and `LLM.txt`. Add the mandatory post-task `compact_context` reset to the executor's Manual Mode Protocol.
+- **Consequences:** Bulky tool output trims early without losing originals, and each task starts with a clean context. Memory shards and living docs are aligned to the same numbers.
+- **Rollback:** Restore the prior 1M/200k config and executor wording, then re-run the prompt-sync suite.

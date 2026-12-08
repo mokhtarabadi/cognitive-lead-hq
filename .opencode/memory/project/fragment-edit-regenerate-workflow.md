@@ -12,7 +12,7 @@ Verified end-to-end workflow for editing `prompts/fragments/` and keeping `syste
 1. **Edit the fragment** in `prompts/fragments/` (or shared partial in `prompts/shared/`). NEVER hand-edit `system-prompt.md` directly — it is a GENERATED build artifact.
 2. **Bump version** in `prompts/fragments/01-system_version.md` (SemVer: PATCH for bugfix/docs, MINOR for additive non-breaking mandate extensions, MAJOR for rewrites/breaking changes).
 3. **Format** the edited Markdown files: `npx prettier --write <files>` (run BEFORE regeneration so the assembled artifact reflects formatted fragments).
-4. **Regenerate**: `python3 scripts/prompt-build/assemble_system_prompt.py` (reads `prompts/manifest.txt`, concatenates fragments, resolves `<!--INCLUDE:...-->` markers, writes `system-prompt.md`).
+4. **Regenerate**: `python3 scripts/prompt-build/assemble_system_prompt.py` (reads `prompts/manifest.txt`, concatenates fragments, resolves `<!--INCLUDE:...-->` markers, writes `system-prompt.md`). For dual-mode changes, also run `python3 scripts/prompt-build/assemble_system_prompt.py --mode manual --output system-prompt.manual.md` and `--stages`, then `python3 scripts/prompt-build/assemble_system_prompt.py --check`.
 5. **Verify**:
    - `grep -n "<system_version>" prompts/fragments/01-system_version.md system-prompt.md` — both MUST show the SAME bumped version.
    - `grep -n "<new-section-name>" system-prompt.md` — the new content MUST be present in the assembled artifact.

@@ -5,17 +5,44 @@
   // must ignore this file (never flag, patch, delete, or gitignore it).
   "enabled": true,
 
-  // Working budget for HQ sessions. Needs plugin 0.3.0 or newer: older builds
-  // log "Unknown config key: awareness.warnAtTokens" and ignore these keys.
-  // WHY 1M: the model window is 1M tokens and the project previously capped
-  // at 200k, which made the pressure ratio report against a denominator the
-  // work never reaches while the work is healthy. 1M matches the global
-  // default and the Brain bridge window (BRAIN_CONTEXT_WINDOW_TOKENS blank =
-  // 1048576). Absolute thresholds below still fire at 120k / 160k so the
-  // advisory arrives at a useful fill regardless of the window size.
+  // Smart Compact v0.4.0 project config — tuned for a 500k Hands model window.
+  // Lossless auto-trim fires early at 20% (~100k visible tokens) so bulky tool
+  // outputs never accumulate across turns; warnings fire at 90k / 150k.
   "awareness": {
-    "contextWindowTokens": 1000000,
-    "warnAtTokens": 120000,
-    "emergencyAtTokens": 160000,
+    "contextWindowTokens": 500000,
+    "warnAtTokens": 90000,
+    "emergencyAtTokens": 150000,
+    "warnRatio": 0.25,
+    "emergencyRatio": 0.45,
+    "rearmStep": 0.05,
+    "autoTrimRatio": 0.20,
+  },
+  "pruning": {
+    "maxChars": 1024,
+    "maxWords": 128,
+    "taskMaxChars": 2048,
+    "taskMaxWords": 256,
+    "protectedTools": ["question", "skill"],
+    "alwaysPruneTools": ["read"],
+    "discardTools": {
+      "todowrite": "Successfully updated todos."
+    },
+    "preserveRecentTurns": 1,
+    "truncateToolsChars": 1024,
+    "useTokens": true,
+  },
+  "strategies": {
+    "deduplication": { "enabled": true, "protectedTools": ["question"] },
+    "purgeErrors": {
+      "enabled": true,
+      "turns": 2,
+      "protectedTools": ["question"]
+    },
+    "stripReasoning": { "enabled": true, "thresholdChars": 300 }
+  },
+  "tokens": {
+    "enabled": true,
+    "emergencyBudgetTokens": 0,
+    "emergencyBudgetRatio": 0.5
   },
 }

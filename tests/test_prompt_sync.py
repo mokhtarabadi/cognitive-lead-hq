@@ -1292,6 +1292,53 @@ def test_skill_templates_document_dual_mode_awareness():
     assert "manual mode, delivery is the `tasks/qa/` path" in audit
 
 
+def _parse_jsonc(text):
+    import json
+    import re
+
+    # Strip // and /* */ comments, then drop trailing commas before } or ].
+    text = re.sub(r"//.*?$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r",(\s*[}\]])", r"\1", text)
+    return json.loads(text)
+
+
+def test_smart_compact_config_tuned_for_500k_window():
+    """The project smart-compact config is tuned for a 500k Hands window."""
+    path = REPO / ".opencode" / "smart-compact.jsonc"
+    cfg = _parse_jsonc(path.read_text(encoding="utf-8"))
+    awareness = cfg["awareness"]
+    pruning = cfg["pruning"]
+    assert cfg["enabled"] is True
+    assert awareness["contextWindowTokens"] == 500000
+    assert 0 < awareness["autoTrimRatio"] <= 0.25
+    assert 0 < awareness["warnAtTokens"] <= 100000
+    assert awareness["warnAtTokens"] < awareness["emergencyAtTokens"] <= 200000
+    assert pruning["preserveRecentTurns"] == 1
+    assert "skill" in pruning["protectedTools"]
+    assert "skill" not in pruning["discardTools"]
+
+
+def test_executor_enforces_post_task_compact_and_500k_window():
+    """The executor carries a 500k SmartCompact trigger and post-task reset."""
+    text = _read(EXECUTOR)
+    assert "500k" in text
+    assert "90k" in text
+    assert "150k" in text
+    assert "200k budget with a reminder at 120k and an emergency at 160k" not in text
+    assert "compact_context" in text
+    assert 'mode: "compact"' in text and "keepTurns: 0" in text
+
+
+def test_docs_compaction_aligned_to_500k():
+    """docs/compaction.md carries the 500k numbers and no stale 120k/160k lines."""
+    text = (REPO / "docs" / "compaction.md").read_text(encoding="utf-8")
+    for needle in ("500000", "90000", "150000", "0.20"):
+        assert needle in text, f"missing {needle} in docs/compaction.md"
+    for stale in ("120000", "160000", "120k"):
+        assert stale not in text, f"stale {stale} in docs/compaction.md"
+
+
 def test_prompt_composer_defaults_to_manual_prompt():
     """The composer fetches the manual prompt by default and keeps a switcher."""
     html = (REPO / "tools" / "prompt-composer" / "index.html").read_text(

@@ -3,7 +3,9 @@ status: active
 tags: []
 ---
 
-# OpenCode / OpenChamber versions — verified 2026-11-29
+# OpenCode / OpenChamber versions — verified 2026-11-29 (refreshed 2026-12-08)
+
+Refresh 2026-12-08: OpenCode 2.4.2, OpenChamber 2.8.1 (2.9.0 latest on npm), 4 approved plugins (`opencode-smart-compact`, `opencode-goal-plugin`, `opencode-todolist`, `opencode-antigravity-auth@2.1.2`), and global `~/.config/opencode/` holds both `system-prompt.md` and `system-prompt.manual.md` with stage artifacts under `build/stage-prompts/`. Verified Task 451 global sync (all deployed artifacts byte-identical to HEAD).
 
 - OpenCode **v2.4.2** — binary at `~/.opencode/bin/opencode`, first on PATH, with the `opencode2` exec shim beside it. `~/.opencode/` is the OpenCode install, not a Freebuff artifact, and must be kept.
 - OpenChamber **2.8.1** — npm `@openchamber/web`, global under nvm node `v26.13.1` at `~/.nvm/versions/node/v26.13.1/bin/openchamber`; the earlier "mise node" note is stale.

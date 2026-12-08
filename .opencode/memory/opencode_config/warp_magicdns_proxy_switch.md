@@ -4,6 +4,8 @@ tags: [opencode_config, proxy, warp, magicdns, tailscale, ipv6, openchamber, blo
 
 # WARP MagicDNS proxy is now the active egress (2026-12-06)
 
+Status: superseded by opencode_config/all_proxies_disabled (2026-12-08); historical record preserved.
+
 Manager order 2026-12-06: switch all proxy consumers from the Psiphon HTTP endpoint to WARP using ONE MagicDNS URL, and keep Psiphon deployed but untouched (service and config unchanged, EgressRegion DE, HTTP 18118 / SOCKS 11080 still listening on tailscale0 but unused). Supersedes the active-consumer part of opencode_config/shared_http_proxy_endpoint and opencode_config/proxy_client_settings_and_egress; those remain accurate as the Psiphon deployment record.
 
 ## Canonical endpoint

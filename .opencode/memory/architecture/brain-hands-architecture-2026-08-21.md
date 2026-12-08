@@ -7,6 +7,8 @@ updated_at: "2026-08-21T11:02:31.731066+00:00"
 
 # Brain + Hands Architecture Decision — 2026-08-21
 
+Status: historical (superseded by docs/architecture.md). References to Gemini 1.5 Pro, the task tool, and scripts/bundle-tasks.py are historical; the current system uses dual-mode system-prompt.manual.md / brain_turn, the subagent tool, and the bundle_tasks MCP tool.
+
 **Decision:** Keep hybrid Brain/Hands. REJECT full decoupling to 100% OpenCode.
 
 - Brain: Gemini 1.5 Pro via Google AI Studio (paid) — responsible for planning, prompt-refactor, brainstorm-swarm, Kanban orchestration
