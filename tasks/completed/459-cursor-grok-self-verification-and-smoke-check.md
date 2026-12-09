@@ -109,7 +109,5 @@ Assumption A3: help text that omits a flag is not a reject. The live `-p` exit 0
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-No code changes detected or staged.
-```
+**Factual Git Diff:** Stored in Commit Hash: `a2bdaaec92d902d512eddaaee8148b87e1243b18`
 <!-- END_GIT_DIFF -->
