@@ -1,50 +1,24 @@
-# Gemini CLI Policy Engine rules for Cognitive Lead AI HQ
-# Deny direct Git writes (Zero-Autonomous-Commit) even in --approval-mode=yolo.
+# Gemini CLI Policy Engine rules for Cognitive Lead AI HQ.
+# Deny direct Git writes (Zero-Autonomous-Commit), even in --approval-mode=yolo.
+#
+# Schema notes (verified against gemini 0.73.0 on 2026-12-09):
+#   - Every rule MUST carry toolName. A rule with only mcpName is rejected with
+#     `Field "rule.N.toolName": Invalid input`, which drops the whole file.
+#   - toolName and commandPrefix both accept a string or an array of strings.
+#   - commandPrefix is sugar for toolName = "run_shell_command" plus argsPattern,
+#     but the explicit toolName is kept here so the rule validates everywhere.
+#
+# The matching BeforeTool hook (hooks/hooks.json -> scripts/zac_guard_gemini.py)
+# stays the primary guard; these rules are the second layer.
+#
+# Extension-tier policy may only DENY (gemini 0.73.0 logs
+# `attempted to contribute an ALLOW rule ... Ignoring this rule for security`
+# and drops every shell ALLOW rule), so `git mv`, `git status` and friends are
+# left to the hook instead of an allow rule here.
 
 [[rule]]
 toolName = "run_shell_command"
 commandPrefix = ["git add", "git checkout", "git commit", "git push"]
 decision = "deny"
 priority = 999
-
-[[rule]]
-toolName = "run_shell_command"
-commandPrefix = ["git mv", "git status", "git diff"]
-decision = "allow"
-priority = 500
-
-[[rule]]
-mcpName = "context"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "lint"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "brain"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "web"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "telegram"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "planner"
-decision = "allow"
-priority = 100
-
-[[rule]]
-mcpName = "memory"
-toolName = ["list_namespaces", "search_memory", "read_memory", "store_memory", "rebuild_memory_index"]
-decision = "allow"
-priority = 100
+denyMessage = "Zero-Autonomous-Commit: staging goes through the custom_context staging tools and commits only after the Manager says 'Approved for closure'. git mv is allowed for Kanban moves."
