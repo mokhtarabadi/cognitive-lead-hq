@@ -4,8 +4,6 @@ description: Read-only context gatherer for the Cognitive Lead AI HQ. Use for fi
 tools:
   - read_file
   - search_web
-inheritMcp: true
-inheritCustomizations: true
 mainAgent: false
 subagent: true
 model: inherit

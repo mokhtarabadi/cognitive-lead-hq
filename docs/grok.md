@@ -2,7 +2,7 @@
 
 Grok Build Terminal UI (`grok`) runs as a Hands alongside OpenCode, Antigravity, Cursor (`agent`), and Gemini CLI (`gemini`). No OpenCode file is modified.
 
-Docs checked 2026-12-08: `cursor.com/docs/cli/{overview,using,mcp,headless,reference/permissions,reference/configuration}.md` and `cursor.com/docs/{hooks,rules,skills,subagents}.md`.
+Docs checked 2026-12-09: `cursor.com/docs/cli/{overview,using,mcp,headless,reference/permissions,reference/configuration}.md` and `cursor.com/docs/{hooks,rules,skills,subagents}.md`.
 
 ## What works
 
@@ -38,4 +38,4 @@ cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/age
 cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
 ```
 
-Merge `config.toml.template` if `~/.grok/config.toml` already exists. Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged.
+Merge `config.toml.template` if `~/.grok/config.toml` already exists. Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged. Grok Build also supports `GROK_AGENT` (to pin a default agent definition path or name) and `GROK_CURSOR_*_ENABLED` compatibility scanners (on by default).

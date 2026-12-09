@@ -122,3 +122,14 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
     assert lines[7] == "gemini extensions list"
     assert "--approval-mode=yolo" in lines[8] and "--skip-trust" in lines[8]
     assert "--approval-mode=plan" in lines[9] and "--approval-mode=yolo" not in lines[9]
+
+
+def test_gemini_extension_manifest_omits_unsupported_trust_key():
+    manifest = json.loads(
+        (ROOT / ".agents" / "plugins" / "cognitive-lead-gemini" / "gemini-extension.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert manifest["mcpServers"], "expected configured MCP servers"
+    for name, cfg in manifest["mcpServers"].items():
+        assert "trust" not in cfg, f"gemini-extension.json mcpServers.{name} must not set unsupported 'trust'"

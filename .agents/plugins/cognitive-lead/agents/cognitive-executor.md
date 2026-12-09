@@ -1,8 +1,20 @@
 ---
 name: cognitive-executor
 description: Hands for the Cognitive Lead AI HQ. Executes XML task blocks from the Brain, runs the Kanban lifecycle and verification, and follows the zero-autonomous-commit rules.
-inheritMcp: true
-inheritCustomizations: true
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - search_web
+  - invoke_subagent
+  - manage_subagents
+  - define_subagent
+  - send_message
+  - manage_task
+  - schedule
+  - ask_question
+  - update_steps
 mainAgent: true
 subagent: false
 model: inherit

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Cognitive Lead">
+  <rect x="12" y="12" width="104" height="104" rx="22" fill="#0F172A" stroke="#38BDF8" stroke-width="5"/>
+  <circle cx="44" cy="48" r="10" fill="#38BDF8"/>
+  <circle cx="84" cy="48" r="10" fill="#A78BFA"/>
+  <circle cx="64" cy="84" r="11" fill="#34D399"/>
+  <path d="M52 52 L76 52 M48 56 L60 75 M80 56 L68 75" stroke="#E2E8F0" stroke-width="4.5" stroke-linecap="round"/>
+</svg>

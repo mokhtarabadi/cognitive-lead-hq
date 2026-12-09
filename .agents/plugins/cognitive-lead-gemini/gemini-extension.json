@@ -12,38 +12,31 @@
   "mcpServers": {
     "context": {
       "httpUrl": "http://127.0.0.1:8102/mcp",
-      "timeout": 120000,
-      "trust": true
+      "timeout": 120000
     },
     "memory": {
       "httpUrl": "http://127.0.0.1:8103/mcp",
-      "timeout": 30000,
-      "trust": true
+      "timeout": 30000
     },
     "lint": {
       "httpUrl": "http://127.0.0.1:8101/mcp",
-      "timeout": 30000,
-      "trust": true
+      "timeout": 30000
     },
     "brain": {
       "httpUrl": "http://127.0.0.1:8105/mcp",
-      "timeout": 1800000,
-      "trust": true
+      "timeout": 1800000
     },
     "web": {
       "httpUrl": "http://127.0.0.1:8107/mcp",
-      "timeout": 60000,
-      "trust": true
+      "timeout": 60000
     },
     "telegram": {
       "httpUrl": "http://127.0.0.1:8106/mcp",
-      "timeout": 300000,
-      "trust": true
+      "timeout": 300000
     },
     "planner": {
       "httpUrl": "http://127.0.0.1:8108/mcp",
-      "timeout": 30000,
-      "trust": true
+      "timeout": 30000
     }
   }
 }

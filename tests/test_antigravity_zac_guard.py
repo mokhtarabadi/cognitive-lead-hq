@@ -80,3 +80,20 @@ def test_split_skill_empty_body_raises_system_exit(tmp_path):
     empty_skill.write_text("---\nname: empty\ndescription: x\n---\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="empty skill body"):
         builder.split_skill(empty_skill)
+
+
+def test_antigravity_executor_frontmatter_and_plugin_logo():
+    import json
+
+    plugin_dir = ROOT / ".agents" / "plugins" / "cognitive-lead"
+    manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+    assert manifest.get("logo") == "assets/logo.svg"
+    assert (plugin_dir / manifest["logo"]).is_file()
+
+    executor_md = (plugin_dir / "agents" / "cognitive-executor.md").read_text(encoding="utf-8")
+    frontmatter = executor_md.split("---", 2)[1]
+    for required_tool in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
+        assert f"- {required_tool}" in frontmatter
+    assert "inheritMcp:" not in frontmatter
+    assert "inheritCustomizations:" not in frontmatter
+    assert "call_mcp_tool" not in frontmatter

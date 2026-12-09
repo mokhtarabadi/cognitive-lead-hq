@@ -4,6 +4,7 @@
   "displayName": "Cognitive Lead",
   "version": "0.1.0",
   "description": "Runs Antigravity as a Hands for the Cognitive Lead AI HQ: MCP servers, executor and discovery agents, Zero-Autonomous-Commit hook, and rules.",
+  "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Act as the Cognitive Lead Hands and show which MCP servers are reachable",
     "Execute the XML task block I paste next using the HQ Hands protocol"
