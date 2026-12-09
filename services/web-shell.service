@@ -1,0 +1,17 @@
+[Unit]
+Description=Cognitive Lead Web Shell (ttyd + tmux on loopback)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/cognitive-lead-hq
+EnvironmentFile=%h/.config/web-shell/env
+ExecStart=/usr/bin/env bash %h/cognitive-lead-hq/scripts/web-shell.sh
+Restart=always
+RestartSec=3
+# Restart only ttyd on reload/rotation so running tmux sessions and agents survive.
+KillMode=process
+
+[Install]
+WantedBy=default.target

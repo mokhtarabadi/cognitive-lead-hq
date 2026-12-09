@@ -37,6 +37,13 @@
 - **Consequences:** Both prompts and all stage artifacts are release-gated; mode tags never leak; automatic output stays byte-identical.
 - **Rollback:** Remove the `--mode`/`--manual-output` flags and mode filtering, restore the single-output assembler, and regenerate.
 
+## [2026-12-09] ADR-007: Write-only OSC 52 bridge via hash-cached ttyd index
+
+- **Context:** ttyd 1.7.7's bundled xterm.js drops OSC 52, so fullscreen TUIs cannot copy to the browser clipboard; the host has no sudo, ruling out compiling a patched ttyd.
+- **Decision:** Ship `scripts/web-shell-osc52.js` (pure Node-testable parser plus a non-invasive `WebSocket` shim: Clipboard API, `execCommand` fallback, 1-tap toast; read queries `?` blocked, 1 MiB cap) and inject it into a runtime-cached custom index served via `ttyd -I`. The launcher extracts ttyd's stock HTML once through a short-lived authenticated loopback `ttyd /bin/true`, hashes `ttyd --version` plus script source for the cache key, and writes atomically — no minified third-party HTML is committed.
+- **Consequences:** OSC 52 copy works without forking ttyd; a ttyd upgrade or script edit transparently rebuilds the cache. The extraction spawns a transient local ttyd on a random loopback port (localhost only, random credential, always terminated in `finally`).
+- **Rollback:** Drop the `-I` flag and the cache block; document manual selection as the only copy path.
+
 ## [2026-12-09] ADR-006: Headless Gemini login runs outside the TUI
 
 - **Context:** The Gemini CLI 0.73.x performs OAuth inside the TUI. Its manual-code prompt aborts after five minutes, retries once with a **new** PKCE challenge and a new URL, and renders the failure into the alternate screen, so after the terminal closes neither the code nor Google's error survives. Two login attempts from an SSH-only host produced no `oauth_creds.json` and no readable error; the machine has no `DISPLAY`, so the loopback browser flow is unreachable, and its callback port is random (`getAvailablePort()`), which rules out a fixed SSH tunnel. The Antigravity CLI's cached token cannot be reused: its refresh token answers `unauthorized_client` for the Gemini client.

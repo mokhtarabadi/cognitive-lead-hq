@@ -4,17 +4,18 @@ One supervised instance of each MCP server, shared across all sessions and proje
 
 ## Port map (127.0.0.1 only)
 
-| Server     | Port | Unit / job                                      |
-| ---------- | ---- | ----------------------------------------------- |
-| lint       | 8101 | mcp-lint                                        |
-| context    | 8102 | mcp-context                                     |
-| memory     | 8103 | mcp-memory                                      |
-| decisions  | 8104 | mcp-decision                                    |
-| brain      | 8105 | mcp-brain                                       |
-| telegram   | 8106 | mcp-telegram                                    |
-| blowsh     | 8107 | blowsh-singleton (Docker)                       |
-| planner    | 8108 | mcp-planner                                     |
-| zen-bridge | 8081 | zen-bridge (not MCP — the Brain's provider hop) |
+| Server     | Port | Unit / job                                                                                                 |
+| ---------- | ---- | ---------------------------------------------------------------------------------------------------------- |
+| lint       | 8101 | mcp-lint                                                                                                   |
+| context    | 8102 | mcp-context                                                                                                |
+| memory     | 8103 | mcp-memory                                                                                                 |
+| decisions  | 8104 | mcp-decision                                                                                               |
+| brain      | 8105 | mcp-brain                                                                                                  |
+| telegram   | 8106 | mcp-telegram                                                                                               |
+| blowsh     | 8107 | blowsh-singleton (Docker)                                                                                  |
+| planner    | 8108 | mcp-planner                                                                                                |
+| zen-bridge | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                            |
+| web-shell  | 7681 | web-shell (`ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
 
 `planner` is the capacity-aware, QA-gated planning layer over `tasks/`
 Markdown. It serves the MCP Streamable HTTP endpoint at `/mcp` and a
