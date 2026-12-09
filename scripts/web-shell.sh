@@ -65,6 +65,7 @@ fi
 PORT="${WEB_SHELL_PORT:-7681}"
 CREDENTIAL="${WEB_SHELL_CREDENTIAL:-}"
 SESSION="${WEB_SHELL_SESSION:-web}"
+FONT_SIZE="${WEB_SHELL_FONT_SIZE:-16}"
 OSC52_JS="${SCRIPT_DIR}/web-shell-osc52.js"
 
 # Validate WEB_SHELL_CREDENTIAL format: non-empty user (no spaces), colon, >=8 non-whitespace password chars.
@@ -238,5 +239,6 @@ exec ttyd \
 	-p "$PORT" \
 	-c "$CREDENTIAL" \
 	-W \
+	-t fontSize="$FONT_SIZE" \
 	-I "$INDEX_FILE" \
 	bash "$SCRIPT_PATH" --tmux-attach "$SESSION"
