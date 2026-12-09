@@ -1,0 +1,41 @@
+# Grok Build Terminal UI (`grok`) as a Hands
+
+Grok Build Terminal UI (`grok`) runs as a Hands alongside OpenCode, Antigravity, Cursor (`agent`), and Gemini CLI (`gemini`). No OpenCode file is modified.
+
+Docs checked 2026-12-08: `cursor.com/docs/cli/{overview,using,mcp,headless,reference/permissions,reference/configuration}.md` and `cursor.com/docs/{hooks,rules,skills,subagents}.md`.
+
+## What works
+
+| Need                                  | Grok Build TUI (`grok`) mechanism                                                                                                                   | Status                                                                       |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| MCP servers                           | `[mcp_servers.*]` in `~/.grok/config.toml` (`url = "http://127.0.0.1:<port>/mcp"`), plus automatic `.cursor/mcp.json` scan                          | Ready to connect (`<server>__<tool>`)                                        |
+| Skills (25 HQ + `cognitive-executor`) | `~/.grok/skills/` and `.grok/skills/` (unsplit)                                                                                                     | Auto-discovered or `/<skill-name>`                                           |
+| Read-only subagent                    | `~/.grok/agents/cognitive-discovery.md` (`readonly: true`, `model: inherit`)                                                                        | Generated verbatim from `agents/cognitive-discovery.md`                      |
+| Git deny list (ZAC)                   | PascalCase `PreToolUse` hook `~/.grok/hooks/zac_guard.json` (`failClosed: true`) + `zac_guard_grok.py` + `[permission]` deny rules in `config.toml` | Unit-tested (exits `2` and returns `deny` on `git add/checkout/commit/push`) |
+| Protocol and tool-name mapping        | Plain Markdown rule `~/.grok/rules/grok-hands.md` (since `grok` ignores `.mdc`) + root `AGENTS.md`                                                  | Loaded every session                                                         |
+
+Keep `~/.agents/skills/` absent while OpenCode runs on the same machine; global Grok skills live in `~/.grok/skills/`.
+
+## OpenCode plugins versus native Grok TUI features
+
+| OpenCode plugin        | Grok TUI equivalent                                                | Action                                                    |
+| ---------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| Smart Compact          | Built-in `/compact` and `[session] auto_compact_threshold_percent` | Not ported.                                               |
+| Goal plugin            | Built-in `/goal <objective>` (`CreateGoal`)                        | Not ported. Verification Evidence stays in the task file. |
+| todolist (`todowrite`) | Built-in `TodoWrite`                                               | Not ported.                                               |
+
+## Install and launch
+
+```bash
+python3 scripts/build_antigravity_plugin.py --check
+mkdir -p ~/.grok/hooks ~/.grok/skills ~/.grok/agents ~/.grok/rules
+cp .agents/plugins/cognitive-lead-grok/config.toml.template ~/.grok/config.toml
+cp .agents/plugins/cognitive-lead-grok/hooks/zac_guard.json ~/.grok/hooks/
+cp .agents/plugins/cognitive-lead-grok/scripts/zac_guard*.py ~/.grok/hooks/
+chmod +x ~/.grok/hooks/zac_guard*.py
+cp -r .agents/plugins/cognitive-lead-grok/skills/* ~/.grok/skills/
+cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/agents/
+cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
+```
+
+Merge `config.toml.template` if `~/.grok/config.toml` already exists. Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged.

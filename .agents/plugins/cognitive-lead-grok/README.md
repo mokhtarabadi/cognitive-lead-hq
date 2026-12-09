@@ -1,0 +1,24 @@
+# Cognitive Lead adapter for Grok Build Terminal UI (`grok`)
+
+Ready-to-install adapter bundle for `grok` (the Grok Build Terminal UI binary). It is additive and leaves OpenCode, Antigravity, and Cursor untouched.
+
+## What it bundles
+
+- `config.toml.template`: `~/.grok/config.toml` snippet with all 7 singleton MCP servers (`127.0.0.1:8101-8103, 8105-8108`), `[ui] permission_mode = "always-approve"`, and `[permission]` Git write denies.
+- `hooks/zac_guard.json` + `scripts/zac_guard_grok.py`: PascalCase `PreToolUse` hook (`failClosed: true`) reusing `check_git_command` from `zac_guard.py`.
+- `rules/grok-hands.md`: plain-Markdown tool translation rule (loaded by `grok`, which ignores `.mdc`).
+- Generated `agents/cognitive-discovery.md`, `skills/cognitive-executor/SKILL.md`, and all 25 unsplit skills.
+
+## Install
+
+```bash
+mkdir -p ~/.grok/hooks ~/.grok/skills ~/.grok/agents ~/.grok/rules
+cp .agents/plugins/cognitive-lead-grok/hooks/zac_guard.json ~/.grok/hooks/
+cp .agents/plugins/cognitive-lead-grok/scripts/zac_guard*.py ~/.grok/hooks/
+chmod +x ~/.grok/hooks/zac_guard*.py
+cp -r .agents/plugins/cognitive-lead-grok/skills/* ~/.grok/skills/
+cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/agents/
+cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
+```
+
+Merge `config.toml.template` into `~/.grok/config.toml`, then run `grok --always-approve` (or use the `grok` wrapper in `scripts/shell-aliases.sh`).

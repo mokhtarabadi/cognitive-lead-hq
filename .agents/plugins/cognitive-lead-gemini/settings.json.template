@@ -1,0 +1,11 @@
+{
+  "context": {
+    "fileName": ["AGENTS.md", "GEMINI.md"]
+  },
+  "general": {
+    "defaultApprovalMode": "auto_edit"
+  },
+  "model": {
+    "compressionThreshold": 0.35
+  }
+}

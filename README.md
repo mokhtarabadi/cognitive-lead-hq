@@ -483,6 +483,25 @@ agy --agent cognitive-executor
 
 See [`docs/antigravity.md`](docs/antigravity.md) and `LLM.txt` §7.11 for global permissions and upgrade steps.
 
+### Cursor / Grok Build as a Hands
+
+Cursor (`agent` CLI and Desktop/IDE, unified under Grok Build) runs as a third Hands with zero OpenCode or Antigravity changes. The sibling plugin at `.agents/plugins/cognitive-lead-cursor/` bundles all 7 singleton MCP servers (`mcp.json`), the read-only `cognitive-discovery` subagent, all 25 unsplit skills + `/cognitive-executor` (Custom Mode via `Alt+Enter`), the `beforeShellExecution` ZAC hook (`zac_guard_cursor.py`), and `cursor-hands.mdc`. OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`.
+
+```bash
+agent --plugin-dir .agents/plugins/cognitive-lead-cursor --approve-mcps
+```
+
+See [`docs/cursor.md`](docs/cursor.md) and `LLM.txt` §7.12 for global `~/.cursor/` install, colon-syntax `cli-config.json` permissions, and `grok` TUI migration.
+
+### Grok Build Terminal UI (`grok`) & Gemini CLI (`gemini`) as Hands
+
+- **Grok Build TUI (`.agents/plugins/cognitive-lead-grok/`):** `[mcp_servers.*]` in `~/.grok/config.toml`, PascalCase `PreToolUse` hook (`zac_guard_grok.py`), plain-Markdown `grok-hands.md`, and 26 unsplit skills in `~/.grok/skills/`. Native `/compact`, `/goal`, and `TodoWrite` replace the OpenCode plugins. Guide: [`docs/grok.md`](docs/grok.md) and `LLM.txt` §7.13.
+- **Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`):** standard `gemini-extension.json` (`httpUrl` MCP servers, `excludeTools`), `BeforeTool` hook (`zac_guard_gemini.py`), Policy Engine `policies/zac.toml`, and `~/.gemini/settings.json` (`context.fileName: ["AGENTS.md", "GEMINI.md"]`). Native `/compress` and `write_todos` (`Ctrl+T`) replace Smart Compact and todolist. Guide: [`docs/gemini-cli.md`](docs/gemini-cli.md) and `LLM.txt` §7.14.
+
+### Bash Launchers (All 5 Harnesses)
+
+Source [`scripts/shell-aliases.sh`](scripts/shell-aliases.sh) from `~/.bashrc` or `~/.bash_aliases` so default commands inject the Hands agent + auto-approve flags (`agy`, `agent`/`cursor-agent`, `grok`, `gemini`) while subcommands (`plugin`, `mcp`, `extensions`, `update`, etc.) pass through untouched (plus explicit `agy-hands`, `cursor-hands`, `grok-hands`, `gemini-hands`, `oc-hands` aliases). See `LLM.txt` §7.15.
+
 ---
 
 ## Key V9 Changes

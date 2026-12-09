@@ -171,6 +171,14 @@ Task numbers are provenance for humans, not reasoning material for the model. A 
 
 File edits use ONLY native file-editing tools (edit for replacements, file-write tools for new files). Using python, shell, heredoc, `sed -i`, or any script to create or modify files is strictly forbidden — scripted edits fail silently (replace-all on non-unique anchors, quoting and encoding mangling) while native tools fail loudly on a non-unique anchor. Shell stays read-only for file content (e.g. grep, cat, diff, ls, git status). Verify every edit with grep/diff.
 
+## Multi-Harness Synchronization (OpenCode ↔ Antigravity ↔ Cursor ↔ Grok ↔ Gemini CLI)
+
+This repository serves OpenCode (plus OpenChamber), Google Antigravity (`agy`), Cursor (`agent`), Grok Build Terminal UI (`grok`), and Gemini CLI (`gemini`) from one source of truth:
+
+- **Generated artifacts (edit ONE place, regenerate the others):** `agents/*.md` and `skill-templates/*/` are the sole editable sources for agent contracts and skills. Never edit generated files inside `.agents/plugins/cognitive-lead*/{agents,skills}/` or `.cursor/{agents,rules}/` by hand. After editing any OpenCode agent or skill template, run `python3 scripts/build_antigravity_plugin.py`, verify `agy plugin validate --strict .agents/plugins/cognitive-lead` and `--check`, and reinstall globally (`agy plugin install`, `~/.cursor/`, `~/.grok/`, `~/.gemini/`) alongside the OpenCode global sync.
+- **Hand-written adapter files (check ALL harnesses on capability changes):** Whenever you add, rename, or remove an MCP server, tool name, permission rule, or hook behavior in `opencode.json` or `agents/*.md`, update the corresponding adapter files for Antigravity (`.agents/plugins/cognitive-lead/`, `~/.gemini/antigravity-cli/settings.json`, `docs/antigravity.md`), Cursor (`.agents/plugins/cognitive-lead-cursor/`, `~/.cursor/`, `docs/cursor.md`), Grok Build (`.agents/plugins/cognitive-lead-grok/`, `~/.grok/`, `docs/grok.md`), and Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`, `~/.gemini/`, `docs/gemini-cli.md`), plus `scripts/shell-aliases.sh` if CLI flags change.
+- **Single-root & plugin boundaries:** Keep `~/.agents/skills/` absent (global skills live in `~/.config/opencode/skills/`, `~/.cursor/skills/`, `~/.grok/skills/`, and `~/.gemini/skills/`). OpenCode's three plugins (`smart-compact`, `opencode-goal-plugin`, `opencode-todolist`) map to native equivalents in Antigravity (`/compact`, `/goal`, `update_steps`), Cursor & Grok (`/compact`, `/goal` `CreateGoal`, `TodoWrite`), and Gemini CLI (`/compress`, Kanban task file, `write_todos`) — never remove OpenCode plugin wiring or inject harness-specific directives into `agents/*.md` or `opencode.json`.
+
 ### Agent Permission Schema V1 to V2
 
 Agent frontmatter uses the canonical V2 `permissions` array of

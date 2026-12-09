@@ -101,10 +101,36 @@ cp /tmp/cognitive-lead-hq/system-prompt.manual.md ~/.config/opencode/system-prom
 cd /tmp/cognitive-lead-hq && python3 scripts/prompt-build/assemble_system_prompt.py --stages
 mkdir -p ~/.config/opencode/build/stage-prompts
 cp build/stage-prompts/system-prompt.*.md ~/.config/opencode/build/stage-prompts/
-# Antigravity global plugin (if agy is installed — rebuild & reinstall from fresh clone):
+# Antigravity, Cursor, Grok Build, and Gemini CLI global adapters (if installed):
+python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
 if command -v agy >/dev/null 2>&1; then
-  python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
   agy plugin install /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead
+fi
+if command -v agent >/dev/null 2>&1; then
+  mkdir -p ~/.cursor/hooks ~/.cursor/skills ~/.cursor/agents ~/.cursor/rules
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/mcp.json ~/.cursor/mcp.json
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.json ~/.cursor/hooks.json
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
+  chmod +x ~/.cursor/hooks/zac_guard*.py
+  cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/skills/* ~/.cursor/skills/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/agents/cognitive-discovery.md ~/.cursor/agents/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/rules/cursor-hands.mdc ~/.cursor/rules/
+fi
+if [ -d ~/.grok ] || command -v grok >/dev/null 2>&1; then
+  mkdir -p ~/.grok/hooks ~/.grok/skills ~/.grok/agents ~/.grok/rules
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/hooks/zac_guard.json ~/.grok/hooks/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/scripts/zac_guard*.py ~/.grok/hooks/
+  chmod +x ~/.grok/hooks/zac_guard*.py
+  cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/skills/* ~/.grok/skills/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/agents/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
+fi
+if [ -f ~/.gemini/settings.json ] || command -v gemini >/dev/null 2>&1; then
+  mkdir -p ~/.gemini/policies ~/.gemini/skills ~/.gemini/agents ~/.gemini/extensions
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/GEMINI.md ~/.gemini/GEMINI.md
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/policies/zac.toml ~/.gemini/policies/
+  cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/skills/* ~/.gemini/skills/
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/agents/cognitive-discovery.md ~/.gemini/agents/
 fi
 
 # 3. Refresh plugin caches so the next start reinstalls from the pushed sources.
@@ -845,6 +871,116 @@ OpenCode's three plugins (`smart-compact`, `opencode-goal-plugin`, `opencode-tod
 
 ---
 
+## 7.12. Cursor / Grok Build Global Install (Optional — Third Hands)
+
+If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, install the generated adapter globally into `~/.cursor/` so `agent` works as a Hands in any project using the same 7 singleton MCP daemons. Never create `~/.agents/skills/` (OpenCode/OpenChamber require `~/.config/opencode/skills/` as the sole global root); Cursor global skills live in `~/.cursor/skills/`.
+
+```bash
+python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
+mkdir -p ~/.cursor/hooks ~/.cursor/skills ~/.cursor/agents ~/.cursor/rules
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/mcp.json ~/.cursor/mcp.json
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.json ~/.cursor/hooks.json
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
+chmod +x ~/.cursor/hooks/zac_guard*.py
+cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/skills/* ~/.cursor/skills/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/agents/cognitive-discovery.md ~/.cursor/agents/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/rules/cursor-hands.mdc ~/.cursor/rules/
+```
+
+Merge non-critical permissions into `~/.cursor/cli-config.json` (preserving `authInfo`, `model`, `selectedModel`, and caches; note colon syntax `Mcp(server:tool)`):
+
+```json
+{
+  "approvalMode": "allowlist",
+  "permissions": {
+    "allow": [
+      "Mcp(context:*)",
+      "Mcp(memory:list_namespaces)",
+      "Mcp(memory:search_memory)",
+      "Mcp(memory:read_memory)",
+      "Mcp(memory:store_memory)",
+      "Mcp(memory:rebuild_memory_index)",
+      "Mcp(lint:*)",
+      "Mcp(brain:*)",
+      "Mcp(web:*)",
+      "Mcp(telegram:*)",
+      "Mcp(planner:*)",
+      "Read(**)",
+      "Write(/tmp/**)",
+      "Shell(ls)",
+      "Shell(git status)",
+      "Shell(git diff)",
+      "Shell(git mv)"
+    ],
+    "deny": [
+      "Shell(git add)",
+      "Shell(git checkout)",
+      "Shell(git commit)",
+      "Shell(git push)"
+    ]
+  }
+}
+```
+
+OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`. Full guide + `grok` TUI migration path: `docs/cursor.md`.
+
+---
+
+## 7.13. Grok Build Terminal UI Global Install (Optional — Fourth Hands)
+
+If `grok` is installed (or to pre-stage `~/.grok/`), copy the generated bundle from `.agents/plugins/cognitive-lead-grok/` (keep `~/.agents/skills/` absent):
+
+```bash
+mkdir -p ~/.grok/hooks ~/.grok/skills ~/.grok/agents ~/.grok/rules
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/config.toml.template ~/.grok/config.toml
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/hooks/zac_guard.json ~/.grok/hooks/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/scripts/zac_guard*.py ~/.grok/hooks/
+chmod +x ~/.grok/hooks/zac_guard*.py
+cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/skills/* ~/.grok/skills/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/agents/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
+```
+
+OpenCode's three plugins map to `grok`'s built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`. Full guide: `docs/grok.md`.
+
+---
+
+## 7.14. Gemini CLI Global Install (Optional — Fifth Hands)
+
+If `gemini` is installed (or to pre-stage `~/.gemini/` without touching Antigravity's `~/.gemini/config/` and `~/.gemini/antigravity-cli/`), install `.agents/plugins/cognitive-lead-gemini/` (keep `~/.agents/skills/` absent):
+
+```bash
+mkdir -p ~/.gemini/policies ~/.gemini/skills ~/.gemini/agents ~/.gemini/extensions
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/settings.json.template ~/.gemini/settings.json
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/GEMINI.md ~/.gemini/GEMINI.md
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/policies/zac.toml ~/.gemini/policies/
+cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/skills/* ~/.gemini/skills/
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini/agents/cognitive-discovery.md ~/.gemini/agents/
+# Or if linking directly from a permanent clone:
+# gemini extensions link /path/to/cognitive-lead-hq/.agents/plugins/cognitive-lead-gemini
+```
+
+OpenCode's `smart-compact` and `opencode-todolist` map to Gemini CLI's built-in `/compress` and `write_todos` (`Ctrl+T`); Goal tracking stays in the active `tasks/` Kanban file. Full guide: `docs/gemini-cli.md`.
+
+---
+
+## 7.15. Bash Launcher Aliases (All 5 Harnesses)
+
+Ship `scripts/shell-aliases.sh` to a permanent path (or keep in your clone) and source it from `~/.bash_aliases` (or `~/.bashrc`):
+
+```bash
+cat <<'EOF' >> ~/.bash_aliases
+# Cognitive Lead AI HQ — Hands CLI launchers
+if [ -f "$HOME/cognitive-lead-hq/scripts/shell-aliases.sh" ]; then
+  . "$HOME/cognitive-lead-hq/scripts/shell-aliases.sh"
+fi
+EOF
+```
+
+The wrapper functions inject the default agent and auto-approve flags (`agy` → `--agent cognitive-executor --dangerously-skip-permissions`, `agent`/`cursor-agent` → `--force --approve-mcps --trust`, `grok` → `--always-approve`, `gemini` → `--approval-mode=yolo --skip-trust`) while passing CLI subcommands (`plugin`, `mcp`, `extensions`, `update`, etc.) untouched, and expose `-hands` aliases (`agy-hands`, `cursor-hands`, `grok-hands`, `gemini-hands`, `oc-hands`).
+
+---
+
 ## 8. Clean Up Temporary Clone
 
 Remove the cloned repository from `/tmp/`:
@@ -897,6 +1033,10 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/opencode.json` all 7 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8105 brain execution 1500000, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000) served by the supervised singletons — no stdio/`uv run` entries remain
 - [ ] `~/.config/opencode/opencode-shell-strategy.md` exists (instructions file referenced by the `instructions` key)
 - [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 25 skills, 2 agents, 1 rule, 7 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm -rf`, `deny` for `git add/checkout/commit/push`)
+- [ ] (optional) Cursor / Grok Build: if `agent` is installed, `agent mcp list` reports all 7 servers `ready`, `~/.cursor/skills/` holds 26 dirs (25 HQ + `cognitive-executor`), `~/.cursor/hooks.json` + `~/.cursor/hooks/zac_guard_cursor.py` block `git add/checkout/commit/push`, `~/.cursor/cli-config.json` has colon-syntax `Mcp(server:tool)` allow rules + `Shell` Git denies, and `~/.agents/skills` still does NOT exist
+- [ ] (optional) Grok Build TUI: `~/.grok/{config.toml,hooks/zac_guard.json,hooks/zac_guard_grok.py,rules/grok-hands.md,agents/cognitive-discovery.md,skills/}` populated (26 skill dirs)
+- [ ] (optional) Gemini CLI: `~/.gemini/{settings.json,GEMINI.md,policies/zac.toml,agents/cognitive-discovery.md,skills/}` + `~/.gemini/extensions/cognitive-lead` populated (26 skill dirs) with Antigravity's `~/.gemini/{config,antigravity-cli}` untouched
+- [ ] (optional) Bash launchers: `~/.bash_aliases` sources `scripts/shell-aliases.sh` (`agy`, `agent`, `cursor-agent`, `grok`, `gemini` pass subcommands through and inject Hands defaults on prompt runs)
 - [ ] `/tmp/cognitive-lead-hq` no longer exists
 - [ ] `docker pull ghcr.io/mokhtarabadi/blowsh-mcp:latest` succeeds (or `docker` not installed → blowsh stays disabled, document it); `blowsh-singleton` runs and returns a Cloudflare trace through `fetch_web` (direct exit unless you configured a proxy; see `docs/blowsh-proxy-options.md`)
 - [ ] `~/.config/opencode/mcp-telegram-server/main.py` exists if telegram enabled (`ls $HOME/.config/opencode/mcp-telegram-server/main.py`); otherwise server stays `enabled:false` and no crash

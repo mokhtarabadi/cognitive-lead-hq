@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "name": "zac-guard",
+            "type": "command",
+            "command": "python3 ${extensionPath}/scripts/zac_guard_gemini.py",
+            "timeout": 10000,
+            "description": "Zero-Autonomous-Commit: deny git add/checkout/commit/push while allowing git mv"
+          }
+        ]
+      }
+    ]
+  }
+}

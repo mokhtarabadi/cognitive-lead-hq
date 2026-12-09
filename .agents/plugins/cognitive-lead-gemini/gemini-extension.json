@@ -1,0 +1,49 @@
+{
+  "name": "cognitive-lead",
+  "version": "0.1.0",
+  "description": "Runs Gemini CLI as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-discovery subagent, 25+1 skills, BeforeTool ZAC hook, Policy Engine rules, and GEMINI.md translation.",
+  "contextFileName": "GEMINI.md",
+  "excludeTools": [
+    "run_shell_command(git add)",
+    "run_shell_command(git checkout)",
+    "run_shell_command(git commit)",
+    "run_shell_command(git push)"
+  ],
+  "mcpServers": {
+    "context": {
+      "httpUrl": "http://127.0.0.1:8102/mcp",
+      "timeout": 120000,
+      "trust": true
+    },
+    "memory": {
+      "httpUrl": "http://127.0.0.1:8103/mcp",
+      "timeout": 30000,
+      "trust": true
+    },
+    "lint": {
+      "httpUrl": "http://127.0.0.1:8101/mcp",
+      "timeout": 30000,
+      "trust": true
+    },
+    "brain": {
+      "httpUrl": "http://127.0.0.1:8105/mcp",
+      "timeout": 1800000,
+      "trust": true
+    },
+    "web": {
+      "httpUrl": "http://127.0.0.1:8107/mcp",
+      "timeout": 60000,
+      "trust": true
+    },
+    "telegram": {
+      "httpUrl": "http://127.0.0.1:8106/mcp",
+      "timeout": 300000,
+      "trust": true
+    },
+    "planner": {
+      "httpUrl": "http://127.0.0.1:8108/mcp",
+      "timeout": 30000,
+      "trust": true
+    }
+  }
+}

@@ -1,0 +1,48 @@
+# Grok Build Terminal UI configuration for Cognitive Lead AI HQ
+# Merge into ~/.grok/config.toml (do not overwrite existing auth or custom models).
+
+[ui]
+permission_mode = "always-approve"
+
+[session]
+auto_compact_threshold_percent = 80
+
+[permission]
+rules = [
+  { action = "deny",  tool = "bash", pattern = "git add*" },
+  { action = "deny",  tool = "bash", pattern = "git checkout*" },
+  { action = "deny",  tool = "bash", pattern = "git commit*" },
+  { action = "deny",  tool = "bash", pattern = "git push*" },
+  { action = "allow", tool = "bash", pattern = "git mv*" },
+  { action = "allow", tool = "bash", pattern = "git status*" },
+  { action = "allow", tool = "bash", pattern = "git diff*" },
+  { action = "allow", tool = "read" },
+]
+
+[mcp_servers.context]
+url = "http://127.0.0.1:8102/mcp"
+tool_timeout_sec = 120
+
+[mcp_servers.memory]
+url = "http://127.0.0.1:8103/mcp"
+tool_timeout_sec = 30
+
+[mcp_servers.lint]
+url = "http://127.0.0.1:8101/mcp"
+tool_timeout_sec = 30
+
+[mcp_servers.brain]
+url = "http://127.0.0.1:8105/mcp"
+tool_timeout_sec = 1800
+
+[mcp_servers.web]
+url = "http://127.0.0.1:8107/mcp"
+tool_timeout_sec = 60
+
+[mcp_servers.telegram]
+url = "http://127.0.0.1:8106/mcp"
+tool_timeout_sec = 30
+
+[mcp_servers.planner]
+url = "http://127.0.0.1:8108/mcp"
+tool_timeout_sec = 30

@@ -53,6 +53,15 @@ def _first_subcommand(rest: str) -> str | None:
     return None
 
 
+def check_git_command(command: str) -> str | None:
+    """Return the denied git subcommand (`add`/`checkout`/`commit`/`push`) or None."""
+    for match in _GIT_BIN_RE.finditer(command):
+        sub = _first_subcommand(command[match.end() :])
+        if sub in DENIED:
+            return sub
+    return None
+
+
 def decide(payload: object) -> dict[str, str]:
     if not isinstance(payload, dict):
         return {"decision": "ask", "reason": "ZAC guard could not parse the hook payload."}
@@ -67,19 +76,18 @@ def decide(payload: object) -> dict[str, str]:
     if not isinstance(args, dict):
         return {"decision": "ask", "reason": "ZAC guard could not parse the hook payload."}
     command = args.get("CommandLine", "")
-    if not isinstance(command, str):
+    if isinstance(command, str) != True:
         return {"decision": "ask", "reason": "ZAC guard could not parse the hook payload."}
-    for match in _GIT_BIN_RE.finditer(command):
-        sub = _first_subcommand(command[match.end() :])
-        if sub in DENIED:
-            return {
-                "decision": "deny",
-                "reason": (
-                    f"Zero-Autonomous-Commit: `git {sub}` is forbidden. "
-                    "Stage through the custom_context staging tools; commits only "
-                    "after the Manager says 'Approved for closure'."
-                ),
-            }
+    sub = check_git_command(command)
+    if sub is not None:
+        return {
+            "decision": "deny",
+            "reason": (
+                f"Zero-Autonomous-Commit: `git {sub}` is forbidden. "
+                "Stage through the custom_context staging tools; commits only "
+                "after the Manager says 'Approved for closure'."
+            ),
+        }
     return {"decision": "allow"}
 
 

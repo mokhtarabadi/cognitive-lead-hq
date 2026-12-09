@@ -23,6 +23,7 @@ Defines the two OpenCode agent personas for the Cognitive Lead HQ: primary execu
 - No runtime code here; changes are prompt-contract changes with system-wide effect.
 - Omitted-output recovery is mandatory: important Smart Compact, Code Mode, and Brain pointer losses use distinct bounded routes before the executor acts.
 - Brain raw output is immutable: reject previews never replace artifact `full_output`; Hands uses the deterministic helper and executes only complete validated XML.
+- Multi-harness parity: `scripts/build_antigravity_plugin.py` regenerates `.agents/plugins/cognitive-lead/agents/` (Antigravity) plus `agents/cognitive-discovery.md` and `skills/cognitive-executor/SKILL.md` for Cursor (`.agents/plugins/cognitive-lead-cursor/` + `.cursor/`), Grok Build (`.agents/plugins/cognitive-lead-grok/`), and Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`) verbatim from this directory with each platform's frontmatter and tool-mapping banner. After editing any agent here, rebuild, run `--check` + `agy plugin validate --strict`, and reinstall all global targets (`agy plugin install`, `~/.cursor/`, `~/.grok/`, `~/.gemini/`); if new OpenCode tools or permission rules were added, update each harness's translation rule and ZAC guard script too.
 
 ### Free-tier bash gate
 

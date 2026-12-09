@@ -1,0 +1,124 @@
+"""Regression tests for Grok TUI, Gemini CLI adapters, and bash launcher aliases."""
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GROK_GUARD = ROOT / ".agents" / "plugins" / "cognitive-lead-grok" / "scripts" / "zac_guard_grok.py"
+GEMINI_GUARD = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini" / "scripts" / "zac_guard_gemini.py"
+ALIASES = ROOT / "scripts" / "shell-aliases.sh"
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_grok_guard_denies_git_writes_and_allows_mv():
+    mod = _load(GROK_GUARD, "zac_guard_grok")
+    for cmd in ("git add .", "/usr/bin/git commit -m x", "git --git-dir=/tmp/.git push", "git -c a=b checkout main"):
+        res = mod.decide({"tool_name": "Bash", "tool_input": {"command": cmd}})
+        assert res["decision"] == "deny"
+        assert res["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert mod.decide({"tool_name": "Bash", "tool_input": {"command": "git mv a b"}})["decision"] == "allow"
+    assert mod.decide({"tool_name": "Bash", "tool_input": {"command": "git status"}})["decision"] == "allow"
+    assert mod.decide({"tool_name": "Read", "tool_input": {"path": "AGENTS.md"}})["decision"] == "allow"
+    assert mod.decide(["bad"])["decision"] == "ask"
+    assert mod.decide({"tool_name": "Bash", "tool_input": {"command": ["git", "add"]}})["decision"] == "ask"
+
+
+def test_grok_guard_cli_exit_2_on_deny():
+    proc = subprocess.run(
+        [sys.executable, str(GROK_GUARD)],
+        input=json.dumps({"tool_name": "bash", "tool_input": {"command": "git add ."}}),
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 2
+    assert json.loads(proc.stdout)["decision"] == "deny"
+
+
+def test_gemini_guard_denies_git_writes_and_allows_mv():
+    mod = _load(GEMINI_GUARD, "zac_guard_gemini")
+    for cmd in ("git add .", "/usr/bin/git commit -m x", "git --git-dir=/tmp/.git push", "git checkout main"):
+        res = mod.decide({"tool_name": "run_shell_command", "tool_input": {"command": cmd}})
+        assert res["decision"] == "deny"
+        assert "reason" in res
+    assert mod.decide({"tool_name": "run_shell_command", "tool_input": {"command": "git mv a b"}})["decision"] == "allow"
+    assert mod.decide({"tool_name": "run_shell_command", "tool_input": {"command": "git status"}})["decision"] == "allow"
+    assert mod.decide({"tool_name": "read_file", "tool_input": {"path": "AGENTS.md"}})["decision"] == "allow"
+    assert mod.decide(["bad"])["decision"] == "deny"
+    assert mod.decide({"tool_name": "run_shell_command", "tool_input": {"command": 123}})["decision"] == "deny"
+
+
+def test_gemini_guard_cli_outputs_valid_json_exit_0_per_spec():
+    proc = subprocess.run(
+        [sys.executable, str(GEMINI_GUARD)],
+        input=json.dumps({"tool_name": "run_shell_command", "tool_input": {"command": "git commit -m x"}}),
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout)["decision"] == "deny"
+
+
+def test_builder_emits_grok_and_gemini_targets():
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import build_antigravity_plugin as builder
+
+    grok_files = builder.expected_grok_files()
+    gemini_files = builder.expected_gemini_files()
+    grok_root = ROOT / ".agents" / "plugins" / "cognitive-lead-grok"
+    gemini_root = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini"
+    assert (grok_root / "agents" / "cognitive-discovery.md") in grok_files
+    assert (grok_root / "skills" / "cognitive-executor" / "SKILL.md") in grok_files
+    assert (grok_root / "skills" / "react-vite" / "SKILL.md") in grok_files
+    assert (gemini_root / "agents" / "cognitive-discovery.md") in gemini_files
+    assert (gemini_root / "skills" / "cognitive-executor" / "SKILL.md") in gemini_files
+    assert (gemini_root / "skills" / "react-vite" / "SKILL.md") in gemini_files
+
+
+def test_shell_aliases_syntax_and_subcommand_passthrough():
+    assert ALIASES.is_file()
+    syntax = subprocess.run(["bash", "-n", str(ALIASES)], text=True, capture_output=True)
+    assert syntax.returncode == 0, syntax.stderr
+    # Verify wrapper injects flags on bare/prompt invocations and passes subcommands untouched
+    probe = subprocess.run(
+        [
+            "bash",
+            "-c",
+            (
+                f"source {ALIASES!s}; "
+                "CL_DRY_RUN=1 agy --version; "
+                "CL_DRY_RUN=1 agy 'hello'; "
+                "CL_DRY_RUN=1 agy --agent custom 'hi'; "
+                "CL_DRY_RUN=1 agent mcp list; "
+                "CL_DRY_RUN=1 agent 'hello'; "
+                "CL_DRY_RUN=1 grok update; "
+                "CL_DRY_RUN=1 grok 'hello'; "
+                "CL_DRY_RUN=1 gemini extensions list; "
+                "CL_DRY_RUN=1 gemini 'hello'; "
+                "CL_DRY_RUN=1 gemini --approval-mode=plan 'hi'"
+            ),
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert probe.returncode == 0, probe.stderr
+    lines = probe.stdout.strip().splitlines()
+    assert lines[0] == "agy --version"
+    assert "--agent cognitive-executor" in lines[1] and "--dangerously-skip-permissions" in lines[1]
+    assert "--agent custom" in lines[2] and "--agent cognitive-executor" not in lines[2]
+    assert lines[3] == "agent mcp list"
+    assert "--force" in lines[4] and "--approve-mcps" in lines[4] and "--trust" in lines[4]
+    assert lines[5] == "grok update"
+    assert "--always-approve" in lines[6]
+    assert lines[7] == "gemini extensions list"
+    assert "--approval-mode=yolo" in lines[8] and "--skip-trust" in lines[8]
+    assert "--approval-mode=plan" in lines[9] and "--approval-mode=yolo" not in lines[9]

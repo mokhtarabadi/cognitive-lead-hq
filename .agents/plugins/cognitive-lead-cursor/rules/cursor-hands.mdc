@@ -1,0 +1,25 @@
+---
+description: Tool-name translation between the OpenCode Hands contract and Cursor / Grok Build
+alwaysApply: true
+---
+
+# Cursor / Grok Build Hands translation
+
+The HQ protocol (`AGENTS.md` and `agents/cognitive-executor.md`) is written for OpenCode. When running in Cursor (`agent` CLI or Desktop/IDE) or Grok Build, keep every protocol rule and map the tooling as follows. Read `AGENTS.md` and `agents/cognitive-executor.md` (or invoke `/cognitive-executor`) before executing tasks.
+
+| OpenCode contract says | In Cursor / Grok Build do this |
+| --- | --- |
+| Route MCP calls through `execute` as `tools.<server>.<tool>` (Code Mode) | Call the configured MCP tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; in Grok TUI namespaced as `<server>__<tool>`). Always pass `project_root`. |
+| `custom_context_*`, `project_memory_*`, `lint_*`, `brain_turn`, `blowsh_*` | Same tool names on those servers (`custom_context_x` is server `context` / `x`, `search_memory` is `memory` / `search_memory`, `blowsh_x` is `web` / `x`). |
+| `todowrite` / todolist plugin | Built-in `TodoWrite` tool. No plugin needed. |
+| Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`) | Built-in `/goal` (`CreateGoal`) for long-running objectives. The Kanban task file stays the source of truth for Verification Evidence and QA. |
+| Smart Compact (`compact_context`, `/magic-*`) | Built-in `/compact` and native auto-compact. Keep durable state in the active task file. |
+| `question` tool | Built-in ask-questions tool. |
+| `subagent` with `explore` / `general` / `cognitive-discovery` | Built-in `Task` / subagent delegation with `cognitive-discovery` (read-only) or built-in `explore` / `generalPurpose`. |
+| `openchamber_render` / OpenUI output | Not available; reply in plain Markdown. |
+| OpenCode permission layer (git deny list) | `zac_guard_cursor.py` `beforeShellExecution` hook plus `deny` rules in `~/.cursor/cli-config.json`. |
+| Skills in `.opencode/skills/` | Skills in `~/.cursor/skills/` (or plugin `skills/`) plus `.cursor/skills/`. |
+
+Never copy secrets from `~/.config/opencode/opencode.json` into any repository file. Bridge keys stay in the MCP server environment.
+
+The cognitive mode in `.opencode/cognitive-mode.json` (plus `COGNITIVE_MODE` env override on `mcp-brain`) still decides Manual or Automatic behaviour. In Manual Mode `brain_turn` returns `MODE_LOCKED_MANUAL`; that is expected, not a failure.

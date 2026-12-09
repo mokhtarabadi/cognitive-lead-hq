@@ -74,6 +74,7 @@ When modifying this repository, you must keep these files synchronized:
 2. `CHANGELOG.md` (Keep a Changelog format)
 3. `DESIGN.md` (UI/UX design system, if modified)
 4. Relevant `SKILL.md` files (if structural patterns were altered)
+5. **Multi-Harness Sync (OpenCode → Antigravity, Cursor, Grok Build, Gemini CLI):** OpenCode files (`agents/*.md`, `skill-templates/*/`) remain the sole source of truth. Never hand-edit generated files inside `.agents/plugins/cognitive-lead*/{agents,skills}/` or `.cursor/{agents,rules}/`. Whenever you edit `agents/*.md` or `skill-templates/*/`, run `python3 scripts/build_antigravity_plugin.py`, verify with `--check` and `agy plugin validate --strict .agents/plugins/cognitive-lead`, and reinstall all global targets (`agy plugin install .agents/plugins/cognitive-lead`, `~/.cursor/{skills,agents,rules}/`, `~/.grok/{skills,agents,rules}/`, `~/.gemini/{skills,agents}/`). Whenever you add or rename OpenCode tools, MCP servers, permissions, or protocol rules, update the hand-written adapter files for Antigravity (`.agents/plugins/cognitive-lead/`, `docs/antigravity.md`), Cursor (`.agents/plugins/cognitive-lead-cursor/`, `docs/cursor.md`), Grok Build (`.agents/plugins/cognitive-lead-grok/`, `docs/grok.md`), and Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`, `docs/gemini-cli.md`) as well (see `docs/conventions.md`). Keep `~/.agents/skills/` absent per the OpenCode single-global-skill-root rule.
 
 ## 🛑 GATEKEEPER VALIDATION (HALT PROTOCOL)
 

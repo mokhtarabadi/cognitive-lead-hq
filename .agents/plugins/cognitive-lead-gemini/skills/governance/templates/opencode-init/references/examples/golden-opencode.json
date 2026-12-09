@@ -1,0 +1,44 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "cognitive-executor",
+  "instructions": ["docs/opencode-shell-strategy.md"],
+  "formatter": true,
+  "lsp": {
+    "typescript": {
+      "command": ["typescript-language-server", "--stdio"]
+    }
+  },
+  "permission": {
+    "custom_context_*": "allow",
+    "project_memory_*": "allow",
+    "lint_*": "allow",
+    "lint_markdown": "allow",
+    "lint_task_file": "allow",
+    "lint_all_tasks": "allow",
+    "brain_turn": "allow",
+    "store_memory": "allow",
+    "delete_memory": "ask",
+    "read_memory": "allow",
+    "search_memory": "allow",
+    "list_namespaces": "allow",
+    "get_directory_tree": "allow",
+    "read_source_files": "allow",
+    "bundle_tasks": "allow",
+    "blowsh_*": "allow",
+    "telegram_*": "allow",
+    "external_directory": {
+      "*": "ask",
+      "/tmp/**": "allow"
+    },
+    "shell": {
+      "git add": "deny",
+      "git add *": "deny",
+      "git checkout": "deny",
+      "git checkout *": "deny",
+      "git commit": "deny",
+      "git commit *": "deny",
+      "git push": "deny",
+      "git push *": "deny"
+    }
+  }
+}

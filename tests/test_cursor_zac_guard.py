@@ -1,0 +1,115 @@
+"""Regression tests for Cursor ZAC guard and multi-provider plugin builder."""
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CURSOR_GUARD = (
+    ROOT / ".agents" / "plugins" / "cognitive-lead-cursor" / "scripts" / "zac_guard_cursor.py"
+)
+
+
+def _load_guard():
+    spec = importlib.util.spec_from_file_location("zac_guard_cursor", CURSOR_GUARD)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _decide(cmd):
+    mod = _load_guard()
+    return mod.decide({"command": cmd})
+
+
+def test_deny_plain_add():
+    res = _decide("git add .")
+    assert res["permission"] == "deny"
+    assert "user_message" in res and "agent_message" in res
+
+
+def test_deny_plain_commit():
+    assert _decide('git commit -m "x"')["permission"] == "deny"
+
+
+def test_deny_plain_checkout():
+    assert _decide("git checkout main")["permission"] == "deny"
+
+
+def test_deny_plain_push():
+    assert _decide("git push")["permission"] == "deny"
+
+
+def test_allow_mv():
+    assert _decide("git mv old new")["permission"] == "allow"
+
+
+def test_allow_status():
+    assert _decide("git status")["permission"] == "allow"
+
+
+def test_allow_stash_push_spec():
+    assert _decide("git stash push -m wip")["permission"] == "allow"
+
+
+def test_deny_absolute_path():
+    assert _decide("/usr/bin/git add .")["permission"] == "deny"
+
+
+def test_deny_equals_flag():
+    assert _decide("git --git-dir=/tmp/.git commit -m x")["permission"] == "deny"
+
+
+def test_deny_dash_c_flag():
+    assert _decide("git -c core.hooksPath=/dev/null commit -m x")["permission"] == "deny"
+
+
+def test_deny_chained():
+    assert _decide("echo hi && git push")["permission"] == "deny"
+
+
+def test_ask_non_string():
+    mod = _load_guard()
+    assert mod.decide({"command": ["git", "add"]})["permission"] == "ask"
+
+
+def test_ask_malformed():
+    mod = _load_guard()
+    assert mod.decide(["not", "a", "dict"])["permission"] == "ask"
+
+
+def test_cli_exit_code_2_on_deny():
+    proc = subprocess.run(
+        [sys.executable, str(CURSOR_GUARD)],
+        input=json.dumps({"command": "git add ."}),
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 2
+    assert json.loads(proc.stdout)["permission"] == "deny"
+
+
+def test_cli_exit_code_0_on_allow():
+    proc = subprocess.run(
+        [sys.executable, str(CURSOR_GUARD)],
+        input=json.dumps({"command": "git mv a b"}),
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0
+    assert json.loads(proc.stdout)["permission"] == "allow"
+
+
+def test_builder_emits_cursor_targets():
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import build_antigravity_plugin as builder
+
+    cursor_files = builder.expected_cursor_files()
+    cursor_plugin = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor"
+    assert (cursor_plugin / "agents" / "cognitive-discovery.md") in cursor_files
+    assert (cursor_plugin / "skills" / "cognitive-executor" / "SKILL.md") in cursor_files
+    assert (cursor_plugin / "skills" / "react-vite" / "SKILL.md") in cursor_files
+    assert (cursor_plugin / "skills" / "react-vite" / "references" / "continued-1.md") not in cursor_files

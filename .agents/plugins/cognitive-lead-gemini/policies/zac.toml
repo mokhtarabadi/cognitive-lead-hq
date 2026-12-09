@@ -1,0 +1,50 @@
+# Gemini CLI Policy Engine rules for Cognitive Lead AI HQ
+# Deny direct Git writes (Zero-Autonomous-Commit) even in --approval-mode=yolo.
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = ["git add", "git checkout", "git commit", "git push"]
+decision = "deny"
+priority = 999
+
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = ["git mv", "git status", "git diff"]
+decision = "allow"
+priority = 500
+
+[[rule]]
+mcpName = "context"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "lint"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "brain"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "web"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "telegram"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "planner"
+decision = "allow"
+priority = 100
+
+[[rule]]
+mcpName = "memory"
+toolName = ["list_namespaces", "search_memory", "read_memory", "store_memory", "rebuild_memory_index"]
+decision = "allow"
+priority = 100

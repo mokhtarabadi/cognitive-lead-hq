@@ -14,8 +14,9 @@ Hand-written plugin files (plugin.json, mcp_config.json, hooks.json, rules/,
 scripts/zac_guard.py, README.md) are never touched.
 
 Usage:
-  python3 scripts/build_antigravity_plugin.py          # write
-  python3 scripts/build_antigravity_plugin.py --check  # exit 1 on drift
+  python3 scripts/build_antigravity_plugin.py                            # write all targets
+  python3 scripts/build_antigravity_plugin.py --check                    # exit 1 on drift
+  python3 scripts/build_antigravity_plugin.py --target antigravity|cursor|grok|gemini
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead"
+CURSOR_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor"
+GROK_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-grok"
+GEMINI_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini"
+CURSOR_PROJECT = ROOT / ".cursor"
 SKILL_SRC = ROOT / "skill-templates"
 SKIP_FILES = {"__pycache__", ".DS_Store"}
 # Antigravity loads only the first 24000 bytes of a SKILL.md body; larger skills
@@ -88,6 +93,36 @@ def _body(path: Path) -> str:
 
 def _agent(frontmatter: str, source: Path) -> str:
     return f"{frontmatter}\n{BANNER}\n{_body(source)}"
+
+
+CURSOR_DISCOVERY_FRONTMATTER = """---
+name: cognitive-discovery
+description: Read-only context gatherer for the Cognitive Lead AI HQ. Proactively use for file scans, signature extraction, graph questions, and compiling context reports. It never edits files.
+model: inherit
+readonly: true
+---
+"""
+
+CURSOR_EXECUTOR_SKILL_FRONTMATTER = """---
+name: cognitive-executor
+description: Hands for the Cognitive Lead AI HQ. Use when executing XML task blocks from the Brain, running the Kanban lifecycle, or following HQ zero-autonomous-commit rules.
+icon: terminal
+color: cyan
+---
+"""
+
+CURSOR_BANNER = """> **Cursor / Grok Build platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
+> The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs. Wherever the contract names an OpenCode tool, use the Cursor equivalent:
+>
+> - Code Mode `execute` with `tools.<server>.<tool>`: call the configured MCP server tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; in Grok TUI namespaced as `<server>__<tool>`) with `project_root`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
+> - `todowrite` / `todoread` and the todolist plugin: built-in `TodoWrite`.
+> - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): built-in `/goal` (`CreateGoal`). Keep Verification Evidence and QA checks in the Kanban task file.
+> - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: built-in `/compact` and native auto-compact; rely on the active task file for durable state.
+> - `question` tool: built-in ask-questions tool. `subagent` with `explore` / `general` / `cognitive-discovery`: built-in `Task` subagent (`cognitive-discovery`, `explore`, `generalPurpose`).
+> - `openchamber_render` / OpenUI output sections: not available; answer in plain Markdown.
+> - OpenCode permission layer and git deny list: `~/.cursor/cli-config.json` `permissions` plus the `zac_guard_cursor.py` `beforeShellExecution` hook.
+> - Skills in `.opencode/skills/`: installed under `~/.cursor/skills/` (or plugin `skills/`) and `.cursor/skills/`.
+"""
 
 
 def _split_frontmatter(text: str, path: Path) -> tuple[str, str]:
@@ -194,27 +229,195 @@ def expected_files() -> dict[Path, bytes]:
     return out
 
 
-def stale_files(expected: dict[Path, bytes]) -> list[Path]:
-    skills = PLUGIN / "skills"
-    if not skills.is_dir():
-        return []
-    return sorted(p for p in skills.rglob("*") if p.is_file() and p not in expected)
+def expected_cursor_files() -> dict[Path, bytes]:
+    out: dict[Path, bytes] = {}
+    discovery_bytes = (
+        f"{CURSOR_DISCOVERY_FRONTMATTER}\n{CURSOR_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-discovery.md')}"
+    ).encode("utf-8")
+    out[CURSOR_PLUGIN / "agents" / "cognitive-discovery.md"] = discovery_bytes
+    out[CURSOR_PROJECT / "agents" / "cognitive-discovery.md"] = discovery_bytes
+
+    out[CURSOR_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
+        f"{CURSOR_EXECUTOR_SKILL_FRONTMATTER}\n{CURSOR_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
+    ).encode("utf-8")
+
+    for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
+        if not (skill_dir / "SKILL.md").is_file():
+            continue
+        for src in sorted(skill_dir.rglob("*")):
+            if not src.is_file() or any(part in SKIP_FILES for part in src.parts):
+                continue
+            rel = src.relative_to(SKILL_SRC)
+            out[CURSOR_PLUGIN / "skills" / rel] = src.read_bytes()
+
+    shared_guard = PLUGIN / "scripts" / "zac_guard.py"
+    if shared_guard.is_file():
+        out[CURSOR_PLUGIN / "scripts" / "zac_guard.py"] = shared_guard.read_bytes()
+
+    cursor_rule = CURSOR_PLUGIN / "rules" / "cursor-hands.mdc"
+    if cursor_rule.is_file():
+        out[CURSOR_PROJECT / "rules" / "cursor-hands.mdc"] = cursor_rule.read_bytes()
+
+    return out
+
+
+GROK_DISCOVERY_FRONTMATTER = """---
+name: cognitive-discovery
+description: Read-only context gatherer for the Cognitive Lead AI HQ. Proactively use for file scans, signature extraction, graph questions, and compiling context reports. It never edits files.
+model: inherit
+readonly: true
+---
+"""
+
+GROK_EXECUTOR_SKILL_FRONTMATTER = """---
+name: cognitive-executor
+description: Hands for the Cognitive Lead AI HQ in Grok Build Terminal UI. Use when executing XML task blocks, running Kanban lifecycle, or following ZAC rules.
+---
+"""
+
+GROK_BANNER = """> **Grok Build TUI (`grok`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
+> The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
+>
+> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`) with `project_root`.
+> - `todowrite`/`todoread`: built-in `TodoWrite`. Goal plugin: built-in `/goal` (`CreateGoal`). Smart Compact: built-in `/compact`.
+> - `subagent`: built-in subagents (`cognitive-discovery`, `explore`, `general-purpose`).
+> - ZAC deny list: `~/.grok/hooks/zac_guard.json` (`PreToolUse` -> `zac_guard_grok.py`) + `[permission]` rules in `~/.grok/config.toml`.
+> - Skills: `~/.grok/skills/` and `.grok/skills/` (keep `~/.agents/skills/` absent while OpenCode runs on the same machine).
+"""
+
+GEMINI_DISCOVERY_FRONTMATTER = """---
+name: cognitive-discovery
+description: Read-only context gatherer for the Cognitive Lead AI HQ. Proactively use for file scans, signature extraction, graph questions, and compiling context reports. It never edits files.
+kind: local
+model: inherit
+tools:
+  - read_file
+  - grep_search
+  - glob
+  - list_directory
+  - mcp_context_*
+  - mcp_memory_*
+---
+"""
+
+GEMINI_EXECUTOR_SKILL_FRONTMATTER = """---
+name: cognitive-executor
+description: Hands for the Cognitive Lead AI HQ in Gemini CLI. Use when executing XML task blocks, running Kanban lifecycle, or following ZAC rules.
+---
+"""
+
+GEMINI_BANNER = """> **Gemini CLI (`gemini`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
+> The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
+>
+> - MCP calls: call the registered MCP tools (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; matched as `mcp_<server>_<tool>`) with `project_root`.
+> - `todowrite`/`todoread`: built-in `write_todos` (`Ctrl+T`). Smart Compact: built-in `/compress`. Goal tracking: Kanban task file + `write_todos`.
+> - `subagent`: built-in `@cognitive-discovery`, `@codebase_investigator`, `@generalist`.
+> - ZAC deny list: `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.
+> - Skills: extension `skills/` + `~/.gemini/skills/` (keep `~/.agents/skills/` absent while OpenCode runs on the same machine).
+"""
+
+
+def _copy_unsplit_skills(target_plugin: Path, out: dict[Path, bytes]) -> None:
+    for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
+        if not (skill_dir / "SKILL.md").is_file():
+            continue
+        for src in sorted(skill_dir.rglob("*")):
+            if not src.is_file() or any(part in SKIP_FILES for part in src.parts):
+                continue
+            rel = src.relative_to(SKILL_SRC)
+            out[target_plugin / "skills" / rel] = src.read_bytes()
+
+
+def expected_grok_files() -> dict[Path, bytes]:
+    out: dict[Path, bytes] = {}
+    out[GROK_PLUGIN / "agents" / "cognitive-discovery.md"] = (
+        f"{GROK_DISCOVERY_FRONTMATTER}\n{GROK_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-discovery.md')}"
+    ).encode("utf-8")
+    out[GROK_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
+        f"{GROK_EXECUTOR_SKILL_FRONTMATTER}\n{GROK_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
+    ).encode("utf-8")
+    _copy_unsplit_skills(GROK_PLUGIN, out)
+    shared_guard = PLUGIN / "scripts" / "zac_guard.py"
+    if shared_guard.is_file():
+        out[GROK_PLUGIN / "scripts" / "zac_guard.py"] = shared_guard.read_bytes()
+    return out
+
+
+def expected_gemini_files() -> dict[Path, bytes]:
+    out: dict[Path, bytes] = {}
+    out[GEMINI_PLUGIN / "agents" / "cognitive-discovery.md"] = (
+        f"{GEMINI_DISCOVERY_FRONTMATTER}\n{GEMINI_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-discovery.md')}"
+    ).encode("utf-8")
+    out[GEMINI_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
+        f"{GEMINI_EXECUTOR_SKILL_FRONTMATTER}\n{GEMINI_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
+    ).encode("utf-8")
+    _copy_unsplit_skills(GEMINI_PLUGIN, out)
+    shared_guard = PLUGIN / "scripts" / "zac_guard.py"
+    if shared_guard.is_file():
+        out[GEMINI_PLUGIN / "scripts" / "zac_guard.py"] = shared_guard.read_bytes()
+    return out
+
+
+def stale_files(expected: dict[Path, bytes], roots: list[Path]) -> list[Path]:
+    found: list[Path] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        found.extend(p for p in root.rglob("*") if p.is_file() and p not in expected)
+    return sorted(found)
+
+
+def _target_arg(argv: list[str]) -> str:
+    for idx, arg in enumerate(argv):
+        if arg == "--target" and idx + 1 < len(argv):
+            return argv[idx + 1]
+        if arg.startswith("--target="):
+            return arg.split("=", 1)[1]
+    return "all"
 
 
 def main(argv: list[str]) -> int:
     check = "--check" in argv
-    expected = expected_files()
+    target = _target_arg(argv)
+    if target not in {"all", "antigravity", "cursor", "grok", "gemini"}:
+        raise SystemExit(f"unknown --target: {target}")
+
+    expected: dict[Path, bytes] = {}
+    stale_roots: list[Path] = []
+    if target in {"all", "antigravity"}:
+        expected.update(expected_files())
+        stale_roots.append(PLUGIN / "skills")
+    if target in {"all", "cursor"}:
+        expected.update(expected_cursor_files())
+        stale_roots.extend([CURSOR_PLUGIN / "skills", CURSOR_PLUGIN / "agents"])
+    if target in {"all", "grok"}:
+        expected.update(expected_grok_files())
+        stale_roots.extend([GROK_PLUGIN / "skills", GROK_PLUGIN / "agents"])
+    if target in {"all", "gemini"}:
+        expected.update(expected_gemini_files())
+        stale_roots.extend([GEMINI_PLUGIN / "skills", GEMINI_PLUGIN / "agents"])
+
     drift: list[str] = []
     for path, data in expected.items():
         if not path.is_file() or path.read_bytes() != data:
             drift.append(f"DRIFT {path.relative_to(ROOT)}")
-    stale = stale_files(expected)
+    stale = stale_files(expected, stale_roots)
     drift.extend(f"STALE {p.relative_to(ROOT)}" for p in stale)
 
     if check:
         for line in drift:
             print(line)
-        print("antigravity plugin: " + ("DRIFT" if drift else "in sync") + f" ({len(expected)} generated files)")
+        print(
+            f"plugin ({target}): "
+            + ("DRIFT" if drift else "in sync")
+            + f" ({len(expected)} generated files)"
+        )
         return 1 if drift else 0
 
     for path, data in expected.items():
@@ -223,10 +426,13 @@ def main(argv: list[str]) -> int:
             path.write_bytes(data)
     for path in stale:
         path.unlink()
-    for directory in sorted((p for p in (PLUGIN / "skills").rglob("*") if p.is_dir()), reverse=True):
-        if not any(directory.iterdir()):
-            shutil.rmtree(directory)
-    print(f"antigravity plugin: wrote {len(expected)} generated files, removed {len(stale)} stale")
+    for root in stale_roots:
+        if not root.is_dir():
+            continue
+        for directory in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+            if not any(directory.iterdir()):
+                shutil.rmtree(directory)
+    print(f"plugin ({target}): wrote {len(expected)} generated files, removed {len(stale)} stale")
     return 0
 
 
