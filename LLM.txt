@@ -17,6 +17,28 @@ Check that the following tools are installed:
 - **GitHub CLI (`gh`)** — for GitHub operations (issues, PRs, CI runs, API queries)
 - **uv** — fast Python package manager (required by the MCP servers)
 - **RTK (`rtk`)** — token-trimming test-runner wrapper (required by `docs/opencode-shell-strategy.md` §8; agents run test suites via `rtk test`, not raw `pytest`)
+- **tmux + ttyd + clipboard helpers** — for web-shell copy/paste (Grok TUI blue-link copy needs the OSC52 bridge, not X11 alone; full runbook `docs/web-shell.md`)
+
+### Installing web-shell clipboard prerequisites (if missing)
+
+Debian/Ubuntu (verified on 26.04, tmux 3.6, ttyd 1.7.7):
+
+```bash
+sudo apt-get install -y tmux xclip xsel wl-clipboard
+which tmux xclip xsel wl-copy ttyd
+tmux set-option -g allow-passthrough on
+tmux set-option -g set-clipboard on
+tmux set-option -as terminal-features ',xterm*:clipboard'
+```
+
+Notes: `xclip`/`xsel` cover X11 native fallback, `wl-copy` covers
+Wayland native fallback. Headless ttyd sessions (`XDG_SESSION_TYPE=tty`,
+no `DISPLAY`) cannot use native copy — programmatic TUI copy (Grok,
+Antigravity) goes through OSC52. Serve ttyd with the custom
+`scripts/web-shell-osc52.js` index (`scripts/web-shell.sh` does this),
+open it via `https` or `http://127.0.0.1` (plain LAN `http` blocks the
+Clipboard API, copy falls back to the toast button), keep payloads under
+1 MiB.
 
 ### Installing RTK (if missing)
 

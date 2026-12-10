@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Task 462 — ttyd tmux OSC52 grok copy fail (2026-12-10):** verified live web shell chain (ttyd 1.7.7 plus tmux 3.6, allow-passthrough on, set-clipboard on, xterm clipboard feature, cached OSC52 index). Root cause is Grok programmatic copy needing OSC52 secure context, not xclip alone. Installed xsel 1.2.1 plus wl-clipboard 2.2.1 via secure sudo prompt and extended LLM.txt §1 with web-shell clipboard prerequisites so future installs include tmux plus xclip plus xsel plus wl-clipboard and OSC52 notes.
 - **Task 460 — unified CLI rule double-load:** `grok` 2.0.15 loads `.cursor/rules/*.mdc`, so `grok-hands.md` is now a TUI delta instead of a second full Hands table. `docs/grok.md` and `docs/cursor.md` name `zac_guard_grok.py` as the unified-CLI git deny and state that `beforeShellExecution` in `~/.cursor/hooks.json` does not run on that binary. `[features] cursor_hook_entries` stays off. Global install copies `hooks/hooks.home.json` to `~/.cursor/hooks.json` so the command is `python3 ./hooks/zac_guard_cursor.py` when cwd is `~/.cursor`. The plugin file keeps `./scripts/zac_guard_cursor.py` for `--plugin-dir`. ADR-017.
 
 ### Added
