@@ -1,9 +1,10 @@
 # Task 462: ttyd tmux OSC52 grok copy fail
 
-**File:** `tasks/qa/462-ttyd-osc52-grok-copy.md`
+**File:** `tasks/completed/462-ttyd-osc52-grok-copy.md`
 **Source:** manager
 **Type:** bug
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-12-10T15:35:56Z
 **Submitted:** 2026-12-10T15:27:52Z
 **Started:** 2026-12-10T15:26:22Z
 
@@ -64,22 +65,10 @@ Assumption A1: ttyd web shell is the repo service on 127.0.0.1:7681 fronted by c
 Assumption A2: Grok blue link uses programmatic clipboard path, not xterm selection, per official terminal-support docs.
 Evidence: tmux 3.6 allow-passthrough on, set-clipboard on, terminal-features xterm clipboard present. ttyd 1.7.7 serves cached index with OSC52 bridge. DISPLAY and WAYLAND_DISPLAY empty, XDG_SESSION_TYPE tty, so native arboard plus xclip path must fail headless. Official Grok docs confirm native plus tmux buffer plus OSC52 order, iTerm2 setting, Apple Terminal ignore, grok wrap experimental, and slash terminal-setup diagnose. Upstream issue confirms large payload limit and Termius strict OSC52. Manual select works because xterm.js owns selection. Fix is browser secure context plus bridge plus helpers, not xclip alone.
 Follow-up 2026-12-10: sudo password collected via secret.run, apt installed xsel 1.2.1 plus wl-clipboard 2.2.1 (xclip and tmux already present, ttyd via local bin). Verified with which and dpkg plus tmux show-options. LLM.txt §1 extended with web-shell clipboard prerequisites and OSC52 secure-context notes so future installs include them.
+Closure 2026-12-10: Manager answered Close task via closure-approval question. Autopilot lock recorded. Task moved to completed with status closed.
 
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 734f6db..8114734 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
- ### Fixed
-
-+- **Task 462 — ttyd tmux OSC52 grok copy fail (2026-12-10):** verified live web shell chain (ttyd 1.7.7 plus tmux 3.6, allow-passthrough on, set-clipboard on, xterm clipboard feature, cached OSC52 index). Root cause is Grok programmatic copy needing OSC52 secure context, not xclip alone. xsel and wl-copy still missing pending sudo install.
- - **Task 460 — unified CLI rule double-load:** `grok` 2.0.15 loads `.cursor/rules/*.mdc`, so `grok-hands.md` is now a TUI delta instead of a second full Hands table. `docs/grok.md` and `docs/cursor.md` name `zac_guard_grok.py` as the unified-CLI git deny and state that `beforeShellExecution` in `~/.cursor/hooks.json` does not run on that binary. `[features] cursor_hook_entries` stays off. Global install copies `hooks/hooks.home.json` to `~/.cursor/hooks.json` so the command is `python3 ./hooks/zac_guard_cursor.py` when cwd is `~/.cursor`. The plugin file keeps `./scripts/zac_guard_cursor.py` for `--plugin-dir`. ADR-017.
-
- ### Added
-```
+**Factual Git Diff:** Stored in Commit Hash: `6b07f6dad1066b7061e0bb2958e16dc5b3146f5a`
 <!-- END_GIT_DIFF -->
