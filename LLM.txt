@@ -109,7 +109,7 @@ fi
 if command -v agent >/dev/null 2>&1; then
   mkdir -p ~/.cursor/hooks ~/.cursor/skills ~/.cursor/agents ~/.cursor/rules
   cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/mcp.json ~/.cursor/mcp.json
-  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.json ~/.cursor/hooks.json
+  cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.home.json ~/.cursor/hooks.json
   cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
   chmod +x ~/.cursor/hooks/zac_guard*.py
   cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/skills/* ~/.cursor/skills/
@@ -879,7 +879,7 @@ If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, i
 python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
 mkdir -p ~/.cursor/hooks ~/.cursor/skills ~/.cursor/agents ~/.cursor/rules
 cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/mcp.json ~/.cursor/mcp.json
-cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.json ~/.cursor/hooks.json
+cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/hooks/hooks.home.json ~/.cursor/hooks.json
 cp /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
 chmod +x ~/.cursor/hooks/zac_guard*.py
 cp -r /tmp/cognitive-lead-hq/.agents/plugins/cognitive-lead-cursor/skills/* ~/.cursor/skills/

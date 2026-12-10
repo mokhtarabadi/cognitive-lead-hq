@@ -17,7 +17,7 @@ The HQ protocol (`AGENTS.md` and `agents/cognitive-executor.md`) is written for 
 | `question` tool | Built-in ask-questions tool. |
 | `subagent` with `explore` / `general` / `cognitive-discovery` | Built-in `Task` / subagent delegation with `cognitive-discovery` (read-only) or built-in `explore` / `generalPurpose`. |
 | `openchamber_render` / OpenUI output | Not available; reply in plain Markdown. |
-| OpenCode permission layer (git deny list) | `zac_guard_cursor.py` `beforeShellExecution` hook plus `deny` rules in `~/.cursor/cli-config.json`. |
+| OpenCode permission layer (git deny list) | Agents Window and standalone `cursor-agent`: `zac_guard_cursor.py` `beforeShellExecution` plus `deny` rules in `~/.cursor/cli-config.json`. Unified `grok` / `agent`: `PreToolUse` hook `zac_guard_grok.py` plus `[permission]` deny rules in `~/.grok/config.toml`. `beforeShellExecution` in `~/.cursor/hooks.json` does not run on that binary. |
 | Skills in `.opencode/skills/` | Skills in `~/.cursor/skills/` (or plugin `skills/`) plus `.cursor/skills/`. |
 
 Never copy secrets from `~/.config/opencode/opencode.json` into any repository file. Bridge keys stay in the MCP server environment.

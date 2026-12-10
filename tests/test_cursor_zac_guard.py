@@ -113,3 +113,13 @@ def test_builder_emits_cursor_targets():
     assert (cursor_plugin / "skills" / "cognitive-executor" / "SKILL.md") in cursor_files
     assert (cursor_plugin / "skills" / "react-vite" / "SKILL.md") in cursor_files
     assert (cursor_plugin / "skills" / "react-vite" / "references" / "continued-1.md") not in cursor_files
+
+
+def test_home_hook_command_uses_cursor_home_cwd():
+    plugin = json.loads((ROOT / ".agents/plugins/cognitive-lead-cursor/hooks/hooks.json").read_text())
+    home = json.loads((ROOT / ".agents/plugins/cognitive-lead-cursor/hooks/hooks.home.json").read_text())
+    assert plugin["hooks"]["beforeShellExecution"][0]["command"] == "python3 ./scripts/zac_guard_cursor.py"
+    assert home["hooks"]["beforeShellExecution"][0]["command"] == "python3 ./hooks/zac_guard_cursor.py"
+    doc = (ROOT / "docs" / "cursor.md").read_text(encoding="utf-8")
+    assert "hooks/hooks.home.json ~/.cursor/hooks.json" in doc
+    assert "hooks/hooks.json ~/.cursor/hooks.json" not in doc

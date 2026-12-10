@@ -133,3 +133,20 @@ def test_gemini_extension_manifest_omits_unsupported_trust_key():
     assert manifest["mcpServers"], "expected configured MCP servers"
     for name, cfg in manifest["mcpServers"].items():
         assert "trust" not in cfg, f"gemini-extension.json mcpServers.{name} must not set unsupported 'trust'"
+
+
+def test_unified_cli_rules_do_not_duplicate_the_hands_table():
+    grok_doc = (ROOT / "docs" / "grok.md").read_text(encoding="utf-8")
+    cursor_doc = (ROOT / "docs" / "cursor.md").read_text(encoding="utf-8")
+    grok_hands = (
+        ROOT / ".agents" / "plugins" / "cognitive-lead-grok" / "rules" / "grok-hands.md"
+    ).read_text(encoding="utf-8")
+    cursor_hands = (
+        ROOT / ".agents" / "plugins" / "cognitive-lead-cursor" / "rules" / "cursor-hands.mdc"
+    ).read_text(encoding="utf-8")
+    assert "ignores `.mdc`" not in grok_doc
+    assert "ignores `.mdc`" not in cursor_doc
+    assert "| OpenCode contract says |" not in grok_hands
+    assert "zac_guard_grok.py" in grok_hands
+    assert "zac_guard_grok.py" in cursor_hands
+    assert "does not run on that binary" in cursor_doc

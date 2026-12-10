@@ -2,7 +2,7 @@
 
 Grok Build Terminal UI (`grok`) runs as a Hands alongside OpenCode, Antigravity, Cursor (`agent`), and Gemini CLI (`gemini`). No OpenCode file is modified.
 
-Docs checked 2026-12-09: `cursor.com/docs/cli/{overview,using,mcp,headless,reference/permissions,reference/configuration}.md` and `cursor.com/docs/{hooks,rules,skills,subagents}.md`.
+Docs checked 2026-12-09 against `docs.grok.com/build/{overview,features/skills-plugins-marketplaces,features/permissions,agents-window/rules,agents-window/skills}` and the installed user guide `12-project-rules.md` for `grok 2.0.15`. That binary loads `*.mdc` in `.cursor/rules/` when Cursor rule compatibility is on.
 
 ## What works
 
@@ -12,7 +12,7 @@ Docs checked 2026-12-09: `cursor.com/docs/cli/{overview,using,mcp,headless,refer
 | Skills (25 HQ + `cognitive-executor`) | `~/.grok/skills/` and `.grok/skills/` (unsplit)                                                                                                     | Auto-discovered or `/<skill-name>`                                           |
 | Read-only subagent                    | `~/.grok/agents/cognitive-discovery.md` (`readonly: true`, `model: inherit`)                                                                        | Generated verbatim from `agents/cognitive-discovery.md`                      |
 | Git deny list (ZAC)                   | PascalCase `PreToolUse` hook `~/.grok/hooks/zac_guard.json` (`failClosed: true`) + `zac_guard_grok.py` + `[permission]` deny rules in `config.toml` | Unit-tested (exits `2` and returns `deny` on `git add/checkout/commit/push`) |
-| Protocol and tool-name mapping        | Plain Markdown rule `~/.grok/rules/grok-hands.md` (since `grok` ignores `.mdc`) + root `AGENTS.md`                                                  | Loaded every session                                                         |
+| Protocol and tool-name mapping        | Shared table is `cursor-hands.mdc` (this CLI loads `*.mdc`). `~/.grok/rules/grok-hands.md` is only the TUI delta, plus root `AGENTS.md`             | Loaded every session                                                         |
 
 Keep `~/.agents/skills/` absent while OpenCode runs on the same machine; global Grok skills live in `~/.grok/skills/`.
 

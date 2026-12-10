@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "python3 ./hooks/zac_guard_cursor.py",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}
