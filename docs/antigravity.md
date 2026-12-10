@@ -2,7 +2,7 @@
 
 Antigravity (`agy` CLI, App, IDE) can run as a Hands for this platform. The integration is the plugin `.agents/plugins/cognitive-lead/`. It is additive: no OpenCode file changes (`opencode.json`, `agents/*.md`, `.opencode/*`, global OpenCode config).
 
-Docs checked 2026-12-09: `antigravity.google/docs/{mcp,plugins,build-plugins,hooks,rules,subagents,cli/using,cli/modes}.md`.
+Docs checked 2026-12-09 (updated and verified against `agy 1.5.28` on 2026-12-10): `antigravity.google/docs/{mcp,plugins,build-plugins,hooks,rules,subagents,cli/using,cli/modes}.md`.
 
 ## What works
 
@@ -43,11 +43,26 @@ Start the MCP daemons first (see `services.md`).
 
 ### Global permissions (no `--dangerously-skip-permissions` needed)
 
-Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-default notice introduced in `v1.5.7+`) and the default permission rules to `~/.gemini/antigravity-cli/settings.json` (see `LLM.txt` §7.11):
+Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-default notice introduced in `v1.5.7+`), `"usageIndicators"` (`v1.5.28+` opt-in status-line indicators), and the default permission rules to `~/.gemini/antigravity-cli/settings.json` (see `LLM.txt` §7.11):
+
+```json
+{
+  "agentMode": "auto",
+  "usageIndicators": ["context", "quota", "reset"]
+}
+```
+
+The file at `~/.gemini/antigravity-cli/settings.json` lives outside the repository workspace and is edited manually by the Manager, never by Hands.
 
 - **Allow:** all non-destructive `cognitive-lead_*` MCP tools (`context/*`, `lint/*`, `brain/*`, `web/*`, `telegram/*`, `planner/*`, and `memory/{list_namespaces,search_memory,read_memory,store_memory,rebuild_memory_index}`), plus `read_file(/tmp)` and `write_file(/tmp)`.
 - **Ask:** `mcp(cognitive-lead_memory/delete_memory)` and `command(rm -rf)`.
 - **Deny:** `command(git add)`, `command(git checkout)`, `command(git commit)`, `command(git push)` (defense in depth alongside `zac-guard`).
+
+### Auth, Usage, and Validation (`agy 1.5.28`)
+
+- **Shell auth & quota:** `agy login` (`--no-browser`, `--status`), `agy logout`, and `agy usage` manage CLI OAuth credentials and inspect account quota directly from the shell.
+- **Hook enforcement:** `PreToolUse` hooks in `hooks.json` returning `ask` or `deny` prompt or deny as configured even on tools without static permission resources.
+- **Plugin hygiene:** `agy plugin validate --strict` warns on dot-prefixed paths or `__pycache__` directories under plugin folders; keep `scripts/__pycache__/` and `.agents/plugins/cognitive-lead/scripts/__pycache__/` clean before validating or bundling.
 
 ### Regenerating after OpenCode edits
 
@@ -58,9 +73,55 @@ python3 scripts/build_antigravity_plugin.py
 agy plugin install .agents/plugins/cognitive-lead
 ```
 
+## Multi-account CLI with `agy-auth`
+
+Official `agy` keeps one active account at a time. To manage multiple personal or work accounts for `agy` CLI and Antigravity Desktop, use `@fikrilal/agy-auth`:
+
+### Install
+
+```bash
+npm install -g @fikrilal/agy-auth
+agy-auth version
+```
+
+> Note: the unscoped npm package `agy-auth` is an unrelated project. Always install `@fikrilal/agy-auth`.
+
+### Add, list, switch, and rotate accounts
+
+```bash
+# Sign in a new account via Google OAuth (or save the currently signed-in account)
+agy-auth login --alias personal
+agy-auth add --alias personal
+
+# Add a second account and list stored accounts + quota
+agy-auth login --alias work
+agy-auth list
+agy-auth list --all --live
+
+# Switch by alias/query, toggle to previous, or switch CLI + Desktop with relaunch
+agy-auth switch work
+agy-auth switch -
+agy-auth switch work --target=all --relaunch --live
+
+# Auto-rotate to an account with remaining 5-hour quota, or compare quota groups
+agy-auth rotate
+agy-auth usage --all
+
+# Inspect storage paths and credential health
+agy-auth path
+agy-auth status
+```
+
+### Storage and caveats
+
+- **Storage:** Active credentials mirror to the OS keyring and `~/.gemini/antigravity-cli/antigravity-oauth-token`. Stored snapshots and backups are encrypted with AES-256-GCM under `~/.config/agy-auth/`. Back up `~/.config/agy-auth/encryption.key` separately; without it, encrypted snapshots cannot be recovered.
+- **Restart required:** Always restart running `agy` and Antigravity Desktop sessions after switching, because active sessions keep the previous credential and install ID in memory.
+- **Unofficial tool:** `agy-auth` is not affiliated with Google; review Google's terms and your organization's policies before using it with work or enterprise accounts.
+- **Optional complement:** `zcop/agy-cli-manager` can be paired alongside `agy-auth` when you need live log-tailing for mid-task quota failover.
+
 ## Out of scope
 
-Unofficial OAuth bridges (`opencode-antigravity-auth`, Antigravity proxies) are not used. Antigravity's terms forbid using its OAuth tokens in third-party software, and sharing or pooling entitlements across users.
+Unofficial OpenCode OAuth bridges (`opencode-antigravity-auth`, Antigravity API proxies) are not used. Antigravity's terms forbid using its OAuth tokens in third-party software, and sharing or pooling entitlements across users.
 
 ## Next targets
 
