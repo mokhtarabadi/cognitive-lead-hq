@@ -134,6 +134,24 @@
       </div>
     </section>
 
+    <!-- 7. OpenUI Lang Visual Preview -->
+    <section class="card section-gap" aria-labelledby="openui-heading">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span id="openui-heading">7 · OpenUI Lang Visual Preview</span>
+        <a href="https://www.openui.com/debug" target="_blank" rel="noopener noreferrer" class="small text-decoration-none">Open in OpenUI Debug (openui.com/debug)</a>
+      </div>
+      <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <button type="button" class="btn btn-sm btn-primary" onclick="renderOpenUIPreview()">Render OpenUI</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadOpenUISample()">Load Sample</button>
+          <span id="openui-status" class="text-muted small align-self-center ms-2"></span>
+        </div>
+        <textarea id="openui-input" rows="8" class="form-control form-control-sm mb-3" aria-label="OpenUI Lang input"
+          placeholder="Paste an ```openui-lang ... ``` block here to preview offline with Graphite Desk tokens."></textarea>
+        <div id="openui-render-output" aria-live="polite"></div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="page page-wide text-muted small pb-4">
@@ -155,6 +173,7 @@
   </dialog>
 
   <script src="vendor/bootstrap.bundle.min.js"></script>
+  <script src="openui-preview.js"></script>
   <script>
     /**
      * Prompt Composer — Cognitive Lead AI
@@ -388,6 +407,45 @@
       setTimeout(() => { status.textContent = ''; }, 3000);
     }
 
+    const OPENUI_SAMPLE = [
+      '```openui-lang',
+      'root = Stack([hdr, kpis, tbl, chart, note, steps])',
+      'hdr = CardHeader("Q3 Platform Telemetry", "Verified across 5 Hands harnesses")',
+      'kpis = KeyValue([{label: "Active Daemons", value: "9 / 9"}, {label: "Suite Pass", value: "100%"}, {label: "Token Savings", value: "-52.8%"}])',
+      'tbl = Table([Col("Region", ["NA", "EU", "APAC"]), Col("Revenue ($K)", [420, 310, 180], "number"), Col("YoY (%)", [18.5, 14.2, 9.8], "number")])',
+      'chart = BarChart(["NA", "EU", "APAC"], [Series("Q3 Revenue ($K)", [420, 310, 180])])',
+      'note = Callout("success", "Zero-Autonomous-Commit Active", "All 5 CLI harnesses enforce ZAC git write denies.")',
+      'steps = Steps([{title: "ACP Daemons", markdown: "Zed ACP persistent daemons live", status: "done"}, {title: "5-Harness Autonomy", markdown: "All 5 adapters aligned", status: "done"}, {title: "OpenUI Previewer", markdown: "Zero-CDN Composer renderer ready", status: "current"}])',
+      '```'
+    ].join('\n');
+
+    function renderOpenUIPreview() {
+      const inputEl = document.getElementById('openui-input');
+      const outputEl = document.getElementById('openui-render-output');
+      const statusEl = document.getElementById('openui-status');
+      if (!inputEl || !outputEl || !window.OpenUIPreview) return;
+      const raw = inputEl.value.trim();
+      if (!raw) {
+        outputEl.innerHTML = '';
+        if (statusEl) statusEl.textContent = '';
+        return;
+      }
+      const parsed = window.OpenUIPreview.parseOpenUILang(raw);
+      outputEl.innerHTML = window.OpenUIPreview.renderOpenUIHtml(raw);
+      if (statusEl) {
+        statusEl.textContent = parsed.errors.length
+          ? `${parsed.statementCount} statements (${parsed.errors.length} warning)`
+          : `${parsed.statementCount} statements rendered`;
+      }
+    }
+
+    function loadOpenUISample() {
+      const inputEl = document.getElementById('openui-input');
+      if (!inputEl) return;
+      inputEl.value = OPENUI_SAMPLE;
+      renderOpenUIPreview();
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       loadState();
       syncStateToDOM();
@@ -396,6 +454,8 @@
         const el = document.getElementById(id);
         if (el) el.addEventListener('input', syncDOMToState);
       });
+      const openuiInput = document.getElementById('openui-input');
+      if (openuiInput) openuiInput.addEventListener('input', renderOpenUIPreview);
       if (!appState.projects[appState.activeProject]['system-prompt']) fetchSystemPrompt();
     });
   </script>

@@ -106,6 +106,7 @@ If the Orchestrator or Manager forgets to explicitly list a skill in the `<conte
 | React, Vite                                                | `react-vite`                                                                                                                                 |
 | Spring Boot, Java                                          | `spring-boot`                                                                                                                                |
 | Vue, Nuxt                                                  | `vue-nuxt`                                                                                                                                   |
+| OpenUI, OpenUI Lang, `@openuidev/*`, Generative UI         | `openui` (load when building OpenUI apps or when the Manager explicitly requests OpenUI Lang output)                                         |
 | Creating a new task file                                   | `kanban-lifecycle`                                                                                                                           |
 | Closing or archiving a task                                | `kanban-lifecycle`                                                                                                                           |
 | Complex bug, deadlock, silent failure                      | `debug-instrumentation`                                                                                                                      |

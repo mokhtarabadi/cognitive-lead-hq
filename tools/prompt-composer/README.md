@@ -6,10 +6,11 @@ Standalone Graphite Desk web tool for composing a Brain↔Hands message and copy
 
 ## Files
 
-- `index.html` — Self-contained composer UI: project tabs in `localStorage`, a dual-mode system prompt fetcher, preset commands, and Markdown preview/export.
+- `index.html` — Self-contained composer UI: project tabs in `localStorage`, a dual-mode system prompt fetcher, preset commands, Markdown preview/export, and the OpenUI Lang Visual Preview card (`#openui-input`, `#openui-render-output`).
+- `openui-preview.js` — Zero-CDN OpenUI Lang 1.0 parser and XSS-escaped HTML renderer (`window.OpenUIPreview` / CommonJS `module.exports`).
 - `README.md` — This contract.
 - `DECISIONS.md` — Architectural decisions for the slice.
-- `theme.css` — Graphite Desk token adapter over the vendored Bootstrap stylesheet.
+- `theme.css` — Graphite Desk token adapter over the vendored Bootstrap stylesheet, including `.openui-*` preview styles.
 - `vendor/` — Vendored static assets; no build step.
 
 ## Key Risks & Invariants

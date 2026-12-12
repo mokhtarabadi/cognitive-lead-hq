@@ -72,3 +72,10 @@
 - **Decision:** Add a portable note that a project mode setting selects external courier vs MCP bridge, manual returns fenced XML plus a report handoff, automatic runs `brain_turn`, and `MODE_LOCKED_MANUAL` means no Brain call. Keep every reference deployment-contract, not HQ repository paths.
 - **Consequences:** Downstream harness projects get accurate dual-mode guidance; portability tests still reject HQ-specific paths.
 - **Rollback:** Remove the added paragraph from `## Modes and Approvals`, the README note, and this ADR; re-sync the installed copy.
+
+## [2026-12-12] ADR-010: Vendor Single-File OpenUI 1.3 Blueprint (`openui/SKILL.md`)
+
+- **Context:** Downstream projects and on-demand visual previews need OpenUI 1.3 and OpenUI Lang 1.0 guidance without reintroducing retired OpenChamber chat-render mandates or exceeding Antigravity's 23 KB per-skill cap.
+- **Decision:** Add a single-file `<18 KB` `skill-templates/openui/SKILL.md` blueprint covering `@openuidev/*` (React, Vue, Svelte, Angular, Channels), SwiftUI, Jetpack Compose, `openui-server`, and OpenUI Lang 1.0 grammar, scoped strictly to OpenUI projects or explicit Manager requests.
+- **Consequences:** All 26 skill templates fit cleanly within Antigravity's per-file limit without reference splitting, while default HQ Brain/Hands handoffs remain plain technical English Markdown.
+- **Rollback:** Delete `skill-templates/openui/`, remove the registry and matrix rows, and rebuild multi-harness plugins.

@@ -15,3 +15,10 @@
 - **Decision:** Replace the single URL constant with `SYSTEM_PROMPT_URLS` covering `manual` and `automatic`. Default new and legacy projects to `manual`, persist the choice in each project's `localStorage` state, and refetch the selected prompt through `onPromptModeChange()`. README now documents the actual web tool rather than a fragment assembler.
 - **Consequences:** Opening the composer loads the courier prompt by default; switching to Automatic loads `system-prompt.md`. Existing saved projects remain readable because the mode falls back to `manual` at every read site.
 - **Rollback:** Restore the single URL constant, remove the mode control and state key, and restore the prior README description.
+
+## [2026-12-12] ADR-003: Zero-CDN OpenUI Lang Visual Previewer
+
+- **Context:** With `skill-templates/openui/SKILL.md` vendored, the Manager needs an offline, zero-CDN visual previewer for `openui-lang` blocks aligned with `DESIGN.md` tokens and testable via Node.js in pytest.
+- **Decision:** Add `openui-preview.js` (UMD module exporting `escapeHtml`, `extractProgramText`, `parseOpenUILang`, and `renderOpenUIHtml`), `.openui-*` Graphite Desk styles in `theme.css`, and a `7 · OpenUI Lang Visual Preview` card in `index.html` with an external link to `https://www.openui.com/debug`.
+- **Consequences:** All `openui-lang` blocks render locally with HTML escaping and zero external network or CDN requests, while staying decoupled from the Markdown composer state.
+- **Rollback:** Remove `openui-preview.js`, the `.openui-*` rules in `theme.css`, and section 7 from `index.html`.

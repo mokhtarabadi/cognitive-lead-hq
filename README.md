@@ -268,7 +268,9 @@ cp .env.example .env
 │   │   └── SKILL.md
 │   ├── spring-boot/                    # DDD + hexagonal-style packaging
 │   │   └── SKILL.md
-│   └── vue-nuxt/                       # Vue 3 Composition API + Nuxt 3
+│   ├── vue-nuxt/                       # Vue 3 Composition API + Nuxt 3
+│   │   └── SKILL.md
+│   └── openui/                         # OpenUI 1.3 & OpenUI Lang 1.0 Generative UI
 │       └── SKILL.md
 └── user-prompts/                       # Moved to private repo `user-prompts`
 ```
@@ -296,17 +298,18 @@ cp .env.example .env
 
 ### Stack-Specific Blueprints
 
-| Stack                  | Architecture Enforced                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| Android Kotlin         | **100% Jetpack Compose — XML Strictly Banned.** MVI (UDF), Hilt, SQLDelight/Room.                        |
-| Flask Python           | Application Factory, Blueprints, SQLAlchemy, and config separation for modular Flask applications.       |
-| NestJS Prisma Vertical | NestJS, Prisma ORM, Vertical Slice Architecture, strict TypeScript, and class-validator DTOs.            |
-| Next.js                | App Router, Server/Client Component separation, Server Actions, and Tailwind CSS design tokens.          |
-| Python FastAPI         | Pydantic schemas, dependency injection, async routing, and layered service architecture.                 |
-| React Native Expo      | **Expo Managed Workflow ONLY — no native folders.** Expo Router, NativeWind, Zustand, strict TypeScript. |
-| React Vite             | React 18+ SPA architecture, hooks, and Vite configuration with optimized build tooling.                  |
-| Spring Boot            | DDD, hexagonal-style packaging, MapStruct, constructor injection, and global exception handlers.         |
-| Vue Nuxt               | Vue 3 Composition API, Nuxt 3 routing, and Pinia state management.                                       |
+| Stack                  | Architecture Enforced                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Android Kotlin         | **100% Jetpack Compose — XML Strictly Banned.** MVI (UDF), Hilt, SQLDelight/Room.                                                          |
+| Flask Python           | Application Factory, Blueprints, SQLAlchemy, and config separation for modular Flask applications.                                         |
+| NestJS Prisma Vertical | NestJS, Prisma ORM, Vertical Slice Architecture, strict TypeScript, and class-validator DTOs.                                              |
+| Next.js                | App Router, Server/Client Component separation, Server Actions, and Tailwind CSS design tokens.                                            |
+| Python FastAPI         | Pydantic schemas, dependency injection, async routing, and layered service architecture.                                                   |
+| React Native Expo      | **Expo Managed Workflow ONLY — no native folders.** Expo Router, NativeWind, Zustand, strict TypeScript.                                   |
+| React Vite             | React 18+ SPA architecture, hooks, and Vite configuration with optimized build tooling.                                                    |
+| Spring Boot            | DDD, hexagonal-style packaging, MapStruct, constructor injection, and global exception handlers.                                           |
+| Vue Nuxt               | Vue 3 Composition API, Nuxt 3 routing, and Pinia state management.                                                                         |
+| OpenUI (Generative UI) | `openui`: OpenUI Lang 1.0, `@openuidev/*` (React, Vue, Svelte, Angular, Channels), SwiftUI, Jetpack Compose, and `openui-server` (Python). |
 
 ---
 

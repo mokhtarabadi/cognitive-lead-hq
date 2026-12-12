@@ -315,3 +315,12 @@ Context: `agents/cognitive-executor.md` gated all `external_directory` access as
 Decision: Add explicit `external_directory` `allow` rules in `agents/cognitive-executor.md` (and `opencode.json`) for `*/.config/opencode/**`, `*/.config/zed/**`, `*/.config/systemd/user/**`, `*/.cursor/**`, `*/.grok/**`, and `*/.gemini/**`, while keeping `*` as `ask`.
 Consequences: OpenCode executor tasks can sync global harness configs without interactive prompts while arbitrary external directories remain gated.
 Rollback: Remove the six `external_directory` allow rules from `agents/cognitive-executor.md` and `opencode.json`.
+
+## Register OpenUI Skill in Executor Skill Auto-Loading Matrix
+
+Date: 2026-12-12
+Status: accepted
+Context: The vendored `openui` skill template needs auto-loading coverage when building OpenUI applications or when the Manager explicitly requests OpenUI Lang output.
+Decision: Add an `openui` row to `agents/cognitive-executor.md` under `## Skill Auto-Loading Matrix`, keeping default handoffs in plain technical English Markdown.
+Consequences: The executor loads `openui` on explicit OpenUI triggers while preserving the purged OpenChamber/chat-render contract.
+Rollback: Remove the `openui` row from `agents/cognitive-executor.md` and rebuild multi-harness plugins.

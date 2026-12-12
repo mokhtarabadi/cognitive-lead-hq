@@ -31,5 +31,6 @@ The following Agent Skills are available. You MUST intelligently instruct the Ha
 - **react-vite**: React 19+ SPA architecture, hooks, and Vite configuration.
 - **spring-boot**: DDD, hexagonal style, and naming conventions for Spring Boot.
 - **vue-nuxt**: Vue 3.5+ Composition API, Nuxt 4 routing, and state management.
+- **openui**: Generative UI with OpenUI 1.3 and OpenUI Lang 1.0 across React, Next.js, Vue 3, Svelte 5, Angular, SwiftUI, Jetpack Compose, Python FastAPI, and chat channels (Telegram, Slack, Discord, Teams, WhatsApp), plus on-demand OpenUI Lang generation when explicitly requested by the Manager.
   **Binding Fallback Rule:** If no stack skill exactly matches, load the closest skill for discipline only and record an explicit skip with root plus marker scan list plus matched skills list plus reason phrase. Never invent a new skill inline and never claim coverage not present.
 </agent_skills_registry>

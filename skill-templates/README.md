@@ -6,7 +6,7 @@ Project-agnostic skill template catalog: source of truth copied into `.opencode/
 
 ## Files
 
-- `*/SKILL.md` — One directory per skill (25 templates: `android-kotlin`, `brain-orchestration`, `governance`, `kanban-lifecycle`, `prompt-refactor`, `testing-verification`, `telegram-suite`, and others).
+- `*/SKILL.md` — One directory per skill (26 templates: `android-kotlin`, `brain-orchestration`, `governance`, `kanban-lifecycle`, `openui`, `prompt-refactor`, `testing-verification`, `telegram-suite`, and others).
 - `governance/templates/opencode-init/references/` and `governance/templates/opencode-init/scripts/` — Init scaffolding references and helpers.
 
 ## Key Risks & Invariants

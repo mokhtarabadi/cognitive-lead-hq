@@ -185,3 +185,110 @@ dialog.gd-dialog::backdrop { background: rgba(4, 7, 12, 0.72); }
 .mono { font-family: var(--gd-mono); }
 .text-muted { color: var(--gd-muted) !important; }
 a { color: var(--gd-accent); }
+
+/* OpenUI Lang Visual Previewer (Graphite Desk tokens, zero-CDN) */
+.openui-surface {
+  background: var(--gd-bg);
+  border: 1px solid var(--gd-border);
+  border-radius: 10px;
+  padding: 16px;
+}
+.openui-stack { display: flex; gap: 14px; }
+.openui-stack-column { flex-direction: column; }
+.openui-stack-row { flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+.openui-card {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.openui-card-header { border-bottom: 1px solid var(--gd-border); padding-bottom: 8px; }
+.openui-title { font-size: 15px; font-weight: 600; color: var(--gd-text); }
+.openui-subtitle { font-size: 12px; color: var(--gd-muted); margin-top: 2px; }
+.openui-text { margin: 0; color: var(--gd-text); font-size: 13px; line-height: 1.5; }
+.openui-text-small { font-size: 12px; color: var(--gd-muted); }
+.openui-text-large-heavy { font-size: 15px; font-weight: 600; }
+.openui-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.openui-kv-card {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.openui-kv-val { font-size: 16px; font-weight: 600; color: var(--gd-accent); margin-top: 2px; }
+.openui-table {
+  color: var(--gd-text);
+  border-color: var(--gd-border);
+  font-size: 12.5px;
+  margin-bottom: 0;
+}
+.openui-table th {
+  color: var(--gd-muted);
+  font-weight: 600;
+  border-bottom-color: var(--gd-border);
+  background: var(--gd-surface);
+}
+.openui-table td { border-color: var(--gd-border); vertical-align: middle; }
+.openui-chart {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.openui-bar-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 180px) 1fr 64px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.openui-bar-row:last-child { margin-bottom: 0; }
+.openui-bar-label { font-size: 12px; color: var(--gd-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.openui-bar-track { background: var(--gd-raised); border-radius: 4px; height: 10px; overflow: hidden; }
+.openui-bar-fill { background: var(--gd-accent); height: 100%; border-radius: 4px; }
+.openui-bar-val { font-size: 12px; color: var(--gd-text); text-align: right; }
+.openui-callout {
+  border-radius: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--gd-border);
+  font-size: 13px;
+}
+.openui-callout-info { background: rgba(125, 211, 252, 0.10); border-color: rgba(125, 211, 252, 0.45); color: var(--gd-info); }
+.openui-callout-success { background: rgba(52, 211, 153, 0.10); border-color: rgba(52, 211, 153, 0.45); color: var(--gd-success); }
+.openui-callout-warning { background: rgba(251, 191, 36, 0.10); border-color: rgba(251, 191, 36, 0.45); color: var(--gd-warning); }
+.openui-callout-danger { background: rgba(248, 113, 113, 0.10); border-color: rgba(248, 113, 113, 0.45); color: var(--gd-danger); }
+.openui-callout-title { font-weight: 600; margin-bottom: 2px; }
+.openui-callout-body { color: var(--gd-text); }
+.openui-steps { display: flex; flex-direction: column; gap: 8px; }
+.openui-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.openui-form {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.openui-tabs { display: flex; flex-direction: column; gap: 10px; }
+.openui-tab-section {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.openui-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.openui-code { background: var(--gd-surface); border: 1px solid var(--gd-border); border-radius: 6px; padding: 10px; font-size: 12px; margin: 0; }
+.openui-generic { border: 1px dashed var(--gd-border); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; }

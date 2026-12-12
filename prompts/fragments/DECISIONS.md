@@ -1,3 +1,12 @@
+## [2026-12-12] Register OpenUI Skill and Bump System Prompt to 9.101.0
+
+Date: 2026-12-12
+Status: accepted
+Context: Vendoring `skill-templates/openui/SKILL.md` adds a new stack-specific skill for OpenUI 1.3 and OpenUI Lang 1.0 without altering the plain-Markdown default handoff contract.
+Decision: Register `openui` in `prompts/fragments/07-agent_skills_registry.md` (using `OpenUI Lang` wording so the retired `openui-lang` chat-render purge remains enforced) and bump `prompts/fragments/01-system_version.md` from `9.100.0` to `9.101.0`.
+Consequences: All generated prompt and stage artifacts carry the `openui` skill entry at `9.101.0` while `test_openui_and_openchamber_render_purged_from_prompts_and_executor` remains green.
+Rollback: Remove the `openui` entry from `07-agent_skills_registry.md`, revert `01-system_version.md` to `9.100.0`, and re-run `assemble_system_prompt.py`.
+
 ## One Lead Persona Per Stage, Full Roster Plus Adoption Rule
 
 Date: 2026-11-27
