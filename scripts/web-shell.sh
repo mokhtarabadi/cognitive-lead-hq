@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
 # Web shell: serve a shared tmux session in the browser via ttyd with OSC 52
-# clipboard support for fullscreen TUIs (OpenCode, Claude Code, Neovim).
+# clipboard support for fullscreen TUIs (OpenCode, Claude Code, Neovim), plus a
+# coarse-pointer mobile layer (auto font, touch keys, wake lock) for phones.
 #
 # Usage:
 #   WEB_SHELL_CREDENTIAL='user:strong-password' bash scripts/web-shell.sh
@@ -67,6 +68,7 @@ CREDENTIAL="${WEB_SHELL_CREDENTIAL:-}"
 SESSION="${WEB_SHELL_SESSION:-web}"
 FONT_SIZE="${WEB_SHELL_FONT_SIZE:-16}"
 OSC52_JS="${SCRIPT_DIR}/web-shell-osc52.js"
+MOBILE_JS="${SCRIPT_DIR}/web-shell-mobile.js"
 
 # Validate WEB_SHELL_CREDENTIAL format: non-empty user (no spaces), colon, >=8 non-whitespace password chars.
 if [[ -z "$CREDENTIAL" ]]; then
@@ -106,6 +108,10 @@ if [[ ! -r "$OSC52_JS" ]]; then
 	echo "error: OSC 52 bridge script not readable at '${OSC52_JS}'" >&2
 	exit 2
 fi
+if [[ ! -r "$MOBILE_JS" ]]; then
+	echo "error: mobile layer script not readable at '${MOBILE_JS}'" >&2
+	exit 2
+fi
 
 # Capture listening TCP sockets without piping into grep -q (avoids SIGPIPE exit 141 under pipefail)
 # and match exact port boundaries across localhost and wildcard binds (avoids 7681 matching 76810).
@@ -117,11 +123,11 @@ if command -v ss >/dev/null; then
 	fi
 fi
 
-# Build or reuse a version-and-script-hashed custom index.html injecting scripts/web-shell-osc52.js.
+# Build or reuse a version-and-scripts-hashed custom index.html injecting scripts/web-shell-osc52.js then scripts/web-shell-mobile.js.
 # Extraction uses a short-lived authenticated read-only temporary loopback ttyd running /bin/true and cleans up in finally.
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/web-shell"
 INDEX_FILE="$(
-	python3 - "$OSC52_JS" "$CACHE_DIR" <<'PY'
+	python3 - "$OSC52_JS" "$MOBILE_JS" "$CACHE_DIR" <<'PY'
 import base64
 import gzip
 import hashlib
@@ -138,14 +144,20 @@ import urllib.error
 import urllib.request
 
 osc52_path = pathlib.Path(sys.argv[1])
-cache_dir = pathlib.Path(sys.argv[2])
+mobile_path = pathlib.Path(sys.argv[2])
+cache_dir = pathlib.Path(sys.argv[3])
 
 ttyd_version = subprocess.check_output(["ttyd", "--version"], text=True).strip()
 osc52_src = osc52_path.read_text(encoding="utf-8")
-if re.search(r"</script", osc52_src, re.IGNORECASE):
-    raise SystemExit("error: web-shell-osc52.js must not contain a literal closing script tag")
+mobile_src = mobile_path.read_text(encoding="utf-8")
+for injected_name, injected_src in (
+    ("web-shell-osc52.js", osc52_src),
+    ("web-shell-mobile.js", mobile_src),
+):
+    if re.search(r"</script", injected_src, re.IGNORECASE):
+        raise SystemExit(f"error: {injected_name} must not contain a literal closing script tag")
 
-cache_key = hashlib.sha256(f"{ttyd_version}\n{osc52_src}".encode("utf-8")).hexdigest()[:16]
+cache_key = hashlib.sha256(f"{ttyd_version}\n{osc52_src}\n{mobile_src}".encode("utf-8")).hexdigest()[:16]
 cache_dir.mkdir(parents=True, exist_ok=True)
 index_path = cache_dir / f"index-{cache_key}.html"
 
@@ -212,7 +224,7 @@ finally:
         proc.kill()
         proc.wait(timeout=3.0)
 
-inject_block = f'<script id="web-shell-osc52">\n{osc52_src}\n</script>\n'
+inject_block = f'<script id="web-shell-osc52">\n{osc52_src}\n</script>\n<script id="web-shell-mobile">\n{mobile_src}\n</script>\n'
 patched_html, count = re.subn(r"</head>", lambda _: inject_block + "</head>", raw_html, count=1, flags=re.IGNORECASE)
 if count != 1:
     raise RuntimeError("could not locate </head> tag in extracted ttyd index.html")
@@ -232,7 +244,7 @@ print(str(index_path))
 PY
 )"
 
-echo "serving tmux session '${SESSION}' at http://127.0.0.1:${PORT} (localhost only, OSC 52 enabled)"
+echo "serving tmux session '${SESSION}' at http://127.0.0.1:${PORT} (localhost only, OSC 52 + mobile layer enabled)"
 echo "front it with: cloudflared tunnel --url http://127.0.0.1:${PORT}"
 exec ttyd \
 	-i 127.0.0.1 \

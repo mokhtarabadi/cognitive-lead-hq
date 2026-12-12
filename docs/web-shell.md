@@ -103,6 +103,41 @@ agy --version
 `--help`, login/logout) pass through untouched — see the file header for the
 full list.
 
+## On a phone
+
+`scripts/web-shell-mobile.js` is injected into the same cached index,
+right after the OSC 52 bridge, and it only activates on coarse
+(touch) pointers. A desktop browser with a fine pointer gets the
+page exactly as before: no wrapper, no toolbar, no resize.
+
+On a phone it provides:
+
+- Auto font size: 12px in portrait, 14px in landscape (short side
+  up to 520px), applied through `window.term` and refit on rotation
+  or virtual-keyboard resize. Tablets keep `WEB_SHELL_FONT_SIZE`.
+- A bottom touch toolbar with 44px targets and safe-area padding:
+  Esc, Tab, Ctrl-C, Ctrl-D, arrow keys, PgUp/PgDn, plus one-tap tmux
+  Detach and Copy mode. Keys go out as fixed ttyd INPUT frames over
+  the page WebSocket, so they work against the same tmux session.
+- `viewport-fit=cover` for notched screens, and a screen wake lock
+  while the page is visible where the browser supports it (older
+  Safari simply skips it and reconnects on wake as before).
+
+Clipboard copy from TUIs still needs HTTPS (a secure context), so
+front the fixed port with cloudflared as above before expecting
+OSC 52 copy on the phone. The toolbar itself needs no extra setup.
+
+One membership caveat: every tab joins the same tmux session at the
+smallest attached client size, so a phone can shrink the window for
+the desktop too. If that bothers you, run a second foreground
+instance for the phone on its own port and session, behind its own
+cloudflared URL:
+
+```bash
+WEB_SHELL_PORT=7682 WEB_SHELL_SESSION=web-mobile bash scripts/web-shell.sh
+cloudflared tunnel --url http://127.0.0.1:7682
+```
+
 ## Security notes
 
 - Binds `127.0.0.1` only; check with `ss -ltn | grep 7681`.
