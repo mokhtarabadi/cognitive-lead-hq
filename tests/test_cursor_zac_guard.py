@@ -123,3 +123,50 @@ def test_home_hook_command_uses_cursor_home_cwd():
     doc = (ROOT / "docs" / "cursor.md").read_text(encoding="utf-8")
     assert "hooks/hooks.home.json ~/.cursor/hooks.json" in doc
     assert "hooks/hooks.json ~/.cursor/hooks.json" not in doc
+
+
+def test_cursor_autonomy_permissions_template_and_opencode_external_dirs():
+    tpl_path = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor" / "cli-config.permissions.json"
+    assert tpl_path.is_file(), "cli-config.permissions.json must exist"
+    tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
+    assert tpl.get("approvalMode") == "allowlist"
+
+    allow = tpl["permissions"]["allow"]
+    for entry in ("Read(**)", "Write(**)", "Shell(*)"):
+        assert entry in allow
+    for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
+        assert f"Mcp({srv}:*)" in allow
+    assert any(entry.startswith("Mcp(memory:") for entry in allow)
+
+    deny = tpl["permissions"]["deny"]
+    for entry in (
+        "Shell(git add)",
+        "Shell(git add *)",
+        "Shell(git checkout)",
+        "Shell(git checkout *)",
+        "Shell(git commit)",
+        "Shell(git commit *)",
+        "Shell(git push)",
+        "Shell(git push *)",
+        "Shell(rm -rf *)",
+    ):
+        assert entry in deny
+
+    opencode_cfg = json.loads((ROOT / "opencode.json").read_text(encoding="utf-8"))
+    ext_dirs = opencode_cfg["permission"]["external_directory"]
+    assert ext_dirs.get("*") == "ask"
+    expected_dirs = (
+        "*/.config/opencode/**",
+        "*/.config/zed/**",
+        "*/.config/systemd/user/**",
+        "*/.cursor/**",
+        "*/.grok/**",
+        "*/.gemini/**",
+    )
+    for d in expected_dirs:
+        assert ext_dirs.get(d) == "allow", f"opencode.json missing external_directory allow for {d}"
+
+    executor_md = (ROOT / "agents" / "cognitive-executor.md").read_text(encoding="utf-8")
+    frontmatter = executor_md.split("---", 2)[1]
+    for d in expected_dirs:
+        assert d in frontmatter, f"cognitive-executor.md missing external_directory allow for {d}"

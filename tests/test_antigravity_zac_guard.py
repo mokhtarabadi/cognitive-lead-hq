@@ -97,3 +97,31 @@ def test_antigravity_executor_frontmatter_and_plugin_logo():
     assert "inheritMcp:" not in frontmatter
     assert "inheritCustomizations:" not in frontmatter
     assert "call_mcp_tool" not in frontmatter
+
+
+def test_antigravity_autonomy_template_and_telegram_timeout():
+    import json
+
+    plugin_dir = ROOT / ".agents" / "plugins" / "cognitive-lead"
+    tpl_path = plugin_dir / "settings.json.template"
+    assert tpl_path.is_file(), "settings.json.template must exist"
+    tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
+    assert tpl.get("agentMode") == "auto"
+    assert tpl.get("usageIndicators") == ["context", "quota", "reset"]
+
+    allow = tpl["permissions"]["allow"]
+    for tool in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
+        assert tool in allow, f"missing {tool} in permissions.allow"
+    for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
+        assert f"mcp(cognitive-lead_{srv}/*)" in allow
+    assert any(entry.startswith("mcp(cognitive-lead_memory/") for entry in allow)
+
+    deny = tpl["permissions"]["deny"]
+    for cmd in ("command(git add)", "command(git checkout)", "command(git commit)", "command(git push)"):
+        assert cmd in deny
+
+    mcp_cfg = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
+    assert mcp_cfg["mcpServers"]["telegram"]["timeoutSeconds"] == 300
+
+    hands_rule = (plugin_dir / "rules" / "antigravity-hands.md").read_text(encoding="utf-8")
+    assert ".agents/skills/" not in hands_rule

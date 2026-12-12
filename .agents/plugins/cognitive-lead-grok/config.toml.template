@@ -7,17 +7,52 @@ permission_mode = "always-approve"
 [session]
 auto_compact_threshold_percent = 80
 
-[permission]
-rules = [
-  { action = "deny",  tool = "bash", pattern = "git add*" },
-  { action = "deny",  tool = "bash", pattern = "git checkout*" },
-  { action = "deny",  tool = "bash", pattern = "git commit*" },
-  { action = "deny",  tool = "bash", pattern = "git push*" },
-  { action = "allow", tool = "bash", pattern = "git mv*" },
-  { action = "allow", tool = "bash", pattern = "git status*" },
-  { action = "allow", tool = "bash", pattern = "git diff*" },
-  { action = "allow", tool = "read" },
-]
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "git add*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "git checkout*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "git commit*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "git push*"
+
+[[permission.rules]]
+action = "allow"
+tool = "bash"
+pattern = "git mv*"
+
+[[permission.rules]]
+action = "allow"
+tool = "bash"
+pattern = "git status*"
+
+[[permission.rules]]
+action = "allow"
+tool = "bash"
+pattern = "git diff*"
+
+[[permission.rules]]
+action = "allow"
+tool = "read"
+
+[[permission.rules]]
+action = "allow"
+tool = "write"
+
+[[permission.rules]]
+action = "allow"
+tool = "edit"
 
 [mcp_servers.context]
 url = "http://127.0.0.1:8102/mcp"
@@ -41,7 +76,7 @@ tool_timeout_sec = 60
 
 [mcp_servers.telegram]
 url = "http://127.0.0.1:8106/mcp"
-tool_timeout_sec = 30
+tool_timeout_sec = 300
 
 [mcp_servers.planner]
 url = "http://127.0.0.1:8108/mcp"

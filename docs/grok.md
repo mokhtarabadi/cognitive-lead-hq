@@ -38,4 +38,4 @@ cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/age
 cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
 ```
 
-Merge `config.toml.template` if `~/.grok/config.toml` already exists. Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged. Grok Build also supports `GROK_AGENT` (to pin a default agent definition path or name) and `GROK_CURSOR_*_ENABLED` compatibility scanners (on by default).
+Merge `config.toml.template` if `~/.grok/config.toml` already exists (it uses `[[permission.rules]]` array-of-tables with `write` and `edit` allow rules alongside the 4 ZAC git denies, and sets `tool_timeout_sec = 300` on `[mcp_servers.telegram]`). Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged. Grok Build also supports `GROK_AGENT` (to pin a default agent definition path or name) and `GROK_CURSOR_*_ENABLED` compatibility scanners (on by default).

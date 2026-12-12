@@ -1,0 +1,33 @@
+{
+  "approvalMode": "allowlist",
+  "permissions": {
+    "allow": [
+      "Read(**)",
+      "Write(**)",
+      "Write(/tmp/**)",
+      "Shell(*)",
+      "Mcp(context:*)",
+      "Mcp(lint:*)",
+      "Mcp(brain:*)",
+      "Mcp(web:*)",
+      "Mcp(telegram:*)",
+      "Mcp(planner:*)",
+      "Mcp(memory:list_namespaces)",
+      "Mcp(memory:search_memory)",
+      "Mcp(memory:read_memory)",
+      "Mcp(memory:store_memory)",
+      "Mcp(memory:rebuild_memory_index)"
+    ],
+    "deny": [
+      "Shell(git add)",
+      "Shell(git add *)",
+      "Shell(git checkout)",
+      "Shell(git checkout *)",
+      "Shell(git commit)",
+      "Shell(git commit *)",
+      "Shell(git push)",
+      "Shell(git push *)",
+      "Shell(rm -rf *)"
+    ]
+  }
+}

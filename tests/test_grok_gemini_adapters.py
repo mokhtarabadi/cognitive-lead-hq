@@ -150,3 +150,28 @@ def test_unified_cli_rules_do_not_duplicate_the_hands_table():
     assert "zac_guard_grok.py" in grok_hands
     assert "zac_guard_grok.py" in cursor_hands
     assert "does not run on that binary" in cursor_doc
+
+
+def test_grok_and_gemini_autonomy_templates_and_timeouts():
+    import tomllib
+
+    grok_tpl_path = ROOT / ".agents" / "plugins" / "cognitive-lead-grok" / "config.toml.template"
+    grok_text = grok_tpl_path.read_text(encoding="utf-8")
+    assert "[[permission.rules]]" in grok_text
+    assert "rules = [" not in grok_text
+
+    grok_cfg = tomllib.loads(grok_text)
+    rules = grok_cfg["permission"]["rules"]
+    assert {"action": "allow", "tool": "write"} in rules
+    assert {"action": "allow", "tool": "edit"} in rules
+    for pat in ("git add*", "git checkout*", "git commit*", "git push*"):
+        assert {"action": "deny", "tool": "bash", "pattern": pat} in rules
+    assert grok_cfg["mcp_servers"]["telegram"]["tool_timeout_sec"] == 300
+
+    gemini_tpl = json.loads(
+        (ROOT / ".agents" / "plugins" / "cognitive-lead-gemini" / "settings.json.template").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert gemini_tpl["general"]["defaultApprovalMode"] == "auto_edit"
+    assert gemini_tpl["security"]["folderTrust"]["enabled"] is False

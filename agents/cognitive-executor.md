@@ -7,12 +7,30 @@ permissions:
   - action: "*"
     resource: "*"
     effect: allow
-  # External directories stay gated except the approved scratch area.
+  # External directories stay gated except the approved scratch and HQ global config areas.
   - action: external_directory
     resource: "*"
     effect: ask
   - action: external_directory
     resource: "/tmp/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.config/opencode/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.config/zed/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.config/systemd/user/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.cursor/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.grok/**"
+    effect: allow
+  - action: external_directory
+    resource: "*/.gemini/**"
     effect: allow
   # Destructive shell shapes ask before running.
   - action: shell

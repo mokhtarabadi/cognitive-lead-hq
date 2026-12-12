@@ -5,6 +5,15 @@
   "general": {
     "defaultApprovalMode": "auto_edit"
   },
+  "security": {
+    "folderTrust": {
+      "enabled": false
+    },
+    "auth": {
+      "selectedType": "oauth-personal",
+      "enforcedType": "oauth-personal"
+    }
+  },
   "model": {
     "compressionThreshold": 0.35
   }

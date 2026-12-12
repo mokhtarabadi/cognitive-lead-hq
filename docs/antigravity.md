@@ -43,7 +43,7 @@ Start the MCP daemons first (see `services.md`).
 
 ### Global permissions (no `--dangerously-skip-permissions` needed)
 
-Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-default notice introduced in `v1.5.7+`), `"usageIndicators"` (`v1.5.28+` opt-in status-line indicators), and the default permission rules to `~/.gemini/antigravity-cli/settings.json` (see `LLM.txt` §7.11):
+Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-default notice introduced in `v1.5.7+`), `"usageIndicators"` (`v1.5.28+` opt-in status-line indicators), and the default permission rules from `.agents/plugins/cognitive-lead/settings.json.template` to `~/.gemini/antigravity-cli/settings.json` (see `LLM.txt` §7.11):
 
 ```json
 {
@@ -54,7 +54,7 @@ Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-de
 
 The file at `~/.gemini/antigravity-cli/settings.json` lives outside the repository workspace and is edited manually by the Manager, never by Hands.
 
-- **Allow:** all non-destructive `cognitive-lead_*` MCP tools (`context/*`, `lint/*`, `brain/*`, `web/*`, `telegram/*`, `planner/*`, and `memory/{list_namespaces,search_memory,read_memory,store_memory,rebuild_memory_index}`), plus `read_file(/tmp)` and `write_file(/tmp)`.
+- **Allow:** built-in execution tools (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`, `invoke_subagent`, `manage_subagents`, `define_subagent`, `send_message`, `manage_task`, `schedule`, `ask_question`, `update_steps`), `read_file(/tmp)`, `write_file(/tmp)`, and all non-destructive `cognitive-lead_*` MCP tools (`context/*`, `lint/*`, `brain/*`, `web/*`, `telegram/*`, `planner/*`, and `memory/{list_namespaces,search_memory,read_memory,store_memory,rebuild_memory_index}`). `mcp_config.json` sets `telegram.timeoutSeconds` to `300`.
 - **Ask:** `mcp(cognitive-lead_memory/delete_memory)` and `command(rm -rf)`.
 - **Deny:** `command(git add)`, `command(git checkout)`, `command(git commit)`, `command(git push)` (defense in depth alongside `zac-guard`).
 

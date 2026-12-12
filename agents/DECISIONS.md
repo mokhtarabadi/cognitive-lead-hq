@@ -306,3 +306,12 @@ Consequences: Handoffs read as ordinary Markdown in every harness; no render cal
 Rollback: Restore the prior Output Contract block and tool-surface line from git history, remove the phantom tokens and purge tests, regenerate prompts and plugin copies.
 
 <!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->
+
+## Allow HQ global harness config directories in executor `external_directory`
+
+Date: 2026-12-12
+Status: accepted
+Context: `agents/cognitive-executor.md` gated all `external_directory` access as `ask` except `/tmp/**`. Multi-harness sync and ACP tasks routinely update `~/.config/opencode/**`, `~/.config/zed/**`, `~/.config/systemd/user/**`, `~/.cursor/**`, `~/.grok/**`, and `~/.gemini/**`, causing interactive prompts that block non-interactive XML execution.
+Decision: Add explicit `external_directory` `allow` rules in `agents/cognitive-executor.md` (and `opencode.json`) for `*/.config/opencode/**`, `*/.config/zed/**`, `*/.config/systemd/user/**`, `*/.cursor/**`, `*/.grok/**`, and `*/.gemini/**`, while keeping `*` as `ask`.
+Consequences: OpenCode executor tasks can sync global harness configs without interactive prompts while arbitrary external directories remain gated.
+Rollback: Remove the six `external_directory` allow rules from `agents/cognitive-executor.md` and `opencode.json`.

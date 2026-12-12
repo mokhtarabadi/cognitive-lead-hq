@@ -22,7 +22,7 @@
     },
     "telegram": {
       "serverUrl": "http://127.0.0.1:8106/mcp",
-      "timeoutSeconds": 30
+      "timeoutSeconds": 300
     },
     "planner": {
       "serverUrl": "http://127.0.0.1:8108/mcp",

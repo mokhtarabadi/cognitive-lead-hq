@@ -45,7 +45,7 @@ cp .agents/plugins/cognitive-lead-cursor/rules/cursor-hands.mdc ~/.cursor/rules/
 
 `~/.cursor/hooks.json` runs with cwd `~/.cursor`, so Option A copies `hooks/hooks.home.json`. `hooks/hooks.json` keeps `python3 ./scripts/zac_guard_cursor.py` for `--plugin-dir`.
 
-Configure `~/.cursor/cli-config.json` (`"approvalMode": "allowlist"`, preserving auth/model cache fields) with colon-syntax `Mcp(server:tool)` allow rules (`Mcp(context:*)`, `Mcp(lint:*)`, `Mcp(brain:*)`, `Mcp(web:*)`, `Mcp(telegram:*)`, `Mcp(planner:*)`, non-destructive `Mcp(memory:...)`), `Read(**)`, `Write(/tmp/**)`, safe `Shell(...)` rules (`ls`, `git status`, `git diff`, `git mv`), and `deny` rules for `Shell(git add)`, `Shell(git checkout)`, `Shell(git commit)`, and `Shell(git push)`. Then run:
+Configure `~/.cursor/cli-config.json` from `.agents/plugins/cognitive-lead-cursor/cli-config.permissions.json` (`"approvalMode": "allowlist"`, preserving auth/model cache fields) with colon-syntax `Mcp(server:tool)` allow rules (`Mcp(context:*)`, `Mcp(lint:*)`, `Mcp(brain:*)`, `Mcp(web:*)`, `Mcp(telegram:*)`, `Mcp(planner:*)`, non-destructive `Mcp(memory:...)`), `Read(**)`, `Write(**)`, `Write(/tmp/**)`, `Shell(*)`, and `deny` rules for `Shell(git add)`, `Shell(git add *)`, `Shell(git checkout)`, `Shell(git checkout *)`, `Shell(git commit)`, `Shell(git commit *)`, `Shell(git push)`, `Shell(git push *)`, and `Shell(rm -rf *)`. Then run:
 
 ```bash
 agent --approve-mcps

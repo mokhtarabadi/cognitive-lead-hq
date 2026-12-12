@@ -50,7 +50,13 @@
     "telegram_*": "allow",
     "external_directory": {
       "*": "ask",
-      "/tmp/**": "allow"
+      "/tmp/**": "allow",
+      "*/.config/opencode/**": "allow",
+      "*/.config/zed/**": "allow",
+      "*/.config/systemd/user/**": "allow",
+      "*/.cursor/**": "allow",
+      "*/.grok/**": "allow",
+      "*/.gemini/**": "allow"
     },
     "shell": {
       "git add": "deny",
