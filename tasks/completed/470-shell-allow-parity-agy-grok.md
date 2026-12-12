@@ -1,9 +1,10 @@
 # Task 470: Shell allow parity for Antigravity and Grok
 
-**File:** `tasks/qa/470-shell-allow-parity-agy-grok.md`
+**File:** `tasks/completed/470-shell-allow-parity-agy-grok.md`
 **Source:** manager
 **Type:** improvement
-**Status:** open
+**Status:** closed
+**Finished:** 2026-12-12T20:48:53Z
 **Submitted:** 2026-12-12T20:27:09Z
 
 ## Source Context
@@ -79,184 +80,12 @@ Stack scan: project root `/home/mohammad/cognitive-lead-hq`. No product-app mark
 
 Third QA turn returned `QA_PASSED`. The Code Reviewer then returned `PO_REVIEW_PENDING`. Technical approval is recorded. No commit and no move to `tasks/completed/`. Closure waits for the Manager phrase `Approved for closure`.
 
+Manager accept quote: `Approved for closure`.
+
+Closure checks before the move: `test -f tasks/qa/470-shell-allow-parity-agy-grok.md` exit 0, status grep matched `open`, `QA_PASSED` and `PO_REVIEW_PENDING` matched, and `git diff --cached --name-only` listed the templates, docs, changelog, tests, and this task file. `.opencode/cognitive-mode.json` was absent from the index. Stack scan: root `/home/mohammad/cognitive-lead-hq`. Markers: permission templates and docs. Matched skill: `kanban-lifecycle`. Reason: docs-only skip for closure.
+
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-diff --git a/.agents/plugins/cognitive-lead-grok/config.toml.template b/.agents/plugins/cognitive-lead-grok/config.toml.template
-index 6697266..0f22d8a 100644
---- a/.agents/plugins/cognitive-lead-grok/config.toml.template
-+++ b/.agents/plugins/cognitive-lead-grok/config.toml.template
-@@ -42,6 +42,38 @@ action = "allow"
- tool = "bash"
- pattern = "git diff*"
-
-+# Every other shell command is allowed. Deny still beats ask, which beats
-+# this allow. The variant rules cover flag forms and absolute paths.
-+[[permission.rules]]
-+action = "allow"
-+tool = "bash"
-+pattern = "*"
-+
-+[[permission.rules]]
-+action = "deny"
-+tool = "bash"
-+pattern = "*git *add*"
-+
-+[[permission.rules]]
-+action = "deny"
-+tool = "bash"
-+pattern = "*git *checkout*"
-+
-+[[permission.rules]]
-+action = "deny"
-+tool = "bash"
-+pattern = "*git *commit*"
-+
-+[[permission.rules]]
-+action = "deny"
-+tool = "bash"
-+pattern = "*git *push*"
-+
-+[[permission.rules]]
-+action = "ask"
-+tool = "bash"
-+pattern = "*rm *"
-+
- [[permission.rules]]
- action = "allow"
- tool = "read"
-diff --git a/.agents/plugins/cognitive-lead/settings.json.template b/.agents/plugins/cognitive-lead/settings.json.template
-index 3b9f021..c3b2376 100644
---- a/.agents/plugins/cognitive-lead/settings.json.template
-+++ b/.agents/plugins/cognitive-lead/settings.json.template
-@@ -7,6 +7,7 @@
-       "write_file",
-       "edit_file",
-       "run_command",
-+      "command(*)",
-       "search_web",
-       "invoke_subagent",
-       "manage_subagents",
-@@ -32,13 +33,16 @@
-     ],
-     "ask": [
-       "mcp(cognitive-lead_memory/delete_memory)",
--      "command(rm -rf)"
-+      "command(rm -rf)",
-+      "command(rm)",
-+      "command(regex:.*\\brm\\b.*)"
-     ],
-     "deny": [
-       "command(git add)",
-       "command(git checkout)",
-       "command(git commit)",
--      "command(git push)"
-+      "command(git push)",
-+      "command(regex:.*\\bgit(\\s+-[^\\s]+(\\s+[^\\s]+)?)*\\s+(add|checkout|commit|push)\\b.*)"
-     ]
-   }
- }
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 6cbf3ee..bd2da46 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
- ### Changed
-
-+- **Task 470 — Catch-all shell allow for Antigravity and Grok (2026-12-12):** added `command(*)` to `.agents/plugins/cognitive-lead/settings.json.template` and the live `~/.gemini/antigravity-cli/settings.json` allow list, and added a bash `*` allow to `.agents/plugins/cognitive-lead-grok/config.toml.template` so it matches the live `~/.grok/config.toml`. Git add, checkout, commit, and push stay denied. Antigravity still asks for `command(rm -rf)`. Deny beats ask beats allow. Documented in `docs/antigravity.md`, `docs/grok.md`, and ADR-021.
-+
- - **Task 468 — Five-harness full autonomy and adapter parity fixes (2026-12-12):** fixed all five audit findings (A1–A5) for 100% non-interactive XML task execution across OpenCode, Antigravity, Cursor, Grok Build, and Gemini CLI while preserving ZAC git write denies. Added `.agents/plugins/cognitive-lead/settings.json.template` (`agentMode: "auto"`, `usageIndicators`, built-in + 7 MCP allow rules, 4 ZAC git denies), raised Antigravity and Grok `telegram` MCP timeouts to 300s, and updated `antigravity-hands.md` skill path; added `.agents/plugins/cognitive-lead-cursor/cli-config.permissions.json` (`approvalMode: "allowlist"`, `Read(**)`, `Write(**)`, `Shell(*)`, 7 MCP allows, ZAC + `rm -rf` denies); converted `.agents/plugins/cognitive-lead-grok/config.toml.template` to `[[permission.rules]]` array-of-tables with `write`/`edit` allow rules; updated `.agents/plugins/cognitive-lead-gemini/settings.json.template` to `defaultApprovalMode: "auto_edit"` (schema-valid enum, while CLI launches still use `--approval-mode=yolo` via `scripts/shell-aliases.sh`) with `security.folderTrust.enabled: false`; and expanded `external_directory` allow rules in `opencode.json` and `agents/cognitive-executor.md` for HQ global harness config directories (`*/.config/{opencode,zed,systemd/user}/**`, `*/.{cursor,grok,gemini}/**`). Added regression tests in `tests/test_antigravity_zac_guard.py`, `tests/test_cursor_zac_guard.py`, and `tests/test_grok_gemini_adapters.py`, updated `docs/{antigravity,cursor,grok,gemini-cli}.md`, `agents/DECISIONS.md`, and ADR-020 in `docs/DECISIONS.md`, synced all 5 global harness configs, and restarted `acp-{opencode,agy,grok}.service`.
-
- ### Fixed
-diff --git a/docs/DECISIONS.md b/docs/DECISIONS.md
-index 3a2129c..b745cdc 100644
---- a/docs/DECISIONS.md
-+++ b/docs/DECISIONS.md
-@@ -141,3 +141,10 @@
- - **Decision:** Ship `.agents/plugins/cognitive-lead/settings.json.template` (`agentMode: "auto"`, `usageIndicators`, full tool/MCP allows, ZAC git denies), `.agents/plugins/cognitive-lead-cursor/cli-config.permissions.json` (`approvalMode: "allowlist"`, `Write(**)`, `Shell(*)`, `Mcp(...)`, ZAC git denies), `[[permission.rules]]` with `write`/`edit` allows in `.agents/plugins/cognitive-lead-grok/config.toml.template`, `defaultApprovalMode: "auto_edit"` + `folderTrust.enabled: false` in `.agents/plugins/cognitive-lead-gemini/settings.json.template`, 300s Telegram MCP timeouts in Antigravity and Grok, and explicit `external_directory` allow rules for HQ global harness config areas in `opencode.json` and `agents/cognitive-executor.md`.
- - **Consequences:** All five harnesses execute XML tasks 100% non-interactively while preserving ZAC git write denies and keeping `*` external directories gated as `ask`.
- - **Rollback:** Revert the five template/config changes and restore the prior global harness settings backups.
-+
-+## [2026-12-12] ADR-021: Catch-all shell allow for Antigravity and Grok
-+
-+- **Context:** Grok bash rules named only a few `git` commands, so every other shell command fell through to a prompt. Antigravity `auto` mode still asks for commands it treats as risky, and the checked-in allow list had `run_command` without the documented `command(*)` grant. Official Antigravity precedence is deny, then ask, then allow.
-+- **Decision:** Allow `command(*)` on Antigravity and `bash` pattern `*` on Grok. Keep the four Git write prefix denies and add a documented `command(regex:…)` deny for flag and absolute-path forms. Keep `command(rm -rf)`, and also ask on `command(rm)` plus a documented `rm` regex. On Grok, deny `*git *add*`, `*git *checkout*`, `*git *commit*`, and `*git *push*`, and ask on `*rm *`. Sync the templates and the live global configs without replacing model, workspace, credential, or MCP entries.
-+- **Consequences:** Ordinary shell commands are covered by an allow rule. Git add, checkout, commit, and push stay denied, including `git -C <path> push` and `/usr/bin/git push`. `rm`, `rm -rf`, and `rm -fr` still ask. A command the tool cannot analyze can still prompt. A running CLI process keeps the previous rules until that process starts again.
-+- **Rollback:** Remove `command(*)`, the regex and `command(rm)` rules, the bash `*` allow, the `*git *…*` denies, and the `*rm *` ask from the templates and the live configs, then restart the affected CLI process.
-diff --git a/docs/antigravity.md b/docs/antigravity.md
-index 6add6fd..32aed7e 100644
---- a/docs/antigravity.md
-+++ b/docs/antigravity.md
-@@ -52,11 +52,11 @@ Add `"agentMode": "auto"` (to persist Auto mode and suppress the unconfigured-de
- }
- ```
-
--The file at `~/.gemini/antigravity-cli/settings.json` lives outside the repository workspace and is edited manually by the Manager, never by Hands.
-+The file at `~/.gemini/antigravity-cli/settings.json` lives outside the repository. Keep its model, trusted workspaces, and credentials. When this permission contract changes, copy the template `permissions` rules into that file. Do not replace the rest of the file.
-
--- **Allow:** built-in execution tools (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`, `invoke_subagent`, `manage_subagents`, `define_subagent`, `send_message`, `manage_task`, `schedule`, `ask_question`, `update_steps`), `read_file(/tmp)`, `write_file(/tmp)`, and all non-destructive `cognitive-lead_*` MCP tools (`context/*`, `lint/*`, `brain/*`, `web/*`, `telegram/*`, `planner/*`, and `memory/{list_namespaces,search_memory,read_memory,store_memory,rebuild_memory_index}`). `mcp_config.json` sets `telegram.timeoutSeconds` to `300`.
--- **Ask:** `mcp(cognitive-lead_memory/delete_memory)` and `command(rm -rf)`.
--- **Deny:** `command(git add)`, `command(git checkout)`, `command(git commit)`, `command(git push)` (defense in depth alongside `zac-guard`).
-+- **Allow:** built-in execution tools (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`, `invoke_subagent`, `manage_subagents`, `define_subagent`, `send_message`, `manage_task`, `schedule`, `ask_question`, `update_steps`), `command(*)` (every other shell command), `read_file(/tmp)`, `write_file(/tmp)`, and all non-destructive `cognitive-lead_*` MCP tools (`context/*`, `lint/*`, `brain/*`, `web/*`, `telegram/*`, `planner/*`, and `memory/{list_namespaces,search_memory,read_memory,store_memory,rebuild_memory_index}`). `mcp_config.json` sets `telegram.timeoutSeconds` to `300`. Deny beats ask beats allow, so the Git denies and the `rm` asks still win over `command(*)`.
-+- **Ask:** `mcp(cognitive-lead_memory/delete_memory)`, `command(rm -rf)`, `command(rm)`, and `command(regex:.*\brm\b.*)`.
-+- **Deny:** `command(git add)`, `command(git checkout)`, `command(git commit)`, `command(git push)`, and `command(regex:.*\bgit(\s+-[^\s]+(\s+[^\s]+)?)*\s+(add|checkout|commit|push)\b.*)` (defense in depth alongside `zac-guard`). The prefix rules cover `git add .`. The regex covers flag forms such as `git -C <path> push` and absolute paths such as `/usr/bin/git push`.
-
- ### Auth, Usage, and Validation (`agy 1.5.28`)
-
-diff --git a/docs/grok.md b/docs/grok.md
-index 9e9065e..7bc9267 100644
---- a/docs/grok.md
-+++ b/docs/grok.md
-@@ -38,4 +38,4 @@ cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/age
- cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
- ```
-
--Merge `config.toml.template` if `~/.grok/config.toml` already exists (it uses `[[permission.rules]]` array-of-tables with `write` and `edit` allow rules alongside the 4 ZAC git denies, and sets `tool_timeout_sec = 300` on `[mcp_servers.telegram]`). Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged. Grok Build also supports `GROK_AGENT` (to pin a default agent definition path or name) and `GROK_CURSOR_*_ENABLED` compatibility scanners (on by default).
-+Merge `config.toml.template` if `~/.grok/config.toml` already exists (it uses `[[permission.rules]]` array-of-tables with `write` and `edit` allow rules, a bash `*` allow for every other shell command, the 4 ZAC git denies, variant denies `*git *add*`, `*git *checkout*`, `*git *commit*`, and `*git *push*`, an ask rule `*rm *`, and `tool_timeout_sec = 300` on `[mcp_servers.telegram]`). Deny beats ask, and both beat the bash `*` allow, so `git -C <path> push` and `/usr/bin/git push` stay denied and `rm -fr /tmp/x` still asks. A new session loads the merged rules. Do not overwrite an existing config that already has MCP servers or auth. Source `scripts/shell-aliases.sh` so `grok` launches with `--always-approve` while subcommands (`grok update`, `grok mcp`, etc.) pass through unchanged. Grok Build also supports `GROK_AGENT` (to pin a default agent definition path or name) and `GROK_CURSOR_*_ENABLED` compatibility scanners (on by default).
-diff --git a/tests/test_antigravity_zac_guard.py b/tests/test_antigravity_zac_guard.py
-index 868c5ea..ed11c5a 100644
---- a/tests/test_antigravity_zac_guard.py
-+++ b/tests/test_antigravity_zac_guard.py
-@@ -112,6 +112,7 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
-     allow = tpl["permissions"]["allow"]
-     for tool in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
-         assert tool in allow, f"missing {tool} in permissions.allow"
-+    assert "command(*)" in allow
-     for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
-         assert f"mcp(cognitive-lead_{srv}/*)" in allow
-     assert any(entry.startswith("mcp(cognitive-lead_memory/") for entry in allow)
-@@ -119,6 +120,15 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
-     deny = tpl["permissions"]["deny"]
-     for cmd in ("command(git add)", "command(git checkout)", "command(git commit)", "command(git push)"):
-         assert cmd in deny
-+    ask = tpl["permissions"]["ask"]
-+    assert "command(rm)" in ask
-+    assert "command(rm -rf)" in ask
-+    assert any(entry.startswith("command(regex:") and "rm" in entry for entry in ask)
-+    assert any(
-+        entry.startswith("command(regex:") and "add|checkout|commit|push" in entry for entry in deny
-+    )
-+    assert "command(*)" not in deny
-+    assert not any(entry.startswith("command(regex:") for entry in allow)
-
-     mcp_cfg = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
-     assert mcp_cfg["mcpServers"]["telegram"]["timeoutSeconds"] == 300
-diff --git a/tests/test_grok_gemini_adapters.py b/tests/test_grok_gemini_adapters.py
-index 2eb79a4..71daa60 100644
---- a/tests/test_grok_gemini_adapters.py
-+++ b/tests/test_grok_gemini_adapters.py
-@@ -166,6 +166,10 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
-     assert {"action": "allow", "tool": "edit"} in rules
-     for pat in ("git add*", "git checkout*", "git commit*", "git push*"):
-         assert {"action": "deny", "tool": "bash", "pattern": pat} in rules
-+    for pat in ("*git *add*", "*git *checkout*", "*git *commit*", "*git *push*"):
-+        assert {"action": "deny", "tool": "bash", "pattern": pat} in rules
-+    assert {"action": "ask", "tool": "bash", "pattern": "*rm *"} in rules
-+    assert {"action": "allow", "tool": "bash", "pattern": "*"} in rules
-     assert grok_cfg["mcp_servers"]["telegram"]["tool_timeout_sec"] == 300
-
-     gemini_tpl = json.loads(
-```
+**Factual Git Diff:** Stored in Commit Hash: `87f578ec2344ebcea2e7565062df18168843c827`
 <!-- END_GIT_DIFF -->
