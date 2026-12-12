@@ -1,0 +1,13 @@
+[Unit]
+Description=Cognitive Lead Persistent ACP Daemon (Grok Build CLI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.config/opencode/scripts/acp-hands.sh serve grok
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

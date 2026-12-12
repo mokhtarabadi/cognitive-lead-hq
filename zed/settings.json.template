@@ -1,0 +1,22 @@
+{
+  "agent_servers": {
+    "OpenCode (Hands)": {
+      "type": "custom",
+      "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
+      "args": ["opencode"],
+      "env": {}
+    },
+    "Antigravity (Hands)": {
+      "type": "custom",
+      "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
+      "args": ["agy"],
+      "env": {}
+    },
+    "Grok Build (Hands)": {
+      "type": "custom",
+      "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
+      "args": ["grok"],
+      "env": {}
+    }
+  }
+}

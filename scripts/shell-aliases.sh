@@ -94,3 +94,9 @@ alias cursor-hands='agent'
 alias grok-hands='grok'
 alias gemini-hands='gemini'
 alias oc-hands='opencode --agent cognitive-executor'
+
+acp-status() {
+	local script_dir=""
+	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+	_cl_run "$script_dir/acp-hands.sh" status "$@"
+}

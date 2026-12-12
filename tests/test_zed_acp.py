@@ -1,0 +1,573 @@
+# Sibling Docs: tests/README.md | Decisions: tests/DECISIONS.md
+"""Regression tests for persistent Zed ACP daemons, wrapper script, units, and template."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+DAEMON = REPO / "scripts" / "acp_daemon.py"
+WRAPPER = REPO / "scripts" / "acp-hands.sh"
+ZED_TEMPLATE = REPO / "zed" / "settings.json.template"
+SERVICES_DIR = REPO / "services"
+
+# Inline fake ACP v1 agent used to deterministically prove disconnect survival,
+# offline update buffering, replay on session/load, and permission queueing.
+FAKE_AGENT_CODE = r"""
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+marker_file = Path(sys.argv[1])
+write_lock = threading.Lock()
+sessions = {}
+
+
+def send(obj):
+    with write_lock:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+
+# Emit one startup unsolicited notification (mirrors grok agent stdio).
+send({"jsonrpc": "2.0", "method": "_fake/startup", "params": {"ready": True}})
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    if method == "initialize":
+        # Echo clientCapabilities so tests can verify fs/terminal stripping.
+        send(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": 1,
+                    "agentInfo": {"name": "FakeACP", "version": "1.0"},
+                    "agentCapabilities": {
+                        "loadSession": True,
+                        "sessionCapabilities": {"list": {}, "resume": {}, "close": {}},
+                    },
+                    "_echoClientCapabilities": params.get("clientCapabilities", {}),
+                },
+            }
+        )
+    elif method == "session/new":
+        sid = f"sess-{len(sessions) + 1}"
+        sessions[sid] = {"updates": []}
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": sid}})
+    elif method == "session/list":
+        send(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"sessions": [{"sessionId": s} for s in sessions]},
+            }
+        )
+    elif method == "session/load":
+        sid = params.get("sessionId")
+        # Deliberately emit NO live updates during load so the daemon's offline
+        # buffer replay path is exercised deterministically.
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": sid}})
+    elif method == "session/prompt":
+        sid = params.get("sessionId")
+        mode = params.get("mode", "slow")
+        if mode == "slow":
+            def _work(rid=req_id, session_id=sid):
+                time.sleep(0.35)
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {"kind": "offline_chunk", "text": "finished while detached"},
+                        },
+                    }
+                )
+                marker_file.write_text("completed-offline", encoding="utf-8")
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "result": {"stopReason": "end_turn"},
+                    }
+                )
+
+            threading.Thread(target=_work, daemon=True).start()
+        elif mode == "ask_perm":
+            def _ask(rid=req_id, session_id=sid):
+                time.sleep(0.25)
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "agent-perm-1",
+                        "method": "session/request_permission",
+                        "params": {"sessionId": session_id, "tool": "rm -rf /tmp/x"},
+                    }
+                )
+                # Keep prompt open until permission response arrives.
+                sessions[session_id]["pending_prompt_id"] = rid
+
+            threading.Thread(target=_ask, daemon=True).start()
+    elif req_id == "agent-perm-1" and "result" in msg:
+        # Permission response received from reconnected client.
+        decision = msg["result"].get("decision")
+        for sid, state in sessions.items():
+            rid = state.pop("pending_prompt_id", None)
+            if rid is not None:
+                marker_file.write_text(f"perm:{decision}", encoding="utf-8")
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "result": {"stopReason": f"perm_{decision}"},
+                    }
+                )
+"""
+
+
+def _short_runtime_dir() -> Path:
+    """Return a short temp dir so AF_UNIX socket paths stay well under 104 bytes."""
+    return Path(tempfile.mkdtemp(prefix="acp-test-", dir="/tmp"))
+
+
+def _wait_for_socket(sock_path: Path, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if sock_path.exists():
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"daemon socket did not appear: {sock_path}")
+
+
+def test_wrapper_syntax_and_dry_run_modes():
+    """scripts/acp-hands.sh passes bash -n and resolves serve/attach commands cleanly."""
+    assert WRAPPER.is_file(), "scripts/acp-hands.sh missing"
+    assert DAEMON.is_file(), "scripts/acp_daemon.py missing"
+
+    syntax = subprocess.run(
+        ["bash", "-n", str(WRAPPER)], capture_output=True, text=True
+    )
+    assert syntax.returncode == 0, syntax.stderr
+
+    text = WRAPPER.read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+
+    env = dict(os.environ, CL_DRY_RUN="1")
+    for target in ("opencode", "agy", "grok"):
+        attach = subprocess.run(
+            ["bash", str(WRAPPER), target], capture_output=True, text=True, env=env
+        )
+        assert attach.returncode == 0, attach.stderr
+        assert f"acp_daemon.py attach {target}" in attach.stdout
+
+    serve_oc = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "opencode"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert serve_oc.returncode == 0, serve_oc.stderr
+    assert "serve opencode --" in serve_oc.stdout and "acp" in serve_oc.stdout
+
+    serve_agy = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "agy"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert serve_agy.returncode == 0, serve_agy.stderr
+    assert "--agent cognitive-executor" in serve_agy.stdout
+    assert "--dangerously-skip-permissions" not in serve_agy.stdout
+
+    serve_grok = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "grok"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert serve_grok.returncode == 0, serve_grok.stderr
+    assert "--no-auto-update agent --always-approve stdio" in serve_grok.stdout
+
+    bad = subprocess.run(
+        ["bash", str(WRAPPER), "unknown-cli"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert bad.returncode != 0
+    assert bad.stdout == "", "invalid target must write zero bytes to stdout"
+    assert bad.stderr.strip() != ""
+
+
+def test_systemd_units_and_zed_template_contract():
+    """All three ACP systemd units and zed/settings.json.template follow HQ contracts."""
+    for name in ("opencode", "agy", "grok"):
+        unit = SERVICES_DIR / f"acp-{name}.service"
+        assert unit.is_file(), f"missing unit: {unit}"
+        body = unit.read_text(encoding="utf-8")
+        assert f"acp-hands.sh serve {name}" in body
+        assert "Restart=always" in body
+        assert "%h/" in body
+        assert "/home/" not in body, f"hardcoded home path in {unit.name}"
+        if name == "agy":
+            assert "--dangerously-skip-permissions" not in body
+
+    assert ZED_TEMPLATE.is_file(), "zed/settings.json.template missing"
+    cfg = json.loads(ZED_TEMPLATE.read_text(encoding="utf-8"))
+    servers = cfg["agent_servers"]
+    assert set(servers.keys()) == {
+        "OpenCode (Hands)",
+        "Antigravity (Hands)",
+        "Grok Build (Hands)",
+    }
+    expected_args = {
+        "OpenCode (Hands)": ["opencode"],
+        "Antigravity (Hands)": ["agy"],
+        "Grok Build (Hands)": ["grok"],
+    }
+    for label, args in expected_args.items():
+        entry = servers[label]
+        assert entry["type"] == "custom"
+        assert entry["command"].endswith("scripts/acp-hands.sh")
+        assert entry["args"] == args
+        assert isinstance(entry["env"], dict)
+
+
+def test_acp_daemon_disconnect_survival_replay_and_status(tmp_path):
+    """Client disconnect must NOT kill child; offline updates replay on session/load; status must not evict."""
+    runtime_dir = _short_runtime_dir()
+    fake_script = tmp_path / "fake_acp.py"
+    fake_script.write_text(FAKE_AGENT_CODE, encoding="utf-8")
+    marker = tmp_path / "marker.txt"
+    env = dict(os.environ, ACP_DAEMON_RUNTIME_DIR=str(runtime_dir))
+
+    daemon_proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(DAEMON),
+            "serve",
+            "fake",
+            "--",
+            sys.executable,
+            "-u",
+            str(fake_script),
+            str(marker),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    sock_path = runtime_dir / "fake.sock"
+    try:
+        _wait_for_socket(sock_path)
+        assert stat.S_IMODE(runtime_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE(sock_path.stat().st_mode) == 0o600
+
+        # Client 1 connects, initializes (with fs/terminal caps that must be stripped),
+        # creates a session, starts a slow prompt, and disconnects BEFORE completion.
+        c1 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "attach", "fake"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        assert c1.stdin and c1.stdout
+        c1.stdin.write(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": 1,
+                        "clientCapabilities": {
+                            "fs": {"readTextFile": True},
+                            "terminal": True,
+                            "customCap": True,
+                        },
+                    },
+                }
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+
+        # Drain lines until id=1 initialize response arrives (startup notification may precede it).
+        init_resp = None
+        for _ in range(5):
+            raw = c1.stdout.readline()
+            msg = json.loads(raw)
+            if msg.get("id") == 1:
+                init_resp = msg
+                break
+        assert init_resp is not None
+        echoed_caps = init_resp["result"]["_echoClientCapabilities"]
+        assert "fs" not in echoed_caps
+        assert "terminal" not in echoed_caps
+        assert echoed_caps.get("customCap") is True
+
+        # Status check while Client 1 is attached must NOT disconnect Client 1.
+        st = subprocess.run(
+            [sys.executable, str(DAEMON), "status", "fake", "--json"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        assert st.returncode == 0, st.stderr
+        st_data = json.loads(st.stdout)
+        assert st_data["child_alive"] is True
+        assert st_data["client_connected"] is True
+
+        c1.stdin.write(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {}}
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+        new_resp = json.loads(c1.stdout.readline())
+        assert new_resp["id"] == 2
+        sid = new_resp["result"]["sessionId"]
+
+        # Start slow prompt, then abruptly close Client 1 stdin (simulating SSH drop).
+        c1.stdin.write(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "session/prompt",
+                    "params": {"sessionId": sid, "mode": "slow"},
+                }
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+        time.sleep(0.05)
+        c1.stdin.close()
+        c1.wait(timeout=5)
+
+        # Wait for fake agent to finish writing marker while detached.
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and not marker.exists():
+            time.sleep(0.05)
+        assert marker.read_text(encoding="utf-8") == "completed-offline"
+
+        # Client 2 connects (reusing id=1, id=2!) and gets cached initialize + replayed update on session/load.
+        c2 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "attach", "fake"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        assert c2.stdin and c2.stdout
+        c2.stdin.write(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {"protocolVersion": 1, "clientCapabilities": {}},
+                }
+            )
+            + "\n"
+        )
+        c2.stdin.flush()
+        c2_init = None
+        for _ in range(5):
+            msg = json.loads(c2.stdout.readline())
+            if msg.get("id") == 1:
+                c2_init = msg
+                break
+        assert c2_init is not None
+        assert c2_init["result"]["agentInfo"]["name"] == "FakeACP"
+
+        c2.stdin.write(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "session/load",
+                    "params": {"sessionId": sid},
+                }
+            )
+            + "\n"
+        )
+        c2.stdin.flush()
+
+        replayed_updates = []
+        load_resp = None
+        for _ in range(10):
+            msg = json.loads(c2.stdout.readline())
+            if msg.get("method") == "session/update":
+                replayed_updates.append(msg)
+            elif msg.get("id") == 2:
+                load_resp = msg
+                break
+        assert load_resp is not None
+        assert any(
+            u["params"]["update"]["text"] == "finished while detached"
+            for u in replayed_updates
+        )
+
+        c2.stdin.close()
+        c2.wait(timeout=5)
+    finally:
+        subprocess.run(
+            [sys.executable, str(DAEMON), "stop", "fake"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        daemon_proc.wait(timeout=5)
+
+
+def test_acp_daemon_queues_offline_permission_request_never_auto_approves(tmp_path):
+    """Agent permission requests while detached must queue until a client reconnects."""
+    runtime_dir = _short_runtime_dir()
+    fake_script = tmp_path / "fake_acp_perm.py"
+    fake_script.write_text(FAKE_AGENT_CODE, encoding="utf-8")
+    marker = tmp_path / "perm_marker.txt"
+    env = dict(os.environ, ACP_DAEMON_RUNTIME_DIR=str(runtime_dir))
+
+    daemon_proc = subprocess.Popen(
+        [
+            sys.executable,
+            str(DAEMON),
+            "serve",
+            "permtest",
+            "--",
+            sys.executable,
+            "-u",
+            str(fake_script),
+            str(marker),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    sock_path = runtime_dir / "permtest.sock"
+    try:
+        _wait_for_socket(sock_path)
+        c1 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "attach", "permtest"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        assert c1.stdin and c1.stdout
+        c1.stdin.write(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+        for _ in range(5):
+            if json.loads(c1.stdout.readline()).get("id") == 1:
+                break
+        c1.stdin.write(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {}}
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+        sid = json.loads(c1.stdout.readline())["result"]["sessionId"]
+        c1.stdin.write(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "session/prompt",
+                    "params": {"sessionId": sid, "mode": "ask_perm"},
+                }
+            )
+            + "\n"
+        )
+        c1.stdin.flush()
+        time.sleep(0.05)
+        c1.stdin.close()
+        c1.wait(timeout=5)
+
+        # Wait past the 0.25s delay — daemon must NOT auto-approve while offline.
+        time.sleep(0.4)
+        assert not marker.exists(), "daemon must never auto-approve offline permissions"
+
+        # Client 2 reconnects and receives the queued permission request after initialize.
+        c2 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "attach", "permtest"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        assert c2.stdin and c2.stdout
+        c2.stdin.write(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+            )
+            + "\n"
+        )
+        c2.stdin.flush()
+        perm_req = None
+        for _ in range(8):
+            msg = json.loads(c2.stdout.readline())
+            if msg.get("method") == "session/request_permission":
+                perm_req = msg
+                break
+        assert perm_req is not None
+        assert perm_req["id"] == "agent-perm-1"
+
+        # Client 2 denies it explicitly -> child records perm:deny.
+        c2.stdin.write(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": perm_req["id"], "result": {"decision": "deny"}}
+            )
+            + "\n"
+        )
+        c2.stdin.flush()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not marker.exists():
+            time.sleep(0.05)
+        assert marker.read_text(encoding="utf-8") == "perm:deny"
+        c2.stdin.close()
+        c2.wait(timeout=5)
+    finally:
+        subprocess.run(
+            [sys.executable, str(DAEMON), "stop", "permtest"],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+        daemon_proc.wait(timeout=5)
