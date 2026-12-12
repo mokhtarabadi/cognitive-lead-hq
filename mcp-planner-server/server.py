@@ -22,8 +22,8 @@ gitignored), and exposes planning tools:
 - milestone_status(project_root) — milestone summary.
 - sprint_lock(sprint_id) — mark a sprint as locked.
 - sprint_daily_agenda(project_root) — locked tasks for today's quota.
-- sprint_check_daily_quota(project_root) — check if today's planned tasks
-  are complete; signal DAILY_QUOTA_REACHED.
+- sprint_check_daily_quota(project_root) — signal DAILY_QUOTA_REACHED only
+  when no open work remains and finished-today meets the daily target.
 
 An embedded Starlette app serves the static dashboard on GET / and GET /api/status
 alongside the FastMCP StreamableHTTP endpoint on port 8108.
@@ -1257,7 +1257,6 @@ def plan_status(project_root: Optional[str] = None) -> str:
     return "\n".join(lines)
 
 
-@_project_tool
 def _week_range(week: Optional[str] = None):
     """Resolve an ISO week label to a Mon-Sun UTC date range.
 
@@ -1294,6 +1293,7 @@ def _finished_today_count(tasks) -> int:
     return count
 
 
+@_project_tool
 def sprint_stats(project_root: Optional[str] = None, week: Optional[str] = None) -> str:
     """Compute hours spent, progress percentage, and velocity.
 
@@ -1601,10 +1601,11 @@ def sprint_daily_agenda(project_root: Optional[str] = None) -> str:
 
 @_project_tool
 def sprint_check_daily_quota(project_root: Optional[str] = None) -> str:
-    """Check if today's planned tasks are complete.
+    """Check if today's planned tasks meet the configured daily quota target.
 
-    Signals DAILY_QUOTA_REACHED when all in-progress tasks are closed and
-    no QA-pending tasks remain.
+    Signals ``DAILY_QUOTA_REACHED`` only when all in-progress and QA-pending
+    tasks are clear AND ``finished_today >= target`` (with ``target > 0``).
+    When ``PLANNER_DAILY_TARGET=0``, quota enforcement is disabled.
 
     Args:
         project_root: Absolute path to the project holding tasks/.
@@ -1618,14 +1619,26 @@ def sprint_check_daily_quota(project_root: Optional[str] = None) -> str:
     in_progress = [t for t in tasks if t.get("lane") == "in-progress"]
     qa_pending = [t for t in tasks if t.get("lane") == "qa"]
     finished_today = _finished_today_count(tasks)
+    target = _effective_daily_target()
 
     if not in_progress and not qa_pending:
+        if target == 0:
+            return (
+                "⏳ Daily quota disabled (PLANNER_DAILY_TARGET=0) — no in-progress "
+                f"or QA-pending tasks. Finished today: {finished_today}."
+            )
+        if finished_today >= target:
+            return (
+                "✅ DAILY_QUOTA_REACHED: no in-progress or QA-pending tasks. "
+                f"Finished today: {finished_today}/{target}."
+            )
         return (
-            "✅ DAILY_QUOTA_REACHED: no in-progress or QA-pending tasks. "
-            f"Finished today: {finished_today}."
+            "⏳ Quota not reached — no in-progress or QA-pending tasks. "
+            f"Finished today: {finished_today}/{target}."
         )
     parts: list[str] = []
-    parts.append(f"Finished today: {finished_today}.")
+    target_suffix = f"/{target}" if target > 0 else " (quota disabled)"
+    parts.append(f"Finished today: {finished_today}{target_suffix}.")
     if in_progress:
         parts.append(
             f"{len(in_progress)} in-progress: "
@@ -1890,8 +1903,41 @@ def _dashboard_html() -> str:
 _PROJECTS_ENV = "PLANNER_PROJECTS"
 _PROJECT_ROOT_ENV = "PLANNER_PROJECT_ROOT"
 
-# Daily batch size used by the pacing gauge (autopilot cycle default).
-_DAILY_TARGET = int(os.environ.get("PLANNER_DAILY_TARGET", "3") or 3)
+# Daily batch size used by the pacing gauge and quota gate (0 disables quota).
+_DEFAULT_DAILY_TARGET = 10
+
+
+def _parse_daily_target(raw: Optional[str]) -> int:
+    """Parse PLANNER_DAILY_TARGET using blank-means-unset semantics.
+
+    Returns ``_DEFAULT_DAILY_TARGET`` (10) when unset, blank, negative, or
+    non-integer so a malformed environment value cannot crash the singleton
+    at startup. Returns ``0`` when explicitly set to ``0`` to disable the
+    daily quota gate.
+    """
+    if raw is None or not str(raw).strip():
+        return _DEFAULT_DAILY_TARGET
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return _DEFAULT_DAILY_TARGET
+    return value if value >= 0 else _DEFAULT_DAILY_TARGET
+
+
+_DAILY_TARGET = _parse_daily_target(os.environ.get("PLANNER_DAILY_TARGET"))
+
+
+def _effective_daily_target() -> int:
+    """Return the active daily quota target.
+
+    A non-blank ``PLANNER_DAILY_TARGET`` process variable wins dynamically;
+    blank or unset falls back to ``_DAILY_TARGET`` (default 10).
+    """
+    raw = os.environ.get("PLANNER_DAILY_TARGET")
+    if raw is not None and str(raw).strip():
+        return _parse_daily_target(raw)
+    return _DAILY_TARGET
+
 
 # Weekly capacity in hours; the planner's default from the approved plan.
 _WEEKLY_CAPACITY_HOURS = float(os.environ.get("PLANNER_WEEKLY_CAPACITY", "20") or 20)
@@ -2777,9 +2823,11 @@ def _api_status(
 
     ``today.done`` is the real number of tasks whose Finished stamp falls on
     today's UTC date. ``today.open`` is the in-progress plus QA working set,
-    and ``quota_reached`` uses the same no-open-work rule as
-    :func:`sprint_check_daily_quota`. Deriving ``done`` from ``target - open``
-    used to report three finished tasks on every project with an empty board.
+    and ``quota_reached`` follows the same target-aware rule as
+    :func:`sprint_check_daily_quota`: it requires ``open_work == 0``,
+    ``target > 0``, and ``finished_today >= target`` (a target of 0 disables
+    the quota gate entirely). Deriving ``done`` from ``target - open`` used
+    to report finished tasks on every project with an empty board.
 
     Args:
         project_root: Optional absolute project root from the query string.
@@ -2835,6 +2883,8 @@ def _api_status(
             items.insert(0, {"name": "0", "title": title, "status": "declared"})
         deadlines.sort(key=lambda t: t.get("deadline") or "")
         open_work = len(lanes["in-progress"]) + len(lanes["qa"])
+        target = _effective_daily_target()
+        finished_today = _finished_today_count(tasks)
 
         return {
             "project_root": str(workspace_root),
@@ -2845,10 +2895,12 @@ def _api_status(
             "backlog": len(lanes["backlog"]),
             "completed": len(lanes["completed"]),
             "today": {
-                "done": _finished_today_count(tasks),
-                "target": _DAILY_TARGET,
+                "done": finished_today,
+                "target": target,
                 "open": open_work,
-                "quota_reached": open_work == 0,
+                "quota_reached": (
+                    open_work == 0 and target > 0 and finished_today >= target
+                ),
             },
             "lanes": lanes,
             "milestone_tree": milestone_tree,

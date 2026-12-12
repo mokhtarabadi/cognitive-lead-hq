@@ -11,7 +11,7 @@ dashboard on loopback port 8108.
 
 - `server.py` — MCP daemon entrypoint exposing `brain_turn`-style planning tools
   (`plan_propose`, `plan_materialize`, `schedule_tasks`, `claim_next`, `qa_budget`,
-  `milestone_status`, `plan_status`, `sprint_daily_agenda`,
+  `milestone_status`, `plan_status`, `sprint_stats`, `sprint_daily_agenda`,
   `sprint_check_daily_quota`, `sprint_lock`) plus an embedded HTTP route
   serving the static dashboard on `GET /` and `GET /api/status`, the auth
   routes, and the auth-free MCP endpoint guarded by a real loopback peer check
@@ -44,7 +44,9 @@ dashboard on loopback port 8108.
 `/api/status` returns per-lane **task lists** (`lanes`), the milestone tree
 (`milestone_tree`), deadlines (`deadlines`), the pacing figures
 (`today` = real finished-today `done`, `target`, open working set, and an
-explicit `quota_reached` boolean), the selectable project roots (`projects`),
+explicit `quota_reached` boolean that requires zero open work, a target
+greater than zero, and `done` at or above `target`), the selectable project
+roots (`projects`),
 and the root actually reported on (`project_root`). Milestone keys are
 canonical `Mnn` ids: `M1`, `m01` and `M001` merge into `M01`, and every
 `tasks/milestones/*.md` declaration seeds the tree at zero tasks so a closed
@@ -60,7 +62,10 @@ Project resolution order: the `project_root` query parameter, then
 `PLANNER_PROJECT_ROOT`, then the nearest ancestor of the working directory
 holding `tasks/`, then the working directory. `PLANNER_PROJECTS`
 (pathsep-separated absolute paths) adds entries to the dashboard switcher;
-`PLANNER_DAILY_TARGET` overrides the daily batch size (default 3).
+`PLANNER_DAILY_TARGET` overrides the daily batch size (default 10; blank or
+invalid values fall back to 10, negative values fall back to 10, and `0`
+disables the daily quota gate — `DAILY_QUOTA_REACHED` / `quota_reached`
+require zero open work and finished-today at or above the target).
 `PLANNER_TRUSTED_PROXIES` is a comma-separated IP allowlist whose members may
 set `X-Forwarded-Proto` for cookie `Secure` and HSTS decisions; it defaults to
 loopback so the local tunnel keeps working. All day/week bucketing, plan week
@@ -141,6 +146,8 @@ the tunnel goes live, then verify: `https://planner.example.com/mcp` → 404,
   index (`tasks/.plan/index.json`, gitignored) regenerated per turn.
 - Autopilot QA budget: max 1 unresolved QA/review task (general WIP ceiling 3).
 - Sprint scope is the calendar week Monday–Sunday (UTC), filtered by Started/Finished stamps; `sprint_stats` accepts an optional `week="YYYY-Www"`.
+- Tool registration invariant: the FastMCP catalog is exactly the 11 tools listed under Files, including `sprint_stats`. Only public tool functions may carry `@_project_tool`; internal helpers such as `_week_range` never do. A regression test pins the exact catalog so decorator drift cannot silently drop or invent a tool.
+- Daily quota rule: `PLANNER_DAILY_TARGET` defaults to 10 and `0` disables quota enforcement. `DAILY_QUOTA_REACHED` (and the dashboard `quota_reached` flag) require finished-today at or above the target with zero in-progress/QA-pending work — an empty board below target is not a completed day.
 - Precedence: Sprint Strategist veto stands unless the Manager explicitly overrides.
 - Sprint locks are enforced: `claim_next` refuses work while any `tasks/.plan/sprint-*.lock` exists; deleting the file unlocks.
 - `/mcp` trusts the bind and the tunnel ingress, not session auth: the

@@ -354,8 +354,18 @@ def test_sprint_daily_agenda_empty(tmp_path):
     assert "Nothing in progress" in result or "Ready to claim" in result
 
 
-def test_sprint_check_daily_quota_reached(tmp_path):
-    _write_task(tmp_path, "completed", 1, "Done", status="closed")
+def test_sprint_check_daily_quota_reached(tmp_path, monkeypatch):
+    # Target-aware contract: quota fires only when finished_today >= target
+    # with no open work, so pin target to 1 and stamp Finished today.
+    monkeypatch.setenv("PLANNER_DAILY_TARGET", "1")
+    path = _write_task(tmp_path, "completed", 1, "Done", status="closed")
+    text = path.read_text(encoding="utf-8")
+    finished = planner._utc_today().isoformat() + "T10:00:00Z"
+    text = text.replace(
+        "**Status:** closed\n",
+        f"**Status:** closed\n**Finished:** {finished}\n",
+    )
+    path.write_text(text, encoding="utf-8")
     result = planner.sprint_check_daily_quota(str(tmp_path))
     assert "DAILY_QUOTA_REACHED" in result
 
@@ -365,6 +375,93 @@ def test_sprint_check_daily_quota_not_reached(tmp_path):
     result = planner.sprint_check_daily_quota(str(tmp_path))
     assert "DAILY_QUOTA_REACHED" not in result
     assert "Quota not reached" in result or "in-progress" in result.lower()
+
+
+def test_registered_mcp_tools_expose_sprint_stats_not_week_range():
+    """Pin the exact FastMCP tool catalog so decorator drift cannot drop a tool."""
+    import asyncio
+
+    registered = {tool.name for tool in asyncio.run(planner.mcp.list_tools())}
+    expected = {
+        "plan_propose",
+        "plan_materialize",
+        "schedule_tasks",
+        "claim_next",
+        "plan_status",
+        "sprint_stats",
+        "qa_budget",
+        "milestone_status",
+        "sprint_lock",
+        "sprint_daily_agenda",
+        "sprint_check_daily_quota",
+    }
+    assert registered == expected
+    assert "_week_range" not in registered
+
+
+def test_daily_target_default_and_env_parsing(monkeypatch):
+    """Default target is 10; blank means unset; 0 disables quota; invalid falls back."""
+    monkeypatch.delenv("PLANNER_DAILY_TARGET", raising=False)
+    assert planner._DEFAULT_DAILY_TARGET == 10
+    assert planner._parse_daily_target(None) == 10
+    assert planner._parse_daily_target("") == 10
+    assert planner._parse_daily_target("   ") == 10
+    assert planner._parse_daily_target("0") == 0
+    assert planner._parse_daily_target("25") == 25
+    assert planner._parse_daily_target("-3") == 10
+    assert planner._parse_daily_target("abc") == 10
+
+    monkeypatch.setenv("PLANNER_DAILY_TARGET", "15")
+    assert planner._effective_daily_target() == 15
+    monkeypatch.setenv("PLANNER_DAILY_TARGET", "")
+    assert planner._effective_daily_target() == planner._DAILY_TARGET
+
+
+def test_daily_quota_requires_reaching_target_and_respects_zero_disable(
+    tmp_path, monkeypatch
+):
+    """Empty board below target must NOT fire DAILY_QUOTA_REACHED; >= target MUST; 0 disables."""
+    tasks_dir = tmp_path / "tasks"
+    for lane in ("backlog", "in-progress", "qa", "completed", "archive"):
+        (tasks_dir / lane).mkdir(parents=True, exist_ok=True)
+
+    today_iso = planner._utc_today().isoformat() + "T10:00:00Z"
+    for idx in (1, 2):
+        (tasks_dir / "completed" / f"{idx:02d}-done.md").write_text(
+            f"# Task {idx:02d}: Done {idx}\n\n"
+            f"**File:** `tasks/completed/{idx:02d}-done.md`\n"
+            f"**Status:** closed\n"
+            f"**Finished:** {today_iso}\n",
+            encoding="utf-8",
+        )
+
+    # Default target (10): 2 finished today < 10 -> quota NOT reached.
+    monkeypatch.delenv("PLANNER_DAILY_TARGET", raising=False)
+    below = planner.sprint_check_daily_quota(project_root=str(tmp_path))
+    assert "DAILY_QUOTA_REACHED" not in below
+    assert "2/10" in below
+    status_below = planner._api_status(project_root=str(tmp_path))
+    assert status_below["today"]["done"] == 2
+    assert status_below["today"]["target"] == 10
+    assert status_below["today"]["quota_reached"] is False
+
+    # Target lowered to 2: 2 finished today >= 2 and open == 0 -> DAILY_QUOTA_REACHED.
+    monkeypatch.setenv("PLANNER_DAILY_TARGET", "2")
+    reached = planner.sprint_check_daily_quota(project_root=str(tmp_path))
+    assert "DAILY_QUOTA_REACHED" in reached
+    assert "2/2" in reached
+    status_reached = planner._api_status(project_root=str(tmp_path))
+    assert status_reached["today"]["target"] == 2
+    assert status_reached["today"]["quota_reached"] is True
+
+    # Target set to 0: quota disabled even with 0 open and 2 finished today.
+    monkeypatch.setenv("PLANNER_DAILY_TARGET", "0")
+    disabled = planner.sprint_check_daily_quota(project_root=str(tmp_path))
+    assert "DAILY_QUOTA_REACHED" not in disabled
+    assert "disabled" in disabled.lower()
+    status_disabled = planner._api_status(project_root=str(tmp_path))
+    assert status_disabled["today"]["target"] == 0
+    assert status_disabled["today"]["quota_reached"] is False
 
 
 # ---------------------------------------------------------------------------

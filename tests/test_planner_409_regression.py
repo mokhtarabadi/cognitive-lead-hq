@@ -126,7 +126,9 @@ def test_today_done_counts_real_finished_tasks(tmp_path):
     empty = _make_project(tmp_path, "empty")
     empty_payload = planner._api_status(str(empty))
     assert empty_payload["today"]["done"] == 0
-    assert empty_payload["today"]["quota_reached"] is True
+    # Target-aware quota: an empty board below the default target (10)
+    # finished today has not reached the daily quota.
+    assert empty_payload["today"]["quota_reached"] is False
 
     worked = _make_project(tmp_path, "worked")
     _write_task(
