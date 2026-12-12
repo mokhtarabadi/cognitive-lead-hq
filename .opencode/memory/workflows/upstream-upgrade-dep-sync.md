@@ -15,13 +15,13 @@ Procedure: 1) `systemctl --user stop <service>` to halt the crash loop. 2) Diff 
 
 A server dependency sync is ONE step of an upgrade. The global install holds several independent copies, and refreshing only the servers leaves the rest stale — that drift was found twice in a row (2026-11-13 twice: skills/agents stale, then system-prompt stale). Upgrade order:
 
-1. **Binaries** — `curl -fsSL https://opencode.ai/v2/install | bash` (OpenCode V2) and `npm install -g @openchamber/web@latest` (OpenChamber).
+1. **Binaries** — `curl -fsSL https://opencode.ai/v2/install | bash` (OpenCode V2).
 2. **Server sources + venv deps** — copy `mcp-*/` sources, then run the dependency sync above for each service.
 3. **Skills** — `cp -r skill-templates/* ~/.config/opencode/skills/` then `rm -f ~/.config/opencode/skills/{DECISIONS.md,README.md}`; expect exactly 25 skill directories and no stray `.md` at the skills root.
 4. **Agents** — copy `agents/cognitive-{executor,discovery}.md` to `~/.config/opencode/agents/`; expect exactly 2 files (no `DECISIONS.md` / `README.md`).
 5. **Prompts** — run `python3 scripts/prompt-build/assemble_system_prompt.py` for `system-prompt.md`, then `--mode manual` for `system-prompt.manual.md`, then `--stages`, and copy `system-prompt.md`, `system-prompt.manual.md`, plus `build/stage-prompts/system-prompt.*.md` into `~/.config/opencode/build/stage-prompts/`. The full prompt is the fallback and must stay byte-identical to the assembler output.
 6. **Plugins** — purge `~/.cache/opencode/npm/git-opencode-*-plugin-*` so the next start re-fetches from GitHub; `opencode plugin update` does NOT work for git specs (use remove+add).
-7. **Restart** — the MCP singletons, then the Manager restarts OpenCode and OpenChamber (the Hands never restarts the editor or the app).
+7. **Restart** — the MCP singletons, then the Manager restarts OpenCode (the Hands never restarts the editor or the app).
 8. **Drift audit** — diff every copied target against its repo source; a non-empty diff means a step was skipped.
 
 **One global skill root.** The legacy `~/.agents/skills` root (Freebuff-era) was removed 2026-11-13. If it reappears, delete it rather than syncing it — see `opencode_config/skill-sources-multiple-roots.md`.

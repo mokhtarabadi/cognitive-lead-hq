@@ -127,3 +127,10 @@
 - **Rollback:** Restore the deleted docs/sections from git history, reinstall `@openchamber/web`, re-enable `openchamber startup` and `web-shell.service`.
 
 <!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->
+
+## [2026-12-12] ADR-019: Zed + SSH Remote + persistent ACP daemons are the first-class Hands workspace
+
+- **Context:** Zed over SSH Remote disconnects kill per-connection ACP subprocesses (upstream `zed-industries/zed#60213`), and the docs still carried retired `mcp-decision` restart instructions plus no first-class Zed runbook. The persistent multiplexer daemon and wrapper now ship repo-side with live three-CLI disconnect/reattach proof.
+- **Decision:** Promote Zed + SSH Remote + persistent ACP daemons (`docs/zed-acp.md`, `scripts/acp_daemon.py`, `scripts/acp-hands.sh`, `services/acp-{opencode,agy,grok}.service`, `zed/settings.json.template`) to the first-class Hands workspace alongside the External Brain in Manual Mode; record the install in `LLM.txt` §7.8 and clean the retired `mcp-decision` references from `docs/services.md` and `docs/setup.md` (port 8104 stays as a retired numbering note).
+- **Consequences:** New setups follow one documented path from Zed settings to enabled daemons; stale restart commands that named a nonexistent unit are gone. The live planner now exposes `sprint_stats` after its restart onto the fixed server copy.
+- **Rollback:** Remove the Zed ACP docs/sections and disable the `acp-*.service` units; restore the retired-unit mentions from git history.

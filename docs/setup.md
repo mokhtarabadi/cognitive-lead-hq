@@ -79,8 +79,10 @@ repo runs it is the repo-root `.env`. So keep `BRAIN_*`/`DECISION_*`/
 ```bash
 # seed/refresh the global MCP credentials file
 install -m 600 .env ~/.config/opencode/.env
-systemctl --user restart mcp-brain mcp-decision mcp-telegram   # after key changes
+systemctl --user restart mcp-brain mcp-telegram   # after key changes
 ```
+
+For the first-class Zed Editor + SSH Remote + persistent ACP daemon workspace (`acp-opencode`, `acp-agy`, `acp-grok`), see [`docs/zed-acp.md`](zed-acp.md).
 
 If you run OpenCode as a standalone daemon, give its unit `EnvironmentFile=%h/.config/opencode/.env` and let the Manager restart it.
 

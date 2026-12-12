@@ -723,6 +723,23 @@ Native OpenCode compaction stays enabled as the automatic safety net (the `compa
 
 ---
 
+## 7.8. Zed Editor + Persistent ACP Daemons (First-Class Hands Workspace)
+
+Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace. Three `systemd --user` ACP daemons (`acp-opencode`, `acp-agy`, `acp-grok`) keep each CLI child alive behind `0600` Unix sockets under `$XDG_RUNTIME_DIR/cognitive-lead-acp/` so SSH drops never kill in-flight work. Install the scripts and units, then generate remote `~/.config/zed/settings.json` from `zed/settings.json.template` with `$HOME` substituted for `/ABSOLUTE_HOME`:
+
+```bash
+mkdir -p ~/.config/opencode/scripts ~/.config/systemd/user ~/.config/zed
+cp scripts/acp_daemon.py scripts/acp-hands.sh ~/.config/opencode/scripts/
+chmod +x ~/.config/opencode/scripts/acp_daemon.py ~/.config/opencode/scripts/acp-hands.sh
+cp services/acp-opencode.service services/acp-agy.service services/acp-grok.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now acp-opencode.service acp-agy.service acp-grok.service
+# ~/.config/zed/settings.json: merge zed/settings.json.template agent_servers with $HOME substituted for /ABSOLUTE_HOME
+~/.config/opencode/scripts/acp-hands.sh status
+```
+
+Zed Panel agents: `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`. Verify all three daemons report `RUNNING`. Full runbook (disconnect guarantees, matrix, daily workflow, rollback): `docs/zed-acp.md`.
+
 ## 7.11. Antigravity Global Install (Optional — Second Hands)
 
 If Google Antigravity (`agy` CLI, App, or IDE) is installed on this machine, install the bundled `cognitive-lead` plugin globally so Antigravity can act as a Hands in any project using the same 7 singleton MCP daemons. No OpenCode file is modified.
@@ -930,6 +947,8 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/agents/` holds ONLY those two agent files (no `DECISIONS.md` / `README.md`)
 - [ ] `~/.config/opencode/opencode.json` exists with **absolute paths** (not `~` or relative paths) and 7 `mcp` entries (`custom_context`, `project_memory`, `lint`, `brain`, `blowsh`, `telegram`, `planner`) + `blowsh_*`/`telegram_*`/`brain_turn` permissions, no former browser entry
 - [ ] `~/.config/opencode/mcp-planner-server/` holds `server.py`, `uv.lock`, and `static/index.html`; `systemctl --user is-active mcp-planner` reports `active`; `curl http://127.0.0.1:8108/api/status` returns a non-zero task count for this repo
+- [ ] `~/.config/opencode/scripts/{acp_daemon.py,acp-hands.sh}` exist and are executable, and `~/.config/zed/settings.json` carries the three `agent_servers` entries (`OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`)
+- [ ] `systemctl --user is-active acp-opencode acp-agy acp-grok` reports `active` for all three and `~/.config/opencode/scripts/acp-hands.sh status` shows all three `RUNNING`
 - [ ] `~/.config/opencode/opencode.json` `plugins` carries `smart-compact` plus `opencode-goal-plugin` plus `opencode-todolist`, and `~/.config/opencode/cli.json` `plugins` carries `opencode-todolist` for the sidebar strip
 - [ ] `opencode plugin list` shows smart-compact, goal, and todolist entries (after restart)
 - [ ] `~/.config/opencode/opencode.json` all 7 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8105 brain execution 1500000, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000) served by the supervised singletons — no stdio/`uv run` entries remain

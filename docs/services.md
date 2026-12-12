@@ -4,24 +4,28 @@ One supervised instance of each MCP server, shared across all sessions and proje
 
 ## Port map (127.0.0.1 only)
 
-| Server     | Port | Unit / job                                                                                                 |
-| ---------- | ---- | ---------------------------------------------------------------------------------------------------------- |
-| lint       | 8101 | mcp-lint                                                                                                   |
-| context    | 8102 | mcp-context                                                                                                |
-| memory     | 8103 | mcp-memory                                                                                                 |
-| decisions  | 8104 | mcp-decision                                                                                               |
-| brain      | 8105 | mcp-brain                                                                                                  |
-| telegram   | 8106 | mcp-telegram                                                                                               |
-| blowsh     | 8107 | blowsh-singleton (Docker)                                                                                  |
-| planner    | 8108 | mcp-planner                                                                                                |
-| zen-bridge | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                            |
-| web-shell  | 7681 | web-shell (`ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
+| Server              | Port | Unit / job                                                                                                 |
+| ------------------- | ---- | ---------------------------------------------------------------------------------------------------------- |
+| lint                | 8101 | mcp-lint                                                                                                   |
+| context             | 8102 | mcp-context                                                                                                |
+| memory              | 8103 | mcp-memory                                                                                                 |
+| decisions (retired) | 8104 | retired (no listener, kept for port numbering continuity)                                                  |
+| brain               | 8105 | mcp-brain                                                                                                  |
+| telegram            | 8106 | mcp-telegram                                                                                               |
+| blowsh              | 8107 | blowsh-singleton (Docker)                                                                                  |
+| planner             | 8108 | mcp-planner                                                                                                |
+| zen-bridge          | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                            |
+| web-shell           | 7681 | web-shell (`ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
 
 `planner` is the capacity-aware, QA-gated planning layer over `tasks/`
 Markdown. It serves the MCP Streamable HTTP endpoint at `/mcp` and a
 standalone dashboard at `/` (plus `/api/status`) on the same loopback
 port. It reads the project given by `PLANNER_PROJECT_ROOT`, falling back
 to the nearest ancestor of its working directory that holds `tasks/`.
+
+### Persistent ACP Daemons (Unix Sockets, not TCP)
+
+Three `systemd --user` units keep ACP agent children alive across Zed SSH drops: `acp-opencode.service`, `acp-agy.service`, and `acp-grok.service`. Each listens on a `0600` Unix socket under `$XDG_RUNTIME_DIR/cognitive-lead-acp/` and is managed via `scripts/acp-hands.sh` (`serve`, attach, `status`, `stop`); see `docs/zed-acp.md`.
 
 ### Code Mode policy (v2 `mcp.servers.<name>.codemode`)
 
@@ -140,7 +144,7 @@ stays loopback-only with no auth at all.
 
 ## Credentials (`.env`) — how the servers read keys
 
-The Python servers (`context`, `memory`, `lint`, `decision`, `brain`) load
+The Python servers (`context`, `memory`, `lint`, `brain`, `planner`) load
 `.env` themselves at import via `mcp_common.env.load_env_files`. Search
 order, **first file holding a key wins**:
 
@@ -169,7 +173,7 @@ install -m 600 /path/to/repo/.env ~/.config/opencode/.env
 ```
 
 After changing any key, restart the affected unit
-(`systemctl --user restart mcp-brain mcp-decision mcp-telegram`).
+(`systemctl --user restart mcp-brain mcp-telegram`).
 
 > Note: this is separate from OpenCode's own `{env:VAR}` forwarding for a
 > managed/daemon server — that concerns variables you want the OpenCode
@@ -177,7 +181,7 @@ After changing any key, restart the affected unit
 
 ## How it works
 
-Each HQ Python server (lint, context, memory, decision, brain, planner) reads
+Each HQ Python server (lint, context, memory, brain, planner) reads
 `MCP_TRANSPORT` from the environment. Default is `streamable-http`
 (singleton default: all callers consume these servers as remote http
 singletons, so an unset variable must not silently drop into stdio while
@@ -224,7 +228,7 @@ Unit files live in `services/`. Install:
 mkdir -p ~/.config/systemd/user
 cp services/mcp-*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-for s in lint context memory decision brain telegram planner; do
+for s in lint context memory brain telegram planner; do
   systemctl --user enable --now mcp-$s
 done
 ```

@@ -18,6 +18,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `compaction.md` — Context compaction and smart-compact usage.
 - `opencode-shell-strategy.md` — Shell execution strategy.
 - `services.md` — Service topology for MCP daemons.
+- `zed-acp.md` — Zed Editor over SSH Remote + persistent ACP daemons (`acp-opencode`, `acp-agy`, `acp-grok`) as the first-class Hands workspace.
 - `setup.md` — Environment setup guide.
 - `telegram-setup.md` — Telegram sync setup.
 - `telegram-message-formatting.md` — Message formatting contract for the Telegram MCP (parse mode, length limit, ZWNJ, topic targeting).

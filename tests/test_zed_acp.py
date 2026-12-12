@@ -571,3 +571,34 @@ def test_acp_daemon_queues_offline_permission_request_never_auto_approves(tmp_pa
             timeout=5,
         )
         daemon_proc.wait(timeout=5)
+
+
+def test_zed_acp_docs_and_llm_txt_sync():
+    """First-class Zed ACP runbook, LLM.txt section, and services doc must stay aligned."""
+    zed_doc = REPO / "docs" / "zed-acp.md"
+    assert zed_doc.is_file(), "docs/zed-acp.md missing"
+    doc_text = zed_doc.read_text(encoding="utf-8")
+    for required in (
+        "acp_daemon.py",
+        "acp-hands.sh",
+        "acp-opencode.service",
+        "acp-agy.service",
+        "acp-grok.service",
+        "60213",
+        "grok --no-auto-update agent --always-approve stdio",
+    ):
+        assert required in doc_text, f"docs/zed-acp.md missing: {required}"
+
+    llm_text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    for required in (
+        "acp-hands.sh",
+        "acp-opencode",
+        "acp-agy",
+        "acp-grok",
+        ".config/zed/settings.json",
+    ):
+        assert required in llm_text, f"LLM.txt missing Zed ACP reference: {required}"
+
+    services_text = (REPO / "docs" / "services.md").read_text(encoding="utf-8")
+    assert "acp-opencode.service" in services_text
+    assert "for s in lint context memory brain telegram planner" in services_text
