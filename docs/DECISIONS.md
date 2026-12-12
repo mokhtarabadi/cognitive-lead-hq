@@ -118,3 +118,12 @@
 - **Decision:** Keep `cursor-hands.mdc` as the shared Hands table, including both deny paths. Reduce `grok-hands.md` to the TUI delta. Do not enable `[features] cursor_hook_entries`.
 - **Consequences:** One full Hands table is in the unified CLI prompt. Agents Window and standalone `cursor-agent` still use the Cursor hook. OpenCode files stay unchanged.
 - **Rollback:** Restore the previous `grok-hands.md` table and the "ignores `.mdc`" sentences in `docs/grok.md` and `docs/cursor.md`.
+
+## [2026-12-12] ADR-018: Drop OpenChamber; disable web-shell in favor of Zed + ACP
+
+- **Context:** OpenChamber ran the web/mobile workspace on top of a managed OpenCode server (`docs/openchamber.md`, LLM.txt §7.8–7.10, the `openchamber.service` boot unit). The Manager approved removing it from repo and host and moving the Hands workspace to Zed with ACP agents; `web-shell.service` (ttyd + tmux) is likewise retired as a service while its repo scripts stay.
+- **Decision:** Delete `docs/openchamber.md` and every active OpenChamber reference in `docs/setup.md`, `docs/conventions.md`, `docs/cursor.md`, `.gitignore`, `services/mcp-brain.service`, `zen-bridge/proxy.py`, and `LLM.txt`; on the host run `openchamber startup disable`, `npm uninstall -g @openchamber/web`, and `systemctl --user disable --now web-shell.service`. Historical records (past ADRs, milestone summaries, `docs/planner-mcp-plan.md`) keep their text.
+- **Consequences:** No boot unit or npm package provides a chat UI anymore; the repo `web-shell` scripts remain for manual use. Personal leftovers outside the repo (`~/.config/openchamber`, `~/openchamber-server-browser`, `~/.secrets/openchamber-ui-password`) were left untouched for the Manager.
+- **Rollback:** Restore the deleted docs/sections from git history, reinstall `@openchamber/web`, re-enable `openchamber startup` and `web-shell.service`.
+
+<!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->

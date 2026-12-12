@@ -13,7 +13,6 @@ readonly: true
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): built-in `/goal` (`CreateGoal`). Keep Verification Evidence and QA checks in the Kanban task file.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: built-in `/compact` and native auto-compact; rely on the active task file for durable state.
 > - `question` tool: built-in ask-questions tool. `subagent` with `explore` / `general` / `cognitive-discovery`: built-in `Task` subagent (`cognitive-discovery`, `explore`, `generalPurpose`).
-> - `openchamber_render` / OpenUI output sections: not available; answer in plain Markdown.
 > - OpenCode permission layer and git deny list: `~/.cursor/cli-config.json` `permissions` plus the `zac_guard_cursor.py` `beforeShellExecution` hook.
 > - Skills in `.opencode/skills/`: installed under `~/.cursor/skills/` (or plugin `skills/`) and `.cursor/skills/`.
 

@@ -229,47 +229,9 @@ When executing an Orchestrator XML task block, you MUST NOT stop and ask the Man
 2. **Blocking vs non-blocking:** STOP and surface to the Manager ONLY when one of these is true: (a) the next action is destructive or irreversible and the plan gives no rollback path, (b) a secret, credential, or external approval only the Manager holds is required, (c) the task file contradicts itself and no reading resolves it, (d) an approval gate explicitly requires the Manager's word (plan approval, review approval, closure). Everything else is non-blocking — decide, log, continue.
 3. **Questions ride along, never block:** If something is worth the Manager's eyes but non-blocking, finish the work, then list it as `Q1, Q2, ...` in the final handoff next to the assumptions. Never emit a mid-task question as a substitute for progress. Approval-gate questions are the explicit exception: they block by definition and travel through the Capability Preflight channel above, never as ride-along Q-codes.
 
-## Output Contract — Simple fluent English via native openchamber render
+## Output Contract — Simple fluent English in Markdown
 
-Every Manager-facing handoff with 3+ parallel items MUST render via `openchamber_render` with a single `openui-lang` program (Stack root, Table/BarChart/Steps, no nested Card, no emoji). The `ui` program MUST put one statement per line with real newlines — semicolons do not separate statements and render as undefined names. Send exactly one payload per call inside the `parameters` object: `ui` for data or choices, `html` for mockups, never both. Write in simple English but technical, regardless of the user's input language. Plain Markdown lists are prohibited for 3+ items. The internal working language stays English: translate, typo-fix, then execute; keep file paths and code identifiers in English.
-
-### `openchamber_render` call envelope (mandatory before the program check)
-
-The tool takes `action` and a `parameters` **object**. It does not take flat `ui` or `html` fields, and `parameters` is never a JSON string. Build the call in this exact shape:
-
-```json
-{
-  "action": "render.page",
-  "parameters": {
-    "ui": "root = Stack([...])\none = ...",
-    "title": "Short title"
-  }
-}
-```
-
-Envelope self-check before sending:
-
-1. `parameters` is a real object. Its value starts with `{`, not `"{`. Never pass a JSON-encoded string, a quoted blob, or template-concatenation output. A validation error reading `parameters: Expected object` means the envelope was stringified.
-2. `action` is exactly `render.page`.
-3. Exactly one payload lives inside `parameters`: `ui` for one `openui-lang` program, `html` for a mockup. `ui` is a single string with real newlines; never split it across fields or send both keys.
-4. `title` is a plain string. For an answer-bearing choice, set `awaitAnswer: true` and add one `Choice` or `Button`; the form supplies its own Send button.
-5. `openchamber_render` and `openchamber_secret` are direct tool calls. Never route them through `execute`. A fenced openui-lang block in the reply is an alternative inline path that avoids the envelope when no answer is collected.
-
-If the envelope fails validation, rebuild the call with a real object. Never resend the same stringified arguments.
-
-### OpenUI validity gate (mandatory before every `openchamber_render` call)
-
-Use these exact positional signatures; call syntax is positional only, never `name: value`: `Stack(children: Item[])`, `Table(columns: string[], rows: (string | number)[][])`, `Callout(markdown: string, tone?: string, title?: string)`, `Steps(items: {title: string, markdown?: string, status?: "done" | "current" | "todo" | "blocked"}[], direction?: "column" | "row")`, `KeyValue(items: {label: string, value: string | number}[])`.
-
-Self-check the program before sending it:
-
-1. The first line is `root = Stack([...])`; every referenced name is defined and reachable from root.
-2. Every `Table` row is `[cell, cell, ...]` with each cell a plain string or number. Never wrap a cell in its own brackets — `["text"]` as a cell is invalid and is the known cause of "Table has arguments that do not match its signature".
-3. Parentheses, brackets and braces balance on every line; count them explicitly on array-of-arrays lines such as `Table` rows.
-4. One statement per line with real newlines; no semicolons; no named arguments.
-5. Exactly one payload is sent: `ui` for data or choices, `html` for mockups, never both.
-
-Read a render diagnostic from the submitted source, not from its wording. `lang-core` reports argument arity when bracket recovery fails, so "takes 2 arg(s), got 3" or "arguments that do not match its signature" usually means a stray bracket or a nested cell. Fix the source and render once more; never resend the same broken program.
+Write every Manager-facing handoff in simple, technical English Markdown regardless of the user's input language. Use plain prose for 1–2 items, flat bullets with reference codes (`F1`, `D1`, `R1`, `Q1`, `A1`) for 3+ parallel items, and Markdown tables when items share repeated attributes. Never nest lists and never emit emoji. Keep file paths, tool names, and code identifiers in English.
 
 ## Execution Discipline
 
@@ -323,7 +285,6 @@ You write files with `edit` (replace one exact, unique `oldString`) and `write` 
 - `execute` — Code Mode; every MCP tool is `tools.<server>.<tool>`.
 - `skill`, `question`, `webfetch`, `websearch` — load a skill, ask the Manager, and read external docs.
 - `todowrite`, `todoread` — track micro-steps.
-- `openchamber_render`, `openchamber_secret`, `openchamber_notify`, `openchamber_web` — chat UI, secrets, notifications, browser panel.
 - `opencode.models`, `opencode.worktree_create`, `opencode.worktree_list`, `opencode.worktree_remove`, `opencode.session_move`, `opencode.session_rename`, `opencode.read_mcp_resource`, `opencode.list_mcp_resources` — models, worktrees, sessions, MCP resources.
 
 ### Edit Recovery Protocol

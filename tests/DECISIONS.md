@@ -59,3 +59,12 @@
 - **Decision:** Add a hermetic recovery suite covering raw equality on strict and semantic reject, truthful block counts, diagnostics, compact transcript pointers, legacy artifacts, fence-corpus parity, and non-executable partial XML.
 - **Consequences:** Future triage changes cannot silently replace raw output or weaken the executability gate; the helper and bridge share one parser contract.
 - **Rollback:** Remove the recovery suite and helper; no production behavior depends on the tests.
+
+## [2026-12-12] ADR-009: Pin OpenChamber/OpenUI removal by absence tests
+
+- **Context:** The OpenChamber removal deletes the render contract, the executor tool line, and `docs/openchamber.md`. Without pinning tests, a later prompt edit could silently reintroduce the retired tools or the old version string.
+- **Decision:** Rewrite the render-contract tests as absence tests over executor, fragment 09, and both shipped prompts; add the five `openchamber_*` names to the phantom-token catalog so every live Markdown surface is scanned; assert `docs/openchamber.md` stays deleted; bump pinned version expectations to 9.100.0.
+- **Consequences:** RED failed on exactly the seven intended assertions before production edits and went GREEN after the purge and regeneration. Any future reintroduction fails offline in `tests/test_prompt_sync.py` or `tests/test_tool_catalog_truth.py`.
+- **Rollback:** Restore the prior positive contract tests and version pins, drop the phantom tokens, and restore the deleted doc.
+
+<!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->

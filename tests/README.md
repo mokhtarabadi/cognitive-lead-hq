@@ -29,6 +29,6 @@ Offline tests must own every path they write. Use the pytest `tmp_path` fixture 
 
 - Offline only: live LLM HTTP paths are never touched in tests.
 - Prompt-sync tests are blocking gates; a drifted `system-prompt.md` must fail.
-- The OpenUI validity gate and the `openchamber_render` call envelope are pinned in both the executor agent and the hands-protocol fragment; removing either side fails the suite.
+- The retired OpenChamber render surface is pinned by absence: prompt-sync and tool-catalog tests fail if any `openchamber_*` tool name or the old render contract returns to a live prompt, agent, or docs surface.
 - Golden files are versioned truth; update them only with the behavior change that justifies the diff.
 - The zen-bridge suite replaces the upstream with a fake response object, so it never spends gateway quota.

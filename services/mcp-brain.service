@@ -10,7 +10,7 @@ Environment=MCP_TRANSPORT=streamable-http
 # Credentials resolve via the bridge's own .env self-load
 # (<server-dir>/.env -> install-root .env -> <cwd>/.env, never
 # overriding real environment). Export BRAIN_* in the environment
-# that launches OpenChamber only if you want env to win over files.
+# of the service unit only if you want env to win over files.
 Restart=always
 RestartSec=3
 

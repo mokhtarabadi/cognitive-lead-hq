@@ -256,7 +256,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if host not in ALLOWED_CONNECT_HOSTS or port not in ALLOWED_CONNECT_PORTS:
             self.send_error(403, "CONNECT target not allowed")
             return
-        # If an upstream HTTP proxy is configured (e.g. ~/.config/openchamber/startup.env),
+        # If an upstream HTTP proxy is configured (e.g. ~/.config/opencode/.env),
         # tunnel through it; otherwise connect directly. Direct-only hosts are
         # honoured via no_proxy so loopback never loops through the proxy.
         pending = None

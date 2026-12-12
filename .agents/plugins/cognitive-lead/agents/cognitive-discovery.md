@@ -18,7 +18,6 @@ commandExecutionPolicy: "off"
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): native `/goal` for the Manager and `update_steps` for steps. The Kanban task file stays the source of truth.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: native `/compact`; you cannot run slash commands, so rely on the task file and ask the Manager once if needed.
 > - `question` tool: `ask_question`. `subagent` with `explore` / `general`: `invoke_subagent` with `self`; `cognitive-discovery` is the read-only agent.
-> - `openchamber_render` / OpenUI output sections: not available; answer in plain Markdown.
 > - OpenCode permission layer and git deny list: the Antigravity `permissions` rules in `settings.json` plus the plugin `zac-guard` PreToolUse hook.
 > - Skills in `.opencode/skills/`: the plugin ships every skill; load the matching one by name.
 

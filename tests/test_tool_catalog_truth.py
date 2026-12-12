@@ -18,7 +18,6 @@ import re
 REPO = Path(__file__).resolve().parent.parent
 EXECUTOR = REPO / "agents" / "cognitive-executor.md"
 DISCOVERY = REPO / "agents" / "cognitive-discovery.md"
-OPENCHAMBER = REPO / "docs" / "openchamber.md"
 
 # Every live instruction surface that a model may read as operating rules.
 SCAN_ROOTS = [
@@ -44,6 +43,11 @@ PHANTOM_TOKENS = (
     "multiedit",
     "str_replace_editor",
     "create_file",
+    "openchamber_render",
+    "openchamber_secret",
+    "openchamber_notify",
+    "openchamber_web",
+    "openchamber_schedule",
 )
 
 
@@ -101,19 +105,18 @@ def test_executor_states_tool_surface():
         assert retired not in text, f"retired tool prose still in executor: {retired}"
 
 
-def test_openchamber_lists_session_tools():
-    """The OpenChamber doc must list what the session exposes and what it does not."""
-    text = _read(OPENCHAMBER)
-    for exposed in (
+def test_openchamber_doc_and_tools_removed():
+    """OpenChamber documentation and session-tool names must stay removed."""
+    assert not (REPO / "docs" / "openchamber.md").exists()
+    text = _read(EXECUTOR)
+    for retired in (
         "openchamber_render",
         "openchamber_secret",
         "openchamber_notify",
         "openchamber_web",
+        "openchamber_schedule",
     ):
-        assert exposed in text, f"exposed tool missing from docs: {exposed}"
-    assert "opencode" in text and "namespace" in text
-    assert "openchamber_schedule" in text
-    assert "Not exposed in this session" in text
+        assert retired not in text, f"retired OpenChamber tool in executor: {retired}"
 
 
 def test_no_scripted_edit_instructions():

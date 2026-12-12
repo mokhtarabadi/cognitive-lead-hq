@@ -179,3 +179,12 @@ Rollback: Restore the Brain-owned automatic-mode overrides and remove the corres
 - **Decision:** Scope `### Context Manifest`, `Tree:`, `Context-Paths:`, and the discovery findings instruction to the automatic MODE block in `09-hands_protocols.md`. The manual MODE discovery execution and summary phases now direct ONE `custom_context.read_source_files` bundle with `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and optional `output_name`, forbid separate tree/graph/signature reports, and require the single-line reply ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` Step 1 of `11-execution_workflow.md` and the manual combined-task halt clauses match. `01-system_version.md` bumps 9.99.0 → 9.99.1; all prompt artifacts were regenerated.
 - **Consequences:** Manual Mode produces one self-contained file and a one-line handoff. Automatic Mode keeps byte-identical discovery manifests and `brain_turn` grounding. A regression test fails if the manual artifact reintroduces manifest wording.
 - **Rollback:** Restore the prior manual blocks in fragments `09` and `11`, restore version 9.99.0, regenerate all artifacts, and drop the regression test.
+
+## [2026-12-12] ADR-020: Remove the manager-facing render contract; version 9.100.0
+
+- **Context:** Fragment 09 carried a `MANAGER-FACING RENDER CONTRACT` paragraph mirroring the executor's OpenChamber render gate. OpenChamber is being dropped repo-wide, so the mirror paragraph and its tokens must leave with it.
+- **Decision:** Delete the render-contract paragraph from `09-hands_protocols.md` (the worked examples now flow straight into the automatic MODE block) and bump `01-system_version.md` 9.99.1 → 9.100.0. Regenerate `system-prompt.md`, the manual artifact, and all stage prompts with the assembler.
+- **Consequences:** Shipped prompts carry the plain-Markdown output contract only; prompt-sync tests pin both the new version and the absence of every retired render token in fragments, executor, and both shipped prompts.
+- **Rollback:** Restore the paragraph and version 9.99.1, regenerate all artifacts, and revert the purge tests.
+
+<!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->

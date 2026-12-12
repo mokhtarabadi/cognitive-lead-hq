@@ -66,11 +66,9 @@ Each unit launches its server via the persistent venv interpreter (`<dir>/.venv/
 > (`brain_turn`).
 > Global installs additionally run `blowsh` + `telegram`.
 
-### Environment: MCP servers vs the managed OpenCode server
+### Environment: MCP servers
 
-Two separate env paths — don't mix them:
-
-**1. MCP servers self-load `.env`.** Each Python server reads
+**MCP servers self-load `.env`.** Each Python server reads
 `<server-dir>/.env` → `<server-dir>/../.env` → `<cwd>/.env` at import
 (first match wins; real process env wins over files; blank = unset). For a
 global install that effective file is **`~/.config/opencode/.env`**; for
@@ -84,26 +82,7 @@ install -m 600 .env ~/.config/opencode/.env
 systemctl --user restart mcp-brain mcp-decision mcp-telegram   # after key changes
 ```
 
-**2. The OpenChamber-managed OpenCode server** inherits the environment of
-the shell that started it. `openchamber startup enable` snapshots that env
-into the service, so export anything you want the OpenCode process itself
-to see (used by `{env:VAR}` forwarding) before enabling:
-
-```bash
-export OPENCHAMBER_UI_PASSWORD="$(cat ~/.secrets/openchamber-ui-password)"
-export OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=false
-openchamber startup enable --port 3005 --host 0.0.0.0
-```
-
-This install binds `0.0.0.0:3005` so other devices can connect. A non-loopback
-bind requires the UI password above; keep
-`OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=false` so OpenChamber's own guard cannot
-be bypassed.
-
-Re-run `openchamber startup enable` after changing any env var. If you run
-OpenCode as your own daemon instead, give that unit an `EnvironmentFile=`
-(e.g. `EnvironmentFile=%h/.config/opencode/.env`) and restart it; the
-manager runs that restart, never the Hands.
+If you run OpenCode as a standalone daemon, give its unit `EnvironmentFile=%h/.config/opencode/.env` and let the Manager restart it.
 
 ## Development Tools
 

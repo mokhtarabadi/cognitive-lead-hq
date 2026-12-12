@@ -16,7 +16,6 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `blowsh-proxy-options.md` — Overview of blowsh egress: direct by default, any HTTP proxy as an opt-in backend.
 - `blowsh-direct-egress.md` — Default mode: no proxy container, direct egress.
 - `compaction.md` — Context compaction and smart-compact usage.
-- `openchamber.md` — OpenChamber session linking guide.
 - `opencode-shell-strategy.md` — Shell execution strategy.
 - `services.md` — Service topology for MCP daemons.
 - `setup.md` — Environment setup guide.

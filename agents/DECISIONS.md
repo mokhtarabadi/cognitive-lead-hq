@@ -295,3 +295,14 @@ Context: Manual courier discovery produced several report files and a `Context-P
 Decision: The executor, discovery agent, and both agent READMEs now bind Manual Mode to ONE `custom_context.read_source_files` bundle (`notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`) and a one-line path-only reply. Automatic Mode keeps the `### Context Manifest`, `Context-Paths`, and `Context-Map` contracts unchanged. Subagent delegation for discovery is scoped to Automatic Mode or an explicit wide map.
 Consequences: One self-contained file travels to the external Brain; no separate tree, graph, or signature reports and no manifest in Manual Mode chat. Prompt-sync tests pin both modes.
 Rollback: Restore the prior fast-path and manifest paragraphs in both agents and the READMEs, then re-run the prompt-sync suite.
+
+## OpenChamber render tools removed from the executor contract
+
+Date: 2026-12-12
+Status: accepted
+Context: The executor's Output Contract required every Manager-facing handoff with 3+ items to render through `openchamber_render` (an `openui-lang` program with a strict call envelope and validity gate). The Manager approved dropping OpenChamber entirely in favor of a Zed + ACP workspace, so the chat-render surface and its four session tools retire with it.
+Decision: Replace the Output Contract with plain technical English Markdown (prose for 1-2 items, flat coded bullets or tables for 3+), delete the `openchamber_render`/`openchamber_secret`/`openchamber_notify`/`openchamber_web` tool-surface line, and pin the absence with regression tests (the `openchamber_*` names join the phantom-token catalog).
+Consequences: Handoffs read as ordinary Markdown in every harness; no render call can fail on envelope or bracket errors again. Prompt-sync and tool-catalog suites fail if any retired token returns to a live surface.
+Rollback: Restore the prior Output Contract block and tool-surface line from git history, remove the phantom tokens and purge tests, regenerate prompts and plugin copies.
+
+<!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->

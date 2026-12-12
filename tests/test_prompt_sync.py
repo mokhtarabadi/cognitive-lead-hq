@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.99.1"
+    assert shipped == "9.100.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -379,50 +379,32 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_99_1():
+def test_shipped_prompt_version_is_9_100_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.99.1" in prompt
+    assert "9.100.0" in prompt
 
 
-def test_openui_validity_gate_in_executor_and_fragment():
-    """The render contract must carry signatures and a pre-render self-check."""
+def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
+    """OpenUI and OpenChamber render contracts must be absent from active surfaces."""
     executor = _read(EXECUTOR)
-    assert (
-        "OpenUI validity gate (mandatory before every `openchamber_render` call)"
-        in executor
-    )
-    assert "`Table(columns: string[], rows: (string | number)[][])`" in executor
-    assert "Never wrap a cell in its own brackets" in executor
-    assert "never `name: value`" in executor
-    assert (
-        "Read a render diagnostic from the submitted source, not from its wording"
-        in executor
-    )
-
     fragment = _read(FRAGMENT_09)
-    assert "MANAGER-FACING RENDER CONTRACT" in fragment
-    assert "`Table(columns: string[], rows: (string | number)[][])`" in fragment
-    assert "never wrap a `Table` cell in brackets" in fragment
-    assert "Arity-style render diagnostics mean a source defect" in fragment
-
-
-def test_render_call_envelope_in_executor_and_fragment():
-    """The tool-call shape must be pinned as strictly as the program itself."""
-    executor = _read(EXECUTOR)
-    assert (
-        "`openchamber_render` call envelope (mandatory before the program check)"
-        in executor
-    )
-    assert '"action": "render.page"' in executor
-    assert "`parameters` is a real object" in executor
-    assert "Never pass a JSON-encoded string" in executor
-    assert "Exactly one payload lives inside `parameters`" in executor
-    assert "Never resend the same stringified arguments" in executor
-
-    fragment = _read(FRAGMENT_09)
-    assert 'Build the `openchamber_render` call as `action: "render.page"`' in fragment
-    assert "with `parameters` as a real object, never a JSON-encoded string" in fragment
-    assert "`parameters: Expected object` validation error" in fragment
+    shipped = _read(SHIPPED)
+    manual = _read(REPO / "system-prompt.manual.md")
+    assert "## Output Contract — Simple fluent English in Markdown" in executor
+    for retired in (
+        "openchamber_render",
+        "openchamber_secret",
+        "openchamber_notify",
+        "openchamber_web",
+        "openui-lang",
+        "MANAGER-FACING RENDER CONTRACT",
+    ):
+        assert retired not in executor, f"retired token in executor: {retired}"
+        assert retired not in fragment, f"retired token in fragment 09: {retired}"
+        assert retired not in shipped, f"retired token in system-prompt.md: {retired}"
+        assert retired not in manual, (
+            f"retired token in system-prompt.manual.md: {retired}"
+        )
 
 
 def test_assembler_output_matches_shipped(tmp_path):
@@ -754,7 +736,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.99.1</system_version>" in manual
+    assert "<system_version>9.100.0</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1372,10 +1354,7 @@ def test_docs_reconcile_dual_mode_switch():
     assert "MODE_LOCKED_MANUAL" in bridge
     assert "Hands invokes brain_turn directly" not in bridge
     assert "MODE: MANUAL — xml-fenced blocks expected" not in bridge
-    versions = (REPO / "docs" / "openchamber.md").read_text(encoding="utf-8")
-    assert "2.4.2" in versions
-    assert "2.8.1" in versions
-    assert "2.9.0" in versions
+    assert not (REPO / "docs" / "openchamber.md").exists()
 
 
 def test_manual_mode_discovery_is_single_file_and_concise():

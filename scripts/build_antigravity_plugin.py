@@ -84,7 +84,6 @@ BANNER = """> **Antigravity platform layer (generated; edit the OpenCode source,
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): native `/goal` for the Manager and `update_steps` for steps. The Kanban task file stays the source of truth.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: native `/compact`; you cannot run slash commands, so rely on the task file and ask the Manager once if needed.
 > - `question` tool: `ask_question`. `subagent` with `explore` / `general`: `invoke_subagent` with `self`; `cognitive-discovery` is the read-only agent.
-> - `openchamber_render` / OpenUI output sections: not available; answer in plain Markdown.
 > - OpenCode permission layer and git deny list: the Antigravity `permissions` rules in `settings.json` plus the plugin `zac-guard` PreToolUse hook.
 > - Skills in `.opencode/skills/`: the plugin ships every skill; load the matching one by name.
 """
@@ -129,7 +128,6 @@ CURSOR_BANNER = """> **Cursor / Grok Build platform layer (generated; edit the O
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): built-in `/goal` (`CreateGoal`). Keep Verification Evidence and QA checks in the Kanban task file.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: built-in `/compact` and native auto-compact; rely on the active task file for durable state.
 > - `question` tool: built-in ask-questions tool. `subagent` with `explore` / `general` / `cognitive-discovery`: built-in `Task` subagent (`cognitive-discovery`, `explore`, `generalPurpose`).
-> - `openchamber_render` / OpenUI output sections: not available; answer in plain Markdown.
 > - OpenCode permission layer and git deny list: `~/.cursor/cli-config.json` `permissions` plus the `zac_guard_cursor.py` `beforeShellExecution` hook.
 > - Skills in `.opencode/skills/`: installed under `~/.cursor/skills/` (or plugin `skills/`) and `.cursor/skills/`.
 """
@@ -224,7 +222,9 @@ def expected_files() -> dict[Path, bytes]:
         if not (skill_dir / "SKILL.md").is_file():
             continue
         skill_md = skill_dir / "SKILL.md"
-        _, skill_body = _split_frontmatter(skill_md.read_text(encoding="utf-8"), skill_md)
+        _, skill_body = _split_frontmatter(
+            skill_md.read_text(encoding="utf-8"), skill_md
+        )
         oversized = len(skill_body.encode("utf-8")) > BODY_LIMIT
         if oversized:
             for rel_in_skill, data in split_skill(skill_md).items():
@@ -439,10 +439,14 @@ def main(argv: list[str]) -> int:
     for root in stale_roots:
         if not root.is_dir():
             continue
-        for directory in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+        for directory in sorted(
+            (p for p in root.rglob("*") if p.is_dir()), reverse=True
+        ):
             if not any(directory.iterdir()):
                 shutil.rmtree(directory)
-    print(f"plugin ({target}): wrote {len(expected)} generated files, removed {len(stale)} stale")
+    print(
+        f"plugin ({target}): wrote {len(expected)} generated files, removed {len(stale)} stale"
+    )
     return 0
 
 
