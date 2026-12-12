@@ -287,6 +287,13 @@ description: Hands for the Cognitive Lead AI HQ in Grok Build Terminal UI. Use w
 ---
 """
 
+GROK_EXECUTOR_AGENT_FRONTMATTER = """---
+name: cognitive-executor
+description: Primary Hands agent for the Cognitive Lead AI HQ. Grok ACP loads this by name because the daemon route ignores --agent-profile and a GROK_AGENT path.
+model: inherit
+---
+"""
+
 GROK_BANNER = """> **Grok Build TUI (`grok`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
@@ -345,6 +352,10 @@ def expected_grok_files() -> dict[Path, bytes]:
     out[GROK_PLUGIN / "agents" / "cognitive-discovery.md"] = (
         f"{GROK_DISCOVERY_FRONTMATTER}\n{GROK_BANNER}\n"
         f"{_body(ROOT / 'agents' / 'cognitive-discovery.md')}"
+    ).encode("utf-8")
+    out[GROK_PLUGIN / "agents" / "cognitive-executor.md"] = (
+        f"{GROK_EXECUTOR_AGENT_FRONTMATTER}\n{GROK_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
     ).encode("utf-8")
     out[GROK_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
         f"{GROK_EXECUTOR_SKILL_FRONTMATTER}\n{GROK_BANNER}\n"

@@ -7,7 +7,7 @@ Ready-to-install adapter bundle for `grok` (the Grok Build Terminal UI binary). 
 - `config.toml.template`: `~/.grok/config.toml` snippet with all 7 singleton MCP servers (`127.0.0.1:8101-8103, 8105-8108`), `[ui] permission_mode = "always-approve"`, and `[permission]` Git write denies.
 - `hooks/zac_guard.json` + `scripts/zac_guard_grok.py`: PascalCase `PreToolUse` hook (`failClosed: true`) reusing `check_git_command` from `zac_guard.py`.
 - `rules/grok-hands.md`: short TUI delta. `grok` 2.0.15 also loads `cursor-hands.mdc`, so this file does not repeat that table.
-- Generated `agents/cognitive-discovery.md`, `skills/cognitive-executor/SKILL.md`, and all 25 unsplit skills.
+- Generated `agents/cognitive-discovery.md`, `agents/cognitive-executor.md` (primary agent), `skills/cognitive-executor/SKILL.md`, and all 25 unsplit skills.
 
 ## Install
 
@@ -18,6 +18,7 @@ cp .agents/plugins/cognitive-lead-grok/scripts/zac_guard*.py ~/.grok/hooks/
 chmod +x ~/.grok/hooks/zac_guard*.py
 cp -r .agents/plugins/cognitive-lead-grok/skills/* ~/.grok/skills/
 cp .agents/plugins/cognitive-lead-grok/agents/cognitive-discovery.md ~/.grok/agents/
+cp .agents/plugins/cognitive-lead-grok/agents/cognitive-executor.md ~/.grok/agents/
 cp .agents/plugins/cognitive-lead-grok/rules/grok-hands.md ~/.grok/rules/
 ```
 

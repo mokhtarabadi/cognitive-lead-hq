@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.101.0] - 2026-12-12
+
 ### Changed
+
+- **Task 471 — Release `v9.101.0` and Milestone 27 archive (2026-12-12):** archived 32 completed tasks (`433`–`470`) into `docs/history/milestone-27-summary.md` and `tasks/archive/`, rolled `[Unreleased]` into `## [9.101.0] - 2026-12-12` (with `prompts/fragments/01-system_version.md` at `9.101.0`), regenerated `system-prompt.md`, `system-prompt.manual.md`, 8 stage artifacts, and 180 multi-harness plugin files, documented ADR-022 in `docs/DECISIONS.md`, and generated executable `/tmp/cognitive-lead-push-release.sh` for manual Manager push/release.
+
+- **Grok default Hands agent (2026-12-12):** the Grok plugin now emits `agents/cognitive-executor.md`, and `config.toml.template` sets `[agent] name = "cognitive-executor"`. ACP `grok agent stdio` loads that discovered name. `--agent-profile` and a `GROK_AGENT` path stay unused on the daemon route. The live `~/.grok/config.toml` and `~/.grok/agents/cognitive-executor.md` match. Restart `acp-grok` before a running child picks it up.
 
 - **Task 470 — Catch-all shell allow for Antigravity and Grok (2026-12-12):** added `command(*)` to `.agents/plugins/cognitive-lead/settings.json.template` and the live `~/.gemini/antigravity-cli/settings.json` allow list, and added a bash `*` allow to `.agents/plugins/cognitive-lead-grok/config.toml.template` so it matches the live `~/.grok/config.toml`. Git add, checkout, commit, and push stay denied. Antigravity still asks for `command(rm -rf)`. Deny beats ask beats allow. Documented in `docs/antigravity.md`, `docs/grok.md`, and ADR-021.
 

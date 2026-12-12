@@ -1,6 +1,11 @@
 # Grok Build Terminal UI configuration for Cognitive Lead AI HQ
 # Merge into ~/.grok/config.toml (do not overwrite existing auth or custom models).
 
+# Daemon route (grok agent stdio) loads this discovered agent by name.
+# A path in GROK_AGENT or --agent-profile does not load on that route.
+[agent]
+name = "cognitive-executor"
+
 [ui]
 permission_mode = "always-approve"
 

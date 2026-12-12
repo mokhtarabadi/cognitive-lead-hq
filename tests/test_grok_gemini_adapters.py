@@ -77,6 +77,11 @@ def test_builder_emits_grok_and_gemini_targets():
     grok_root = ROOT / ".agents" / "plugins" / "cognitive-lead-grok"
     gemini_root = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini"
     assert (grok_root / "agents" / "cognitive-discovery.md") in grok_files
+    executor_agent = grok_root / "agents" / "cognitive-executor.md"
+    assert executor_agent in grok_files
+    executor_head = grok_files[executor_agent].decode("utf-8").split("---", 2)[1]
+    assert "name: cognitive-executor" in executor_head
+    assert "readonly: true" not in executor_head
     assert (grok_root / "skills" / "cognitive-executor" / "SKILL.md") in grok_files
     assert (grok_root / "skills" / "react-vite" / "SKILL.md") in grok_files
     assert (gemini_root / "agents" / "cognitive-discovery.md") in gemini_files
@@ -161,6 +166,7 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
     assert "rules = [" not in grok_text
 
     grok_cfg = tomllib.loads(grok_text)
+    assert grok_cfg["agent"]["name"] == "cognitive-executor"
     rules = grok_cfg["permission"]["rules"]
     assert {"action": "allow", "tool": "write"} in rules
     assert {"action": "allow", "tool": "edit"} in rules
