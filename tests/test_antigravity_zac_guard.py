@@ -112,6 +112,7 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
     allow = tpl["permissions"]["allow"]
     for tool in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
         assert tool in allow, f"missing {tool} in permissions.allow"
+    assert "command(*)" in allow
     for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
         assert f"mcp(cognitive-lead_{srv}/*)" in allow
     assert any(entry.startswith("mcp(cognitive-lead_memory/") for entry in allow)
@@ -119,6 +120,15 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
     deny = tpl["permissions"]["deny"]
     for cmd in ("command(git add)", "command(git checkout)", "command(git commit)", "command(git push)"):
         assert cmd in deny
+    ask = tpl["permissions"]["ask"]
+    assert "command(rm)" in ask
+    assert "command(rm -rf)" in ask
+    assert any(entry.startswith("command(regex:") and "rm" in entry for entry in ask)
+    assert any(
+        entry.startswith("command(regex:") and "add|checkout|commit|push" in entry for entry in deny
+    )
+    assert "command(*)" not in deny
+    assert not any(entry.startswith("command(regex:") for entry in allow)
 
     mcp_cfg = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
     assert mcp_cfg["mcpServers"]["telegram"]["timeoutSeconds"] == 300

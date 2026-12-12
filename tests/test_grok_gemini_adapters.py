@@ -166,6 +166,10 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
     assert {"action": "allow", "tool": "edit"} in rules
     for pat in ("git add*", "git checkout*", "git commit*", "git push*"):
         assert {"action": "deny", "tool": "bash", "pattern": pat} in rules
+    for pat in ("*git *add*", "*git *checkout*", "*git *commit*", "*git *push*"):
+        assert {"action": "deny", "tool": "bash", "pattern": pat} in rules
+    assert {"action": "ask", "tool": "bash", "pattern": "*rm *"} in rules
+    assert {"action": "allow", "tool": "bash", "pattern": "*"} in rules
     assert grok_cfg["mcp_servers"]["telegram"]["tool_timeout_sec"] == 300
 
     gemini_tpl = json.loads(

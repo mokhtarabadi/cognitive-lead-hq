@@ -42,6 +42,38 @@ action = "allow"
 tool = "bash"
 pattern = "git diff*"
 
+# Every other shell command is allowed. Deny still beats ask, which beats
+# this allow. The variant rules cover flag forms and absolute paths.
+[[permission.rules]]
+action = "allow"
+tool = "bash"
+pattern = "*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "*git *add*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "*git *checkout*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "*git *commit*"
+
+[[permission.rules]]
+action = "deny"
+tool = "bash"
+pattern = "*git *push*"
+
+[[permission.rules]]
+action = "ask"
+tool = "bash"
+pattern = "*rm *"
+
 [[permission.rules]]
 action = "allow"
 tool = "read"

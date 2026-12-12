@@ -7,6 +7,7 @@
       "write_file",
       "edit_file",
       "run_command",
+      "command(*)",
       "search_web",
       "invoke_subagent",
       "manage_subagents",
@@ -32,13 +33,16 @@
     ],
     "ask": [
       "mcp(cognitive-lead_memory/delete_memory)",
-      "command(rm -rf)"
+      "command(rm -rf)",
+      "command(rm)",
+      "command(regex:.*\\brm\\b.*)"
     ],
     "deny": [
       "command(git add)",
       "command(git checkout)",
       "command(git commit)",
-      "command(git push)"
+      "command(git push)",
+      "command(regex:.*\\bgit(\\s+-[^\\s]+(\\s+[^\\s]+)?)*\\s+(add|checkout|commit|push)\\b.*)"
     ]
   }
 }
