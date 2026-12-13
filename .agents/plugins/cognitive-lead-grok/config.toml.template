@@ -77,15 +77,21 @@ pattern = "*git *push*"
 [[permission.rules]]
 action = "ask"
 tool = "bash"
-pattern = "*rm *"
+pattern = "rm -rf *"
+
+[[permission.rules]]
+action = "ask"
+tool = "bash"
+pattern = "* rm -rf *"
+
+[[permission.rules]]
+action = "ask"
+tool = "bash"
+pattern = "*/rm -rf *"
 
 [[permission.rules]]
 action = "allow"
 tool = "read"
-
-[[permission.rules]]
-action = "allow"
-tool = "write"
 
 [[permission.rules]]
 action = "allow"

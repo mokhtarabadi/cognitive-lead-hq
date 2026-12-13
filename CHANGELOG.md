@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Task 472 — Grok auto-mode parity for all Hands (2026-12-13):** removed the invalid `tool = "write"` permission rule from `.agents/plugins/cognitive-lead-grok/config.toml.template` and the live `~/.grok/config.toml` (grok 1.0.106 rejects `write` as an unknown variant and skips the rule, verified with `grok inspect` at 15 loaded and 0 skipped), merged the missing `edit` allow rule into the live config so it matches the template, corrected the assertion in `tests/test_grok_gemini_adapters.py`, and documented the behavior in `docs/grok.md`. Grok already launches auto-approved via `--always-approve` (daemon, shell alias, and `[ui] permission_mode`); adding the literal `--permission-mode auto` was probed and rejected because it made grok ask for edits. Parity write probes over ACP stdio showed zero permission requests on grok fresh, `agy`, `opencode`, and grok via the daemon after restarting `acp-grok`.
+
+- **Task 472 amendment — Grok ask rule narrowed to `rm -rf` tokens (2026-12-13):** live battery probes proved the `*rm *` ask glob also fired on `echo confirm done`, so the three token patterns `rm -rf *`, `* rm -rf *`, and `*/rm -rf *` now replace it in `.agents/plugins/cognitive-lead-grok/config.toml.template` and the live `~/.grok/config.toml`, mirroring Antigravity `command(rm -rf)`. Plain `rm -f` cleanup and words containing `rm ` no longer ask in grok ACP or TUI; ZAC git denies are unchanged.
+
 ## [9.101.0] - 2026-12-12
 
 ### Changed
