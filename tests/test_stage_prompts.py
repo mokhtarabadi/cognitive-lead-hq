@@ -691,7 +691,7 @@ def test_brain_turn_serves_the_stage_scoped_prompt(fake_bridge_root, monkeypatch
 
 
 def test_brain_turn_returns_pointer_for_oversized_model_output(
-    fake_bridge_root, monkeypatch
+    fake_bridge_root, monkeypatch, tmp_path
 ):
     """brain_turn must actually stub oversized replies, not just expose the helper.
 
@@ -703,6 +703,8 @@ def test_brain_turn_returns_pointer_for_oversized_model_output(
     _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
     full = fake_bridge_root / "system-prompt.md"
     full.write_text("FULL PROMPT", encoding="utf-8")
+    proj = tmp_path / "proj"
+    (proj / "tasks").mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
     monkeypatch.setenv("BRAIN_SESSIONS_ROOT", str(fake_bridge_root / "sessions"))
     monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
@@ -710,14 +712,17 @@ def test_brain_turn_returns_pointer_for_oversized_model_output(
     holder = {}
     _stub_httpx(monkeypatch, _ok_payload("y" * 30), holder)
     result = bridge.brain_turn(
-        "adversarial QA please", stage="qa", include_bundle=False
+        "adversarial QA please",
+        stage="qa",
+        include_bundle=False,
+        project_root=str(proj),
     )
     assert result["status"] in ("REPORT", "XML_EXTRACTED")
     assert result["output"].startswith("[brain-output]")
     assert result["output_address"]
     path = Path(result["output_address"])
     if not path.is_absolute():
-        path = Path.cwd() / path
+        path = proj / path
     artifact_text = path.read_text(encoding="utf-8", errors="replace")
     assert "y" * 30 in artifact_text
 

@@ -275,3 +275,30 @@ def test_java_package_imports_build_links(tmp_path):
 
 def test_schema_version_is_three():
     assert G.GRAPH_SCHEMA_VERSION == 3
+
+
+def test_regex_mode_java_record_rust_fn_and_pkg_method(tmp_path, monkeypatch):
+    """Explicit CONTEXT_GRAPH_EXTRACTOR=regex extracts Rust fns, Java records, and package-private methods without keywords."""
+    monkeypatch.setenv("CONTEXT_GRAPH_EXTRACTOR", "regex")
+    (tmp_path / "User.java").write_text(
+        "public record User(String name) {}\n", encoding="utf-8"
+    )
+    (tmp_path / "lib.rs").write_text(
+        "pub fn compute<T>(x: T) -> T { x }\npub(crate) async fn helper() {}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "Pkg.java").write_text(
+        "class Pkg { void pkgMethod() { if (true) { return; } } }\n"
+        'String otherPkg(int a) throws Exception { return ""; }\n',
+        encoding="utf-8",
+    )
+    data = _build(tmp_path)
+    by_label = {node["label"]: node for node in data["nodes"]}
+    assert by_label["User"]["kind"] == "class"
+    assert by_label["compute"]["kind"] == "func"
+    assert by_label["helper"]["kind"] == "func"
+    assert "Pkg" in by_label
+    assert "pkgMethod" in by_label
+    assert "otherPkg" in by_label
+    for kw in ("if", "return", "throw", "else"):
+        assert kw not in by_label

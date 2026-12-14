@@ -77,7 +77,10 @@ def test_executor_handoff_uses_requested_language():
     rest = text[start + len("## Output Contract") :]
     end = rest.find("\n## ")
     section = rest if end == -1 else rest[:end]
-    assert "simple English but technical" in section
+    assert (
+        "simple English but technical" in section
+        or "simple, technical English" in section
+    )
     assert re.search(r"regardless of the (?:user's )?input language", section), (
         "the Output Contract lost its input-language independence clause"
     )

@@ -150,3 +150,10 @@
 - **Decision:** Extend `read_source_files` with `notes`, `tree_path`, `tree_depth`, `graph_questions`, `signature_paths`, and `output_name`, compiling all sections into ONE `.md` file. Extract `_render_query_graph_result` and `_render_god_nodes_result` as plain helpers so the bundled graph text is byte-identical to the standalone tools and no graph report is written. Build graph data in memory and normalize its `meta` into the `graph` envelope key so coverage stays honest. Validate `output_name` as a plain filename before any work. Keep every other tool signature, the agent-addressed return text, and the tool registry unchanged.
 - **Consequences:** Manual discovery hands the external Brain one self-contained file and a one-line path reply. Automatic Mode keeps `Context-Paths` and `Context-Map` untouched. Regression tests pin single-file output, traversal rejection, notes/tree-only reports, and prompt-sync parity.
 - **Rollback:** Revert the two helper extractions and the `read_source_files` body, restore the fragment and agent wording, regenerate the prompt, and drop the new tests. No stored graph or report is deleted.
+
+## [2026-12-14] ADR-021: Regex fallback parity for Rust fn, Java record, and package-private Java methods
+
+- **Context:** When `tree-sitter` is absent in minimal runtime or `uv run` test environments, `mcp-context-server/graph.py` falls back to regex symbol extraction, which previously missed Rust `fn`/`pub fn`, Java `record`, and package-private or single-line inline Java methods.
+- **Decision:** Extend `_GRAPH_SYMBOL_RE` with `fn`/`pub(...)` prefixes, add `record` to `_GRAPH_TYPE_RE`, add `_GRAPH_JAVA_PKG_METHOD_RE`, and inspect inline `{ ... }` bodies on `.java` type lines in `_extract_graph_symbols_regex`.
+- **Consequences:** Both AST and regex fallback paths extract Rust functions, Java records, and package-private Java methods consistently without requiring `tree-sitter` at test runtime.
+- **Rollback:** Revert the regex updates in `mcp-context-server/graph.py` (`_GRAPH_SYMBOL_RE`, `_GRAPH_TYPE_RE`, `_GRAPH_JAVA_PKG_METHOD_RE`, and `_extract_graph_symbols_regex`).

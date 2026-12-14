@@ -43,13 +43,13 @@ def test_vector_max_chunks_cap_exists():
 
 
 def test_server_hybrid_uses_cached_model_and_30_cap():
-    """Hybrid must cache model and rank top 30 not 200."""
+    """Hybrid must cache model, rank top 30 (not 200), and avoid zero-hit arbitrary node sampling (ADR-017)."""
     stext = _read(Path("mcp-context-server/server.py"))
     assert "_VEC_MODEL = None" in stext
     assert "_get_vec_model" in stext
-    assert "scored[:30]" in stext
+    assert "cand_nodes = [n for _, n in scored[:30]]" in stext
     assert "scored[:200]" not in stext
-    assert 'data.get("nodes", [])[:30]' in stext
+    assert 'data.get("nodes", [])[:30]' not in stext
 
 
 def test_server_hybrid_import_and_logging():

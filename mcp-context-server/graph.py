@@ -83,8 +83,8 @@ _GRAPH_CODE_EXTS = frozenset(
 
 
 _GRAPH_SYMBOL_RE = re.compile(
-    r"^\s*(?:export\s+|default\s+|public\s+|private\s+|protected\s+|static\s+|async\s+|fun\s+|def\s+|class\s+|interface\s+|type\s+|enum\s+|struct\s+|trait\s+|func(?:tion)?\s+)?"
-    r"(?:class|interface|type|enum|struct|trait|def|fun|func(?:tion)?)\s+([A-Za-z_]\w*)"
+    r"^\s*(?:(?:pub(?:\s*\([^)]*\))?|export|default|public|private|protected|static|async|unsafe|const|fun|fn|def|class|interface|type|enum|struct|trait|func(?:tion)?)\s+)*"
+    r"(?:class|interface|type|enum|struct|trait|def|fun|fn|func(?:tion)?)\s+([A-Za-z_]\w*)"
 )
 
 # Registration-only APIs bind behavior to the first string literal; the callback
@@ -121,7 +121,7 @@ _GRAPH_KT_FUN_RE = re.compile(
 
 
 _GRAPH_TYPE_RE = re.compile(
-    r"^\s*(?:(?:public|private|protected|internal|open|abstract|final|sealed|data|object|export|default)\s+)*(?:class|object|interface)\s+([A-Za-z_]\w*)"
+    r"^\s*(?:(?:public|private|protected|internal|open|abstract|final|sealed|data|object|export|default)\s+)*(?:class|object|interface|record)\s+([A-Za-z_]\w*)"
 )
 
 
@@ -132,6 +132,14 @@ _GRAPH_SWIFT_RE = re.compile(
 
 _GRAPH_JAVA_METHOD_RE = re.compile(
     r"^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default|volatile|transient)\s+)+[\w<>\[\]?.,\s]+\s+(\w+)\s*\("
+)
+
+# Matches package-private or modifier-prefixed Java method declarations (e.g. `void pkgMethod() {}`)
+# without matching control statements or constructor/method calls.
+_GRAPH_JAVA_PKG_METHOD_RE = re.compile(
+    r"^\s*(?:(?:public|private|protected|static|final|synchronized|abstract|native|default)\s+)*"
+    r"(?!(?:return|throw|new|else|case|package|import|class|interface|enum|record)\b)"
+    r"[A-Za-z_][\w<>\[\]?.,]*(?:\s+[A-Za-z_][\w<>\[\]?.,]*)*\s+([A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:\{|throws\b|;)"
 )
 
 
@@ -476,6 +484,18 @@ def _extract_graph_symbols_regex(file_path: Path) -> list[tuple[str, str, int]]:
             m = _GRAPH_TYPE_RE.match(line)
             if m:
                 _push_graph_symbol(out, seen, m.group(1), "class", i)
+                if suffix == ".java" and "{" in line:
+                    inner = line.split("{", 1)[1].rstrip("} \t")
+                    jm = _GRAPH_JAVA_METHOD_RE.match(inner) or _GRAPH_JAVA_PKG_METHOD_RE.match(inner)
+                    if jm and jm.group(1) not in (
+                        "if",
+                        "for",
+                        "while",
+                        "switch",
+                        "catch",
+                        "return",
+                    ):
+                        _push_graph_symbol(out, seen, jm.group(1), "method", i)
                 continue
             m = _GRAPH_SWIFT_RE.match(line)
             if m:
@@ -484,7 +504,9 @@ def _extract_graph_symbols_regex(file_path: Path) -> list[tuple[str, str, int]]:
                 else:
                     _push_graph_symbol(out, seen, m.group(3), "class", i)
                 continue
-            m = _GRAPH_JAVA_METHOD_RE.match(line)
+            m = _GRAPH_JAVA_METHOD_RE.match(line) or (
+                _GRAPH_JAVA_PKG_METHOD_RE.match(line) if suffix == ".java" else None
+            )
             if m and m.group(1) not in (
                 "if",
                 "for",
