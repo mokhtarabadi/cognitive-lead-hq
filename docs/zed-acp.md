@@ -6,15 +6,15 @@ Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this
 
 In raw Zed Remote SSH, the remote server spawns each `agent_servers` entry as a direct stdio subprocess. When Wi-Fi drops, a laptop sleeps, or SSH reconnects, Zed replaces the remote server process and closes stdin on the ACP subprocess (`zed-industries/zed#60213`), killing any in-flight task mid-edit.
 
-To guarantee 100% disconnect survival across all three CLIs, this repository places a stdlib-only Python Unix-socket multiplexer (`scripts/acp_daemon.py`, wrapped by `scripts/acp-hands.sh`) behind three `systemd --user` services:
+To guarantee 100% disconnect survival across all five CLIs, this repository places a stdlib-only Python Unix-socket multiplexer (`scripts/acp_daemon.py`, wrapped by `scripts/acp-hands.sh`) behind five `systemd --user` services:
 
 ```
 Zed Editor (Desktop/Mobile)
   └── SSH Remote (~/.zed_server)
         └── ~/.config/zed/settings.json (agent_servers)
-              └── ~/.config/opencode/scripts/acp-hands.sh <opencode|agy|grok>
+              └── ~/.config/opencode/scripts/acp-hands.sh <opencode|agy|grok|cursor|gemini>
                     └── 0600 Unix Socket ($XDG_RUNTIME_DIR/cognitive-lead-acp/<name>.sock)
-                          └── systemd --user (acp-opencode | acp-agy | acp-grok)
+                          └── systemd --user (acp-opencode | acp-agy | acp-grok | acp-cursor | acp-gemini)
                                 └── scripts/acp_daemon.py serve <name> -- <cli-cmd>
                                       └── Long-lived CLI child + 7 Loopback MCP Singletons
 ```
@@ -23,7 +23,7 @@ Zed Editor (Desktop/Mobile)
 
 1. **Child stdin never closes on SSH drop:** When Zed disconnects, only the thin `attach` socket closes. The `systemd --user` daemon keeps the CLI child's stdin open and sends no `session/cancel`, so the active turn runs to completion on the server.
 2. **Cached `initialize` & desktop-capability stripping:** The daemon caches the child's first `initialize` response (and startup notifications such as Grok's MCP server list) and answers reconnecting Zed clients immediately from cache. Desktop-only `fs` and `terminal` client capabilities are stripped from forwarded `initialize` requests so the server-side CLI always uses its native server filesystem and shell tools.
-3. **Bounded offline FIFO replay (`session/load` / `session/resume`):** While no Zed client is attached, `session/update` notifications buffer per `sessionId` in a bounded FIFO (default 16 MiB, override `ACP_DAEMON_MAX_BUFFER_BYTES`) and replay automatically when Zed reloads or resumes the session.
+3. **Bounded offline FIFO replay (`session/load` / `session/resume`):** While no Zed client is attached, `session/update` notifications buffer per `sessionId` in a bounded FIFO (default 16 MiB, override `ACP_DAEMON_MAX_BUFFER_BYTES`) and replay automatically when Zed reloads or resumes the session. This daemon update replay is separate from agent-side message replay: OpenCode natively replays saved messages only on `session/load`, not on `session/resume` or `session/fork` (per the official OpenCode ACP docs).
 4. **Offline permission queueing (never auto-approves):** If a child emits `session/request_permission` while detached, the daemon queues it until Zed reconnects and completes `initialize`, preserving ZAC and human-in-the-loop safety.
 5. **Non-evicting status inspection:** Running `acp-status` or `~/.config/opencode/scripts/acp-hands.sh status` queries `_acpmux/status` over the socket without evicting an active Zed ACP session.
 
@@ -83,24 +83,36 @@ Zed Remote SSH forwards your desktop settings to the remote host, where **remote
       "command": "/home/mohammad/.config/opencode/scripts/acp-hands.sh",
       "args": ["grok"],
       "env": {}
+    },
+    "Cursor (Hands)": {
+      "type": "custom",
+      "command": "/home/mohammad/.config/opencode/scripts/acp-hands.sh",
+      "args": ["cursor"],
+      "env": {}
+    },
+    "Gemini CLI (Hands)": {
+      "type": "custom",
+      "command": "/home/mohammad/.config/opencode/scripts/acp-hands.sh",
+      "args": ["gemini"],
+      "env": {}
     }
   }
 }
 ```
 
-### 3.3. Verify All Three Persistent Daemons
+### 3.3. Verify All Five Persistent Daemons
 
 ```bash
-systemctl --user is-active acp-opencode acp-agy acp-grok
+systemctl --user is-active acp-opencode acp-agy acp-grok acp-cursor acp-gemini
 ~/.config/opencode/scripts/acp-hands.sh status
 ```
 
-Expected output shows `RUNNING` for `opencode`, `agy`, and `grok` with their active child PIDs and `0600` socket paths.
+Expected output shows `RUNNING` for `opencode`, `agy`, `grok`, `cursor`, and `gemini` with their active child PIDs and `0600` socket paths.
 
 ## 4. Daily Workflow: Zed + External Brain (Google AI Studio)
 
 1. **Open the project in Zed over SSH Remote:** Connect from Zed Desktop or Mobile to the remote server and open `/home/mohammad/cognitive-lead-hq` (or any target project).
-2. **Pick your Hands in Zed's Agent Panel:** Open the Agent Panel selector and choose `OpenCode (Hands)`, `Antigravity (Hands)`, or `Grok Build (Hands)`.
+2. **Pick your Hands in Zed's Agent Panel:** Open the Agent Panel selector and choose `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, or `Gemini CLI (Hands)`.
 3. **Run Manual Mode (`MODE: manual`) with AI Studio:**
    - Load `system-prompt.manual.md` (or use the Prompt Composer web tool) in Google AI Studio.
    - Paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks from AI Studio into the Zed Agent Panel.
@@ -116,8 +128,8 @@ Expected output shows `RUNNING` for `opencode`, `agy`, and `grok` with their act
 
 | Symptom                                        | Check & Fix                                                                                                                                                                  |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Zed reports `cannot connect to ACP daemon`     | Run `systemctl --user status acp-opencode acp-agy acp-grok` and `acp-status`; start any stopped unit with `systemctl --user restart acp-<name>`.                             |
+| Zed reports `cannot connect to ACP daemon`     | Run `systemctl --user status acp-opencode acp-agy acp-grok acp-cursor acp-gemini` and `acp-status`; start any stopped unit with `systemctl --user restart acp-<name>`.                             |
 | Thread shows dead after SSH drop (`zed#60213`) | Check `acp-status` in Zed's terminal (`in_flight=1` means the child is still working; `in_flight=0` means it finished). Run `workspace: reload` in Zed or check `tasks/qa/`. |
 | Inspect raw ACP wire traffic                   | In Zed run `dev: open acp logs`, or check daemon stderr with `journalctl --user -u acp-opencode -n 50 --no-pager`.                                                           |
 
-**Rollback:** Stop and disable the units (`systemctl --user disable --now acp-opencode acp-agy acp-grok`) and point `~/.config/zed/settings.json` directly at `opencode acp`, `agy acp --agent cognitive-executor`, or `grok --no-auto-update agent --always-approve stdio`.
+**Rollback:** Stop and disable the units (`systemctl --user disable --now acp-opencode acp-agy acp-grok acp-cursor acp-gemini`) and point `~/.config/zed/settings.json` directly at `opencode acp`, `agy acp --agent cognitive-executor`, or `grok --no-auto-update agent --always-approve stdio`.
