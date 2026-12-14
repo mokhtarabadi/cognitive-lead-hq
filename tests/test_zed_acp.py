@@ -218,9 +218,49 @@ def test_wrapper_syntax_and_dry_run_modes():
     assert bad.stderr.strip() != ""
 
 
+def test_wrapper_all_eight_harnesses_and_missing_binary_guard(tmp_path):
+    """Dry-run resolves all 8 targets and missing binaries fail with exit 2 and empty stdout."""
+    env = dict(os.environ)
+    env["CL_DRY_RUN"] = "1"
+    expected_cmds = {
+        "opencode": "opencode acp",
+        "agy": "agy acp --agent cognitive-executor",
+        "grok": "grok --no-auto-update agent --always-approve stdio",
+        "cursor": "cursor-agent acp",
+        "gemini": "gemini --acp --approval-mode auto_edit",
+        "claude": "claude-agent-acp",
+        "codex": "codex-acp",
+        "muse": "muse-code-acp",
+    }
+    for target, expected in expected_cmds.items():
+        proc = subprocess.run(
+            ["bash", str(WRAPPER), "serve", target],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert expected in proc.stdout
+
+    minimal_env = {
+        "PATH": "/bin:/usr/bin",
+        "HOME": str(tmp_path),
+        "CL_DRY_RUN": "0",
+    }
+    missing = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "claude"],
+        capture_output=True,
+        text=True,
+        env=minimal_env,
+    )
+    assert missing.returncode == 2
+    assert missing.stdout == ""
+    assert "ERROR: claude-agent-acp is not installed in PATH" in missing.stderr
+
+
 def test_systemd_units_and_zed_template_contract():
-    """All three ACP systemd units and zed/settings.json.template follow HQ contracts."""
-    for name in ("opencode", "agy", "grok"):
+    """All five active ACP systemd units and zed/settings.json.template follow HQ contracts."""
+    for name in ("opencode", "agy", "grok", "cursor", "gemini"):
         unit = SERVICES_DIR / f"acp-{name}.service"
         assert unit.is_file(), f"missing unit: {unit}"
         body = unit.read_text(encoding="utf-8")
@@ -238,11 +278,15 @@ def test_systemd_units_and_zed_template_contract():
         "OpenCode (Hands)",
         "Antigravity (Hands)",
         "Grok Build (Hands)",
+        "Cursor (Hands)",
+        "Gemini CLI (Hands)",
     }
     expected_args = {
         "OpenCode (Hands)": ["opencode"],
         "Antigravity (Hands)": ["agy"],
         "Grok Build (Hands)": ["grok"],
+        "Cursor (Hands)": ["cursor"],
+        "Gemini CLI (Hands)": ["gemini"],
     }
     for label, args in expected_args.items():
         entry = servers[label]

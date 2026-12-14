@@ -125,4 +125,4 @@ Unofficial OpenCode OAuth bridges (`opencode-antigravity-auth`, Antigravity API 
 
 ## Next targets
 
-The goal is one repo that installs into OpenCode, Antigravity, Grok Build, and Cursor. Antigravity plugins can coexist with `.cursor-plugin/` and `.claude-plugin/` manifests, so Cursor can reuse the same skills, agents, and rules later. Grok Build is not documented here yet.
+The goal is one repo that installs into OpenCode (`.agents/plugins/cognitive-lead-opencode/`), Antigravity (`.agents/plugins/cognitive-lead/`), Cursor (`.agents/plugins/cognitive-lead-cursor/`), Grok Build (`.agents/plugins/cognitive-lead-grok/`), and Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`), plus scaffolded future targets (`cognitive-lead-claude`, `cognitive-lead-codex`, `cognitive-lead-muse`). `scripts/build_antigravity_plugin.py` manages all 8 harnesses through `HARNESS_REGISTRY` and enforces globally unique manifest names. See `docs/zed-acp.md` for persistent ACP daemon setup.

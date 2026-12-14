@@ -1,6 +1,6 @@
 # Zed Editor + Persistent ACP Daemons (First-Class Hands Workspace)
 
-Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with the External Brain in Google AI Studio (`MODE: manual` in `.opencode/cognitive-mode.json`). All three coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), and Grok Build (`grok`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 7 loopback MCP singletons (`127.0.0.1:8101–8103, 8105–8108`), and Zero-Autonomous-Commit (ZAC) enforcement.
+Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with the External Brain in Google AI Studio (`MODE: manual` in `.opencode/cognitive-mode.json`). All five active coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), Grok Build (`grok`), Cursor (`cursor-agent`), and Gemini CLI (`gemini`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 7 loopback MCP singletons (`127.0.0.1:8101–8103, 8105–8108`), and Zero-Autonomous-Commit (ZAC) enforcement. Three additional harnesses (`Claude Code`, `OpenAI Codex`, and `Muse Code`) are scaffolded in `scripts/acp-hands.sh` and `.agents/plugins/`.
 
 ## 1. Why Persistent ACP Daemons Are Required (`zed-industries/zed#60213`)
 
@@ -27,13 +27,23 @@ Zed Editor (Desktop/Mobile)
 4. **Offline permission queueing (never auto-approves):** If a child emits `session/request_permission` while detached, the daemon queues it until Zed reconnects and completes `initialize`, preserving ZAC and human-in-the-loop safety.
 5. **Non-evicting status inspection:** Running `acp-status` or `~/.config/opencode/scripts/acp-hands.sh status` queries `_acpmux/status` over the socket without evicting an active Zed ACP session.
 
-## 2. Three Switchable ACP Hands Matrix
+## 2. Five Active Switchable ACP Hands Matrix
 
 | Zed Agent Panel Name  | `systemd --user` Unit  | Underlying Persistent Command                        | `cognitive-executor` & MCP Binding                                                                                                            | ZAC Defense Layer                                                                                                                                          |
 | --------------------- | ---------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OpenCode (Hands)`    | `acp-opencode.service` | `opencode acp`                                       | `default_agent: "cognitive-executor"` in repo and global `opencode.json`; 7 remote MCP singletons                                             | OpenCode V2 `permissions` shell deny (`git add/checkout/commit/push`)                                                                                      |
+| `OpenCode (Hands)`    | `acp-opencode.service` | `opencode acp`                                       | `default_agent: "cognitive-executor"` in repo, `.agents/plugins/cognitive-lead-opencode/`, and global `opencode.json`; 7 remote MCP singletons | OpenCode V2 `permissions` shell deny (`git add/checkout/commit/push`)                                                                                      |
 | `Antigravity (Hands)` | `acp-agy.service`      | `agy acp --agent cognitive-executor`                 | Explicit `--agent cognitive-executor` from `.agents/plugins/cognitive-lead/`                                                                  | `~/.gemini/antigravity-cli/settings.json` `permissions.deny` + plugin `zac_guard.py` `PreToolUse` hook (omits `--dangerously-skip-permissions` by default) |
 | `Grok Build (Hands)`  | `acp-grok.service`     | `grok --no-auto-update agent --always-approve stdio` | `[agent] name = "cognitive-executor"` plus `~/.grok/agents/cognitive-executor.md`. The daemon route ignores `--agent-profile` and a `GROK_AGENT` path. Rules stay `.cursor/rules/cursor-hands.mdc`, `~/.grok/rules/grok-hands.md`, and `AGENTS.md` | `PreToolUse` hook `zac_guard_grok.py` (`failClosed: true`) + `[[permission.rules]]` in `~/.grok/config.toml`                                               |
+| `Cursor (Hands)`      | `acp-cursor.service`   | `cursor-agent acp`                                   | Generated `agents/cognitive-executor.md` + `cognitive-discovery.md` in `.agents/plugins/cognitive-lead-cursor/` (`name: "cognitive-lead-cursor"`) and `~/.cursor/agents/`; `mcp.json` | `~/.cursor/cli-config.json` `permissions.deny` + `beforeShellExecution` hook `zac_guard_cursor.py`                                                         |
+| `Gemini CLI (Hands)`  | `acp-gemini.service`   | `gemini --acp --approval-mode auto_edit`             | `.agents/plugins/cognitive-lead-gemini/` (`name: "cognitive-lead-gemini"`) with `agents/cognitive-executor.md` + `cognitive-discovery.md`; `mcpServers` | Extension `policies/zac.toml` (`priority = 999`) + `BeforeTool` hook `zac_guard_gemini.py` + `excludeTools`                                                |
+
+### 2.1. Scaffolded Future ACP Targets (`scripts/acp-hands.sh`)
+
+| Target Flag | Plugin Bundle                            | Official ACP Adapter Command                         | Install Hint                                               |
+| ----------- | ---------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| `claude`    | `.agents/plugins/cognitive-lead-claude/` | `claude-agent-acp`                                   | `npm install -g @agentclientprotocol/claude-agent-acp`     |
+| `codex`     | `.agents/plugins/cognitive-lead-codex/`  | `codex-acp`                                          | `npm install -g @agentclientprotocol/codex-acp`            |
+| `muse`      | `.agents/plugins/cognitive-lead-muse/`   | `muse-code-acp`                                      | Install `muse-code-acp` in `PATH`                          |
 
 ## 3. Global Installation & Remote Zed Setup
 
@@ -44,9 +54,9 @@ mkdir -p ~/.config/opencode/scripts ~/.config/systemd/user
 cp scripts/acp_daemon.py scripts/acp-hands.sh ~/.config/opencode/scripts/
 chmod +x ~/.config/opencode/scripts/acp_daemon.py ~/.config/opencode/scripts/acp-hands.sh
 
-cp services/acp-opencode.service services/acp-agy.service services/acp-grok.service ~/.config/systemd/user/
+cp services/acp-opencode.service services/acp-agy.service services/acp-grok.service services/acp-cursor.service services/acp-gemini.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now acp-opencode.service acp-agy.service acp-grok.service
+systemctl --user enable --now acp-opencode.service acp-agy.service acp-grok.service acp-cursor.service acp-gemini.service
 ```
 
 ### 3.2. Configure Remote `~/.config/zed/settings.json`

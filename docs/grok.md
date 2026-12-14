@@ -1,6 +1,6 @@
 # Grok Build Terminal UI (`grok`) as a Hands
 
-Grok Build Terminal UI (`grok`) runs as a Hands alongside OpenCode, Antigravity, Cursor (`agent`), and Gemini CLI (`gemini`). No OpenCode file is modified.
+Grok Build Terminal UI (`grok`) runs as a Hands alongside OpenCode, Antigravity, Cursor (`cursor-agent`), and Gemini CLI (`gemini`). Its plugin bundle `.agents/plugins/cognitive-lead-grok/plugin.json` declares `"name": "cognitive-lead-grok"` and `"defaultAgent": "cognitive-executor"`. No OpenCode file is modified.
 
 Docs checked 2026-12-09 against `docs.grok.com/build/{overview,features/skills-plugins-marketplaces,features/permissions,agents-window/rules,agents-window/skills}` and the installed user guide `12-project-rules.md` for `grok 2.0.15`. That binary loads `*.mdc` in `.cursor/rules/` when Cursor rule compatibility is on.
 

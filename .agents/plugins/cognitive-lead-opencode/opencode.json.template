@@ -1,0 +1,71 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "cognitive-executor",
+  "mcp": {
+    "context": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8102/mcp",
+      "enabled": true,
+      "timeout": 120000
+    },
+    "memory": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8103/mcp",
+      "enabled": true,
+      "timeout": 30000
+    },
+    "lint": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8101/mcp",
+      "enabled": true,
+      "timeout": 30000
+    },
+    "brain": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8105/mcp",
+      "enabled": true,
+      "timeout": 1800000
+    },
+    "web": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8107/mcp",
+      "enabled": true,
+      "timeout": 60000
+    },
+    "telegram": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8106/mcp",
+      "enabled": true,
+      "timeout": 300000
+    },
+    "planner": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8108/mcp",
+      "enabled": true,
+      "timeout": 30000
+    }
+  },
+  "permission": {
+    "bash": {
+      "*": "allow",
+      "git add*": "deny",
+      "git checkout*": "deny",
+      "git commit*": "deny",
+      "git push*": "deny",
+      "*git *add*": "deny",
+      "*git *checkout*": "deny",
+      "*git *commit*": "deny",
+      "*git *push*": "deny",
+      "rm -rf *": "ask"
+    },
+    "custom_context_*": "allow",
+    "project_memory_*": "allow",
+    "delete_memory": "ask",
+    "lint_*": "allow",
+    "bundle_tasks": "allow",
+    "blowsh_*": "allow",
+    "telegram_*": "allow",
+    "brain_turn": "allow",
+    "planner_*": "allow"
+  }
+}

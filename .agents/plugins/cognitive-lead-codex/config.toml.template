@@ -1,0 +1,24 @@
+# OpenAI Codex CLI configuration template for Cognitive Lead AI HQ (~/.codex/config.toml)
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+
+[mcp_servers.context]
+url = "http://127.0.0.1:8102/mcp"
+
+[mcp_servers.memory]
+url = "http://127.0.0.1:8103/mcp"
+
+[mcp_servers.lint]
+url = "http://127.0.0.1:8101/mcp"
+
+[mcp_servers.brain]
+url = "http://127.0.0.1:8105/mcp"
+
+[mcp_servers.web]
+url = "http://127.0.0.1:8107/mcp"
+
+[mcp_servers.telegram]
+url = "http://127.0.0.1:8106/mcp"
+
+[mcp_servers.planner]
+url = "http://127.0.0.1:8108/mcp"

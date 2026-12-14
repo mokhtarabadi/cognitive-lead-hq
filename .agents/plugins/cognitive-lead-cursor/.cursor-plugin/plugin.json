@@ -1,10 +1,10 @@
 {
-  "name": "cognitive-lead",
+  "name": "cognitive-lead-cursor",
   "version": "0.1.0",
-  "description": "Runs Cursor (and Grok Build) as a Hands for the Cognitive Lead AI HQ: MCP servers, executor skill, discovery subagent, ZAC hook, and rules.",
+  "description": "Runs Cursor CLI (cursor-agent and cursor-agent acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor and cognitive-discovery agents, 25+1 skills, ZAC hook, and rules.",
   "author": {
     "name": "Mohammad Mokhtarabadi"
   },
   "license": "MIT",
-  "keywords": ["cognitive-lead", "hands", "mcp", "kanban"]
+  "keywords": ["cognitive-lead", "cursor", "hands", "mcp", "acp", "kanban"]
 }

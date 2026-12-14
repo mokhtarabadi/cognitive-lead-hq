@@ -17,6 +17,18 @@
       "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
       "args": ["grok"],
       "env": {}
+    },
+    "Cursor (Hands)": {
+      "type": "custom",
+      "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
+      "args": ["cursor"],
+      "env": {}
+    },
+    "Gemini CLI (Hands)": {
+      "type": "custom",
+      "command": "/ABSOLUTE_HOME/.config/opencode/scripts/acp-hands.sh",
+      "args": ["gemini"],
+      "env": {}
     }
   }
 }

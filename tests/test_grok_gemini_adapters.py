@@ -29,6 +29,7 @@ ALIASES = ROOT / "scripts" / "shell-aliases.sh"
 def _load(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -288,3 +289,114 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
     )
     assert gemini_tpl["general"]["defaultApprovalMode"] == "auto_edit"
     assert gemini_tpl["security"]["folderTrust"]["enabled"] is False
+
+
+def test_harness_registry_manifest_uniqueness_and_negative_cases(tmp_path):
+    """All 8 HARNESS_REGISTRY manifests validate cleanly and negative drift/collision/JSON errors trigger."""
+    builder = _load(ROOT / "scripts" / "build_antigravity_plugin.py", "build_plugin")
+    all_specs = list(builder.HARNESS_REGISTRY.values())
+    assert len(all_specs) == 8
+    assert builder.validate_manifests(all_specs) == []
+
+    expected_names = {
+        "cognitive-lead",
+        "cognitive-lead-opencode",
+        "cognitive-lead-cursor",
+        "cognitive-lead-grok",
+        "cognitive-lead-gemini",
+        "cognitive-lead-claude",
+        "cognitive-lead-codex",
+        "cognitive-lead-muse",
+    }
+    assert {s.expected_manifest_name for s in all_specs} == expected_names
+
+    for spec in all_specs:
+        if spec.tier == "active":
+            assert (spec.plugin_dir / "agents" / "cognitive-executor.md").is_file()
+
+    # Negative 1: manifest name drift
+    drift_dir = tmp_path / "drift"
+    drift_dir.mkdir()
+    (drift_dir / "plugin.json").write_text('{"name": "wrong-name"}', encoding="utf-8")
+    drift_spec = builder.HarnessSpec(
+        harness_id="drift",
+        plugin_dir=drift_dir,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="expected-name",
+        cli_entrypoint="x",
+        acp_entrypoint="x acp",
+        tier="scaffold",
+        generator=lambda: {},
+        stale_roots=(),
+    )
+    orig_registry = dict(builder.HARNESS_REGISTRY)
+    try:
+        builder.HARNESS_REGISTRY["drift_test"] = drift_spec
+        errs = builder.validate_manifests([drift_spec])
+        assert any("MANIFEST_NAME_DRIFT" in e for e in errs)
+
+        # Negative 2: duplicate manifest name collision
+        (drift_dir / "plugin.json").write_text(
+            '{"name": "cognitive-lead-cursor"}', encoding="utf-8"
+        )
+        errs_col = builder.validate_manifests([drift_spec])
+        assert any("MANIFEST_COLLISION" in e for e in errs_col)
+
+        # Negative 3: invalid JSON
+        (drift_dir / "plugin.json").write_text("{bad json", encoding="utf-8")
+        errs_json = builder.validate_manifests([drift_spec])
+        assert any("MANIFEST_INVALID_JSON" in e for e in errs_json)
+    finally:
+        builder.HARNESS_REGISTRY.clear()
+        builder.HARNESS_REGISTRY.update(orig_registry)
+
+
+def test_claude_zac_guard_denies_git_writes_allows_mv_and_fails_closed():
+    """Claude Code ZAC guard denies git writes (exit 2), allows git mv/status, and fails closed."""
+    claude_guard = (
+        ROOT
+        / ".agents"
+        / "plugins"
+        / "cognitive-lead-claude"
+        / "scripts"
+        / "zac_guard_claude.py"
+    )
+    mod = _load(claude_guard, "zac_guard_claude")
+    for cmd in (
+        "git add .",
+        "git checkout -b x",
+        "git commit -m x",
+        "git push",
+        "git -C /tmp push",
+    ):
+        code, out, err = mod.decide_claude(
+            {"tool_name": "Bash", "tool_input": {"command": cmd}}
+        )
+        assert code == 2
+        assert out["decision"] == "deny"
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "Zero-Autonomous-Commit" in err
+
+    for allowed in ("git mv a b", "git status"):
+        code, out, err = mod.decide_claude(
+            {"tool_name": "Bash", "tool_input": {"command": allowed}}
+        )
+        assert code == 0
+        assert out["decision"] == "allow"
+        assert err == ""
+
+    # Fail-closed on malformed JSON via subprocess and non-dict tool_input
+    code_bad, out_bad, _ = mod.decide_claude(
+        {"tool_name": "Bash", "tool_input": "not-a-dict"}
+    )
+    assert code_bad == 2
+    assert out_bad["decision"] == "deny"
+
+    proc = subprocess.run(
+        [sys.executable, str(claude_guard)],
+        input="{malformed",
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 2
+    assert json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"

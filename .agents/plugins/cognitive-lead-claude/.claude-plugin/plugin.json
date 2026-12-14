@@ -1,0 +1,10 @@
+{
+  "name": "cognitive-lead-claude",
+  "version": "0.1.0",
+  "description": "Runs Claude Code (claude CLI and @agentclientprotocol/claude-agent-acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor default agent, cognitive-discovery subagent, 25 HQ skills, and PreToolUse ZAC hook.",
+  "author": {
+    "name": "Mohammad Mokhtarabadi"
+  },
+  "license": "MIT",
+  "keywords": ["cognitive-lead", "claude-code", "hands", "mcp", "acp", "kanban"]
+}

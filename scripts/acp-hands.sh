@@ -3,10 +3,14 @@
 # Cognitive Lead AI HQ — PATH-safe ACP launcher for Zed agent_servers and systemd daemons.
 #
 # Usage:
-#   scripts/acp-hands.sh <opencode|agy|grok>        Attach stdio to the running ACP daemon socket.
-#   scripts/acp-hands.sh serve <opencode|agy|grok>  Run the persistent ACP daemon (used by systemd).
-#   scripts/acp-hands.sh status [name] [--json]     Inspect daemon status without evicting clients.
-#   scripts/acp-hands.sh stop <opencode|agy|grok>   Stop one persistent ACP daemon gracefully.
+#   scripts/acp-hands.sh <opencode|agy|grok|cursor|gemini|claude|codex|muse>
+#       Attach stdio to the running ACP daemon socket.
+#   scripts/acp-hands.sh serve <opencode|agy|grok|cursor|gemini|claude|codex|muse>
+#       Run the persistent ACP daemon (used by systemd).
+#   scripts/acp-hands.sh status [name] [--json]
+#       Inspect daemon status without evicting clients.
+#   scripts/acp-hands.sh stop <opencode|agy|grok|cursor|gemini|claude|codex|muse>
+#       Stop one persistent ACP daemon gracefully.
 #
 # Set CL_DRY_RUN=1 to print the resolved command without executing it.
 
@@ -43,6 +47,18 @@ _cl_exec() {
 	exec "$@"
 }
 
+_cl_require_binary() {
+	local bin_name="$1"
+	local install_hint="$2"
+	if [[ "${CL_DRY_RUN:-0}" == "1" ]]; then
+		return 0
+	fi
+	if ! command -v "$bin_name" >/dev/null 2>&1; then
+		printf 'ERROR: %s is not installed in PATH (%s)\n' "$bin_name" "$install_hint" >&2
+		return 2
+	fi
+}
+
 _cl_serve_target() {
 	local target="${1:-}"
 	local -a child_cmd=()
@@ -63,8 +79,31 @@ _cl_serve_target() {
 		# agent-level --always-approve must precede stdio. Keeps stdout JSON-RPC pure.
 		child_cmd=(grok --no-auto-update agent --always-approve stdio)
 		;;
+	cursor)
+		# Require standalone cursor-agent binary because ~/.local/bin/agent is symlinked to grok on unified hosts.
+		_cl_require_binary "cursor-agent" "install Cursor CLI (cursor-agent) in PATH"
+		child_cmd=(cursor-agent acp)
+		;;
+	gemini)
+		# Gemini CLI 0.73.0+ uses native --acp and Tier 1 auto_edit approval mode while
+		# extension policies/zac.toml (priority 999) + BeforeTool hook enforce ZAC denies.
+		export GEMINI_FORCE_FILE_STORAGE="${GEMINI_FORCE_FILE_STORAGE:-true}"
+		child_cmd=(gemini --acp --approval-mode "${ACP_GEMINI_APPROVAL_MODE:-auto_edit}")
+		;;
+	claude)
+		_cl_require_binary "claude-agent-acp" "npm install -g @agentclientprotocol/claude-agent-acp"
+		child_cmd=(claude-agent-acp)
+		;;
+	codex)
+		_cl_require_binary "codex-acp" "npm install -g @agentclientprotocol/codex-acp"
+		child_cmd=(codex-acp)
+		;;
+	muse)
+		_cl_require_binary "muse-code-acp" "install muse-code-acp adapter in PATH"
+		child_cmd=(muse-code-acp)
+		;;
 	*)
-		printf 'ERROR: unsupported ACP target: %s (expected opencode, agy, or grok)\n' "$target" >&2
+		printf 'ERROR: unsupported ACP target: %s (expected opencode, agy, grok, cursor, gemini, claude, codex, or muse)\n' "$target" >&2
 		return 2
 		;;
 	esac
@@ -74,7 +113,7 @@ _cl_serve_target() {
 _cl_setup_path
 
 case "${1:-}" in
-opencode | agy | grok)
+opencode | agy | grok | cursor | gemini | claude | codex | muse)
 	_cl_exec python3 "$DAEMON_PY" attach "$1"
 	;;
 serve)
@@ -88,7 +127,7 @@ status)
 stop)
 	shift
 	case "${1:-}" in
-	opencode | agy | grok)
+	opencode | agy | grok | cursor | gemini | claude | codex | muse)
 		_cl_exec python3 "$DAEMON_PY" stop "$1"
 		;;
 	*)
@@ -98,7 +137,7 @@ stop)
 	esac
 	;;
 *)
-	printf 'Usage: %s <opencode|agy|grok|serve <target>|status [target]|stop <target>>\n' "$0" >&2
+	printf 'Usage: %s <opencode|agy|grok|cursor|gemini|claude|codex|muse|serve <target>|status [target]|stop <target>>\n' "$0" >&2
 	exit 2
 	;;
 esac

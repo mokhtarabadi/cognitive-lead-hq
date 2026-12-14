@@ -15,7 +15,7 @@ Docs checked 2026-12-08: `cursor.com/docs/{plugins,subagents,cli/mcp,cli/using,m
 | Protocol and tool-name mapping        | Always-on rule `cursor-hands.mdc`                                                                                                                                                                                                                                                                      | Loaded from `.cursor/rules/` or `--plugin-dir`                          |
 | Root rules                            | `AGENTS.md` is read natively                                                                                                                                                                                                                                                                           | Already active                                                          |
 
-Important surface note: Cursor's `agent` CLI has no primary-agent `--agent` flag; `agents/*.md` are subagents. Keep the Cognitive Executor contract active via `cursor-hands.mdc` (`alwaysApply: true`), `AGENTS.md`, or by attaching `/cognitive-executor` as a Custom Mode (`Alt+Enter`). Also keep `~/.agents/skills/` absent so OpenCode keeps its single writable global skill root (`~/.config/opencode/skills/`); global Cursor skills live in `~/.cursor/skills/`.
+Important surface note: On unified hosts where `~/.local/bin/agent` is symlinked to `~/.grok/bin/agent`, invoke Cursor explicitly via `cursor-agent` (the persistent ACP unit `services/acp-cursor.service` runs `cursor-agent acp` via `scripts/acp-hands.sh serve cursor`). The Cursor plugin manifest `.agents/plugins/cognitive-lead-cursor/.cursor-plugin/plugin.json` uses the unique name `"cognitive-lead-cursor"` and ships both `agents/cognitive-executor.md` and `agents/cognitive-discovery.md` alongside `skills/cognitive-executor/SKILL.md`. Keep the Cognitive Executor contract active via `cursor-hands.mdc` (`alwaysApply: true`), `AGENTS.md`, `agents/cognitive-executor.md`, or by attaching `/cognitive-executor` as a Custom Mode (`Alt+Enter`). Also keep `~/.agents/skills/` absent so OpenCode keeps its single writable global skill root (`~/.config/opencode/skills/`); global Cursor skills live in `~/.cursor/skills/`.
 
 ## OpenCode plugins versus native Cursor features
 
@@ -40,6 +40,7 @@ cp .agents/plugins/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
 chmod +x ~/.cursor/hooks/zac_guard*.py
 cp -r .agents/plugins/cognitive-lead-cursor/skills/* ~/.cursor/skills/
 cp .agents/plugins/cognitive-lead-cursor/agents/cognitive-discovery.md ~/.cursor/agents/
+cp .agents/plugins/cognitive-lead-cursor/agents/cognitive-executor.md ~/.cursor/agents/
 cp .agents/plugins/cognitive-lead-cursor/rules/cursor-hands.mdc ~/.cursor/rules/
 ```
 

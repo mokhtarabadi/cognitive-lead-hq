@@ -8,10 +8,11 @@ Docs checked 2026-12-08: `geminicli.com/docs/{extensions/reference,tools/mcp-ser
 
 | Need                                  | Gemini CLI mechanism                                                                                                                                                                                                                                                                                | Status                                                                             |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Extension bundle                      | `.agents/plugins/cognitive-lead-gemini/` (`gemini-extension.json`), linked into `~/.gemini/extensions/cognitive-lead`                                                                                                                                                                               | Ready (`gemini extensions link`)                                                   |
+| Extension bundle                      | `.agents/plugins/cognitive-lead-gemini/` (`gemini-extension.json`, `"name": "cognitive-lead-gemini"`), linked into `~/.gemini/extensions/cognitive-lead-gemini` | Ready (`gemini extensions link`) |
+| Persistent ACP daemon                 | `services/acp-gemini.service` via `scripts/acp-hands.sh serve gemini` (`gemini --acp --approval-mode auto_edit`)                                                    | Ready (`acp-gemini.service`)     |
 | MCP servers                           | `mcpServers` in `gemini-extension.json` using Streamable HTTP `httpUrl` (`127.0.0.1:8101-8103, 8105-8108`, `trust: true`)                                                                                                                                                                           | Ready (`mcp_<server>_<tool>`)                                                      |
 | Skills (25 HQ + `cognitive-executor`) | Extension `skills/` only (single carrier)                                                                                                                                                                                                                                                           | Keep `~/.agents/skills/` absent; no `~/.gemini/skills` copy                        |
-| Read-only subagent                    | `agents/cognitive-discovery.md` inside the extension (`kind: local`, read-only tools)                                                                                                                                                                                                               | Generated from `agents/cognitive-discovery.md`                                     |
+| Read-only subagent & executor parity  | `agents/cognitive-discovery.md` (`kind: local`, read-only tools) and `agents/cognitive-executor.md` inside the extension                                             | Generated from `agents/*.md`     |
 | Git deny list (ZAC)                   | `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and the extension's `policies/zac.toml` (`priority = 999`)                                                                                                                                                                                 | Unit-tested (denies `git add/checkout/commit/push` even in `--approval-mode=yolo`) |
 | Root rules                            | `~/.gemini/settings.json` sets `"context": {"fileName": ["AGENTS.md", "GEMINI.md"]}`, `"general": {"defaultApprovalMode": "auto_edit"}` (CLI launches still use `--approval-mode=yolo` via `scripts/shell-aliases.sh`), `"security": {"folderTrust": {"enabled": false}}`, plus `GEMINI.md` mapping | Loads `AGENTS.md` natively without untrusted-folder MCP disablement                |
 
@@ -36,7 +37,8 @@ python3 scripts/build_antigravity_plugin.py --check
 mkdir -p ~/.gemini/extensions
 cp .agents/plugins/cognitive-lead-gemini/settings.json.template ~/.gemini/settings.json
 cp .agents/plugins/cognitive-lead-gemini/GEMINI.md ~/.gemini/GEMINI.md
-ln -sfn "$(pwd)/.agents/plugins/cognitive-lead-gemini" ~/.gemini/extensions/cognitive-lead
+ln -sfn "$(pwd)/.agents/plugins/cognitive-lead-gemini" ~/.gemini/extensions/cognitive-lead-gemini
+rm -f ~/.gemini/extensions/cognitive-lead
 rm -rf ~/.gemini/skills ~/.gemini/agents
 rm -f ~/.gemini/policies/zac.toml
 ```

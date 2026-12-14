@@ -1,0 +1,19 @@
+{
+  "name": "cognitive-lead-grok",
+  "displayName": "Cognitive Lead (Grok Build Hands)",
+  "version": "0.1.0",
+  "description": "Runs Grok Build TUI (grok and grok agent stdio) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor default agent, cognitive-discovery subagent, 25+1 skills, PreToolUse ZAC hook, and config.toml template.",
+  "defaultAgent": "cognitive-executor",
+  "agents": [
+    "agents/cognitive-executor.md",
+    "agents/cognitive-discovery.md"
+  ],
+  "skillsDir": "skills",
+  "hooksConfig": "hooks/zac_guard.json",
+  "configTemplate": "config.toml.template",
+  "author": {
+    "name": "Mohammad Mokhtarabadi"
+  },
+  "license": "MIT",
+  "keywords": ["cognitive-lead", "grok", "hands", "mcp", "acp", "kanban"]
+}

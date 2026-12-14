@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Task 474 — OpenCode baseline plugin, 5-harness ACP/CLI parity, and future harness scaffolds (2026-12-14):** packaged the canonical OpenCode V2 configuration (`default_agent: "cognitive-executor"`, `cognitive-discovery`, 25 HQ skills, 7 loopback MCP singletons, and ZAC permissions) into `.agents/plugins/cognitive-lead-opencode/`; added `services/acp-cursor.service` (`cursor-agent acp`) and `services/acp-gemini.service` (`gemini --acp --approval-mode auto_edit`) and updated `scripts/acp-hands.sh` + `zed/settings.json.template` for all 5 active harnesses; scaffolded future plugin bundles `.agents/plugins/cognitive-lead-claude/` (`@agentclientprotocol/claude-agent-acp`), `.agents/plugins/cognitive-lead-codex/` (`@agentclientprotocol/codex-acp`), and `.agents/plugins/cognitive-lead-muse/` (`muse-code-acp`).
+
+### Changed
+
+- **Task 474 — Multi-harness plugin manifest standardization and unified `HARNESS_REGISTRY` (2026-12-14):** assigned globally unique manifest names (`cognitive-lead-cursor`, `cognitive-lead-gemini`, and new `cognitive-lead-grok/plugin.json`, keeping `cognitive-lead` for Antigravity MCP compatibility); refactored `scripts/build_antigravity_plugin.py` around `HARNESS_REGISTRY` with manifest-uniqueness validation (`228` generated files across `8` harnesses), generated `agents/cognitive-executor.md` for Cursor and Gemini CLI, updated `tests/test_zed_acp.py` (`48 passed`), and synced `docs/{zed-acp,cursor,gemini-cli,grok,antigravity,conventions}.md` plus `scripts/{README,DECISIONS}.md`.
+
 ### Fixed
 
 - **Task 472 — Grok auto-mode parity for all Hands (2026-12-13):** removed the invalid `tool = "write"` permission rule from `.agents/plugins/cognitive-lead-grok/config.toml.template` and the live `~/.grok/config.toml` (grok 1.0.106 rejects `write` as an unknown variant and skips the rule, verified with `grok inspect` at 15 loaded and 0 skipped), merged the missing `edit` allow rule into the live config so it matches the template, corrected the assertion in `tests/test_grok_gemini_adapters.py`, and documented the behavior in `docs/grok.md`. Grok already launches auto-approved via `--always-approve` (daemon, shell alias, and `[ui] permission_mode`); adding the literal `--permission-mode auto` was probed and rejected because it made grok ask for edits. Parity write probes over ACP stdio showed zero permission requests on grok fresh, `agy`, `opencode`, and grok via the daemon after restarting `acp-grok`.

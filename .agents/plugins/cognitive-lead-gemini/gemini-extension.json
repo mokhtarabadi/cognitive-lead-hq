@@ -1,7 +1,7 @@
 {
-  "name": "cognitive-lead",
+  "name": "cognitive-lead-gemini",
   "version": "0.1.0",
-  "description": "Runs Gemini CLI as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-discovery subagent, 25+1 skills, BeforeTool ZAC hook, Policy Engine rules, and GEMINI.md translation.",
+  "description": "Runs Gemini CLI (gemini and gemini --acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor and cognitive-discovery agents, 25+1 skills, BeforeTool ZAC hook, Policy Engine rules, and GEMINI.md translation.",
   "contextFileName": "GEMINI.md",
   "excludeTools": [
     "run_shell_command(git add)",

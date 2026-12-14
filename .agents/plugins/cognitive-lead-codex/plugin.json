@@ -1,0 +1,14 @@
+{
+  "name": "cognitive-lead-codex",
+  "displayName": "Cognitive Lead (OpenAI Codex Hands)",
+  "version": "0.1.0",
+  "description": "Runs OpenAI Codex CLI (codex and @agentclientprotocol/codex-acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor contract, and ZAC rules.",
+  "defaultAgent": "cognitive-executor",
+  "acpAdapter": "@agentclientprotocol/codex-acp",
+  "configTemplate": "config.toml.template",
+  "author": {
+    "name": "Mohammad Mokhtarabadi"
+  },
+  "license": "MIT",
+  "keywords": ["cognitive-lead", "codex", "hands", "mcp", "acp", "kanban"]
+}

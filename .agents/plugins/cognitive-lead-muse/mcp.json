@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "context": {
+      "url": "http://127.0.0.1:8102/mcp"
+    },
+    "memory": {
+      "url": "http://127.0.0.1:8103/mcp"
+    },
+    "lint": {
+      "url": "http://127.0.0.1:8101/mcp"
+    },
+    "brain": {
+      "url": "http://127.0.0.1:8105/mcp"
+    },
+    "web": {
+      "url": "http://127.0.0.1:8107/mcp"
+    },
+    "telegram": {
+      "url": "http://127.0.0.1:8106/mcp"
+    },
+    "planner": {
+      "url": "http://127.0.0.1:8108/mcp"
+    }
+  }
+}

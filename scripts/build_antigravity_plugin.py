@@ -1,43 +1,79 @@
 #!/usr/bin/env python3
 # Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
-"""Build the generated parts of the Antigravity plugin from the OpenCode sources.
+"""Unified multi-harness plugin builder for the Cognitive Lead AI HQ.
 
 Sources of truth stay where OpenCode reads them:
   agents/cognitive-executor.md, agents/cognitive-discovery.md, skill-templates/*/
 
-Generated into .agents/plugins/cognitive-lead/ (never edit these by hand):
-  agents/cognitive-executor.md   Antigravity frontmatter + platform banner + verbatim body
-  agents/cognitive-discovery.md  Antigravity frontmatter + platform banner + verbatim body
-  skills/<name>/...              verbatim copy of each skill-templates/<name>/ directory
-
-Hand-written plugin files (plugin.json, mcp_config.json, hooks.json, rules/,
-scripts/zac_guard.py, README.md) are never touched.
+Generated across .agents/plugins/ targets (never edit generated files by hand):
+  - cognitive-lead (antigravity): split skills (<24 KB), executor & discovery agents
+  - cognitive-lead-opencode (opencode): verbatim executor & discovery agents, unsplit skills, zac_guard.py
+  - cognitive-lead-cursor (cursor): executor & discovery agents (plugin + .cursor/), executor skill, unsplit skills, zac_guard.py
+  - cognitive-lead-grok (grok): executor & discovery agents, executor skill, unsplit skills, zac_guard.py
+  - cognitive-lead-gemini (gemini): executor & discovery agents, executor skill, unsplit skills, zac_guard.py
+  - cognitive-lead-claude / codex / muse: scaffolded future harnesses synced with shared zac_guard.py
 
 Usage:
-  python3 scripts/build_antigravity_plugin.py                            # write all targets
-  python3 scripts/build_antigravity_plugin.py --check                    # exit 1 on drift
-  python3 scripts/build_antigravity_plugin.py --target antigravity|cursor|grok|gemini
+  python3 scripts/build_antigravity_plugin.py                                                    # write all targets
+  python3 scripts/build_antigravity_plugin.py --check                                            # exit 1 on drift or manifest collision
+  python3 scripts/build_antigravity_plugin.py --target antigravity|opencode|cursor|grok|gemini|claude|codex|muse
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+import json
 import shutil
 import sys
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead"
+OPENCODE_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-opencode"
 CURSOR_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor"
 GROK_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-grok"
 GEMINI_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini"
+CLAUDE_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-claude"
+CODEX_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-codex"
+MUSE_PLUGIN = ROOT / ".agents" / "plugins" / "cognitive-lead-muse"
 CURSOR_PROJECT = ROOT / ".cursor"
 SKILL_SRC = ROOT / "skill-templates"
 SKIP_FILES = {"__pycache__", ".DS_Store"}
+
 # Antigravity loads only the first 24000 bytes of a SKILL.md body; larger skills
-# are split in the plugin copy (sources stay untouched).
+# are split in the Antigravity plugin copy (sources stay untouched).
 BODY_LIMIT = 23000
 HEAD_LIMIT = 21500
 PART_LIMIT = 40000
+
+
+@dataclass(frozen=True)
+class HarnessSpec:
+    """Declarative specification for a Cognitive Lead Hands harness plugin target.
+
+    Attributes:
+        harness_id: Short CLI selector flag used with `--target` and `acp-hands.sh`.
+        plugin_dir: Repository path to the plugin bundle under `.agents/plugins/`.
+        manifest_path: Relative path from `plugin_dir` to the JSON plugin manifest.
+        expected_manifest_name: Globally unique `"name"` required in the JSON manifest.
+        cli_entrypoint: Canonical interactive CLI invocation for this harness.
+        acp_entrypoint: Canonical ACP stdio invocation wired in `scripts/acp-hands.sh`.
+        tier: Either `"active"` (full agent + skill generation) or `"scaffold"` (future stub).
+        generator: Callable returning `{path: bytes}` for all generated files of this target.
+        stale_roots: Directories checked for stale generated files during `--check` and writes.
+    """
+
+    harness_id: str
+    plugin_dir: Path
+    manifest_path: Path
+    expected_manifest_name: str
+    cli_entrypoint: str
+    acp_entrypoint: str
+    tier: str
+    generator: Callable[[], dict[Path, bytes]]
+    stale_roots: tuple[Path, ...]
+
 
 EXECUTOR_FRONTMATTER = """---
 name: cognitive-executor
@@ -90,6 +126,7 @@ BANNER = """> **Antigravity platform layer (generated; edit the OpenCode source,
 
 
 def _body(path: Path) -> str:
+    """Extract the markdown body following the YAML frontmatter fence."""
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
@@ -101,6 +138,7 @@ def _body(path: Path) -> str:
 
 
 def _agent(frontmatter: str, source: Path) -> str:
+    """Assemble an Antigravity agent file with frontmatter, translation banner, and body."""
     return f"{frontmatter}\n{BANNER}\n{_body(source)}"
 
 
@@ -109,6 +147,14 @@ name: cognitive-discovery
 description: Read-only context gatherer for the Cognitive Lead AI HQ. Proactively use for file scans, signature extraction, graph questions, and compiling context reports. It never edits files.
 model: inherit
 readonly: true
+---
+"""
+
+CURSOR_EXECUTOR_AGENT_FRONTMATTER = """---
+name: cognitive-executor
+description: Primary Hands agent for the Cognitive Lead AI HQ. Executes XML task blocks from the Brain, runs the Kanban lifecycle and verification, and enforces zero-autonomous-commit rules in Cursor CLI and cursor-agent acp.
+model: inherit
+readonly: false
 ---
 """
 
@@ -134,6 +180,7 @@ CURSOR_BANNER = """> **Cursor / Grok Build platform layer (generated; edit the O
 
 
 def _split_frontmatter(text: str, path: Path) -> tuple[str, str]:
+    """Return `(frontmatter_with_fences, body)` from a markdown document."""
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         raise SystemExit(f"{path}: missing opening frontmatter fence")
@@ -188,7 +235,7 @@ def _pack(sections: list[str], limit: int) -> list[str]:
 
 
 def split_skill(src: Path) -> dict[str, bytes]:
-    """Return {relative path inside the skill: bytes} for an oversized SKILL.md."""
+    """Return `{relative path inside the skill: bytes}` for an oversized SKILL.md."""
     frontmatter, body = _split_frontmatter(src.read_text(encoding="utf-8"), src)
     head_chunks = _pack(_sections(body), HEAD_LIMIT)
     if not head_chunks:
@@ -211,6 +258,7 @@ def split_skill(src: Path) -> dict[str, bytes]:
 
 
 def expected_files() -> dict[Path, bytes]:
+    """Generate expected files for `.agents/plugins/cognitive-lead/` (Antigravity)."""
     out: dict[Path, bytes] = {}
     out[PLUGIN / "agents" / "cognitive-executor.md"] = _agent(
         EXECUTOR_FRONTMATTER, ROOT / "agents" / "cognitive-executor.md"
@@ -239,7 +287,24 @@ def expected_files() -> dict[Path, bytes]:
     return out
 
 
+def expected_opencode_files() -> dict[Path, bytes]:
+    """Generate expected files for `.agents/plugins/cognitive-lead-opencode/` (OpenCode baseline)."""
+    out: dict[Path, bytes] = {}
+    out[OPENCODE_PLUGIN / "agents" / "cognitive-executor.md"] = (
+        ROOT / "agents" / "cognitive-executor.md"
+    ).read_bytes()
+    out[OPENCODE_PLUGIN / "agents" / "cognitive-discovery.md"] = (
+        ROOT / "agents" / "cognitive-discovery.md"
+    ).read_bytes()
+    _copy_unsplit_skills(OPENCODE_PLUGIN, out)
+    shared_guard = PLUGIN / "scripts" / "zac_guard.py"
+    if shared_guard.is_file():
+        out[OPENCODE_PLUGIN / "scripts" / "zac_guard.py"] = shared_guard.read_bytes()
+    return out
+
+
 def expected_cursor_files() -> dict[Path, bytes]:
+    """Generate expected files for `.agents/plugins/cognitive-lead-cursor/` and `.cursor/`."""
     out: dict[Path, bytes] = {}
     discovery_bytes = (
         f"{CURSOR_DISCOVERY_FRONTMATTER}\n{CURSOR_BANNER}\n"
@@ -248,19 +313,19 @@ def expected_cursor_files() -> dict[Path, bytes]:
     out[CURSOR_PLUGIN / "agents" / "cognitive-discovery.md"] = discovery_bytes
     out[CURSOR_PROJECT / "agents" / "cognitive-discovery.md"] = discovery_bytes
 
+    executor_agent_bytes = (
+        f"{CURSOR_EXECUTOR_AGENT_FRONTMATTER}\n{CURSOR_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
+    ).encode("utf-8")
+    out[CURSOR_PLUGIN / "agents" / "cognitive-executor.md"] = executor_agent_bytes
+    out[CURSOR_PROJECT / "agents" / "cognitive-executor.md"] = executor_agent_bytes
+
     out[CURSOR_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
         f"{CURSOR_EXECUTOR_SKILL_FRONTMATTER}\n{CURSOR_BANNER}\n"
         f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
     ).encode("utf-8")
 
-    for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
-        if not (skill_dir / "SKILL.md").is_file():
-            continue
-        for src in sorted(skill_dir.rglob("*")):
-            if not src.is_file() or any(part in SKIP_FILES for part in src.parts):
-                continue
-            rel = src.relative_to(SKILL_SRC)
-            out[CURSOR_PLUGIN / "skills" / rel] = src.read_bytes()
+    _copy_unsplit_skills(CURSOR_PLUGIN, out)
 
     shared_guard = PLUGIN / "scripts" / "zac_guard.py"
     if shared_guard.is_file():
@@ -319,6 +384,14 @@ tools:
 ---
 """
 
+GEMINI_EXECUTOR_AGENT_FRONTMATTER = """---
+name: cognitive-executor
+description: Primary Hands agent for the Cognitive Lead AI HQ. Executes XML task blocks from the Brain, runs the Kanban lifecycle and verification, and enforces zero-autonomous-commit rules in Gemini CLI and gemini --acp.
+kind: local
+model: inherit
+---
+"""
+
 GEMINI_EXECUTOR_SKILL_FRONTMATTER = """---
 name: cognitive-executor
 description: Hands for the Cognitive Lead AI HQ in Gemini CLI. Use when executing XML task blocks, running Kanban lifecycle, or following ZAC rules.
@@ -337,6 +410,7 @@ GEMINI_BANNER = """> **Gemini CLI (`gemini`) platform layer (generated; edit the
 
 
 def _copy_unsplit_skills(target_plugin: Path, out: dict[Path, bytes]) -> None:
+    """Copy all 25 HQ skills verbatim from `skill-templates/` into `target_plugin/skills/`."""
     for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
         if not (skill_dir / "SKILL.md").is_file():
             continue
@@ -348,6 +422,7 @@ def _copy_unsplit_skills(target_plugin: Path, out: dict[Path, bytes]) -> None:
 
 
 def expected_grok_files() -> dict[Path, bytes]:
+    """Generate expected files for `.agents/plugins/cognitive-lead-grok/`."""
     out: dict[Path, bytes] = {}
     out[GROK_PLUGIN / "agents" / "cognitive-discovery.md"] = (
         f"{GROK_DISCOVERY_FRONTMATTER}\n{GROK_BANNER}\n"
@@ -369,10 +444,15 @@ def expected_grok_files() -> dict[Path, bytes]:
 
 
 def expected_gemini_files() -> dict[Path, bytes]:
+    """Generate expected files for `.agents/plugins/cognitive-lead-gemini/`."""
     out: dict[Path, bytes] = {}
     out[GEMINI_PLUGIN / "agents" / "cognitive-discovery.md"] = (
         f"{GEMINI_DISCOVERY_FRONTMATTER}\n{GEMINI_BANNER}\n"
         f"{_body(ROOT / 'agents' / 'cognitive-discovery.md')}"
+    ).encode("utf-8")
+    out[GEMINI_PLUGIN / "agents" / "cognitive-executor.md"] = (
+        f"{GEMINI_EXECUTOR_AGENT_FRONTMATTER}\n{GEMINI_BANNER}\n"
+        f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
     ).encode("utf-8")
     out[GEMINI_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
         f"{GEMINI_EXECUTOR_SKILL_FRONTMATTER}\n{GEMINI_BANNER}\n"
@@ -385,7 +465,168 @@ def expected_gemini_files() -> dict[Path, bytes]:
     return out
 
 
+def _expected_scaffold_files(target_plugin: Path) -> dict[Path, bytes]:
+    """Sync the canonical `zac_guard.py` script into a scaffolded future harness plugin."""
+    out: dict[Path, bytes] = {}
+    shared_guard = PLUGIN / "scripts" / "zac_guard.py"
+    if shared_guard.is_file():
+        out[target_plugin / "scripts" / "zac_guard.py"] = shared_guard.read_bytes()
+    return out
+
+
+def expected_claude_files() -> dict[Path, bytes]:
+    """Generate synced files for `.agents/plugins/cognitive-lead-claude/`."""
+    return _expected_scaffold_files(CLAUDE_PLUGIN)
+
+
+def expected_codex_files() -> dict[Path, bytes]:
+    """Generate synced files for `.agents/plugins/cognitive-lead-codex/`."""
+    return _expected_scaffold_files(CODEX_PLUGIN)
+
+
+def expected_muse_files() -> dict[Path, bytes]:
+    """Generate synced files for `.agents/plugins/cognitive-lead-muse/`."""
+    return _expected_scaffold_files(MUSE_PLUGIN)
+
+
+HARNESS_REGISTRY: dict[str, HarnessSpec] = {
+    "antigravity": HarnessSpec(
+        harness_id="antigravity",
+        plugin_dir=PLUGIN,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="cognitive-lead",
+        cli_entrypoint="agy --agent cognitive-executor",
+        acp_entrypoint="agy acp --agent cognitive-executor",
+        tier="active",
+        generator=expected_files,
+        stale_roots=(PLUGIN / "skills", PLUGIN / "agents"),
+    ),
+    "opencode": HarnessSpec(
+        harness_id="opencode",
+        plugin_dir=OPENCODE_PLUGIN,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="cognitive-lead-opencode",
+        cli_entrypoint="opencode",
+        acp_entrypoint="opencode acp",
+        tier="active",
+        generator=expected_opencode_files,
+        stale_roots=(OPENCODE_PLUGIN / "skills", OPENCODE_PLUGIN / "agents"),
+    ),
+    "cursor": HarnessSpec(
+        harness_id="cursor",
+        plugin_dir=CURSOR_PLUGIN,
+        manifest_path=Path(".cursor-plugin/plugin.json"),
+        expected_manifest_name="cognitive-lead-cursor",
+        cli_entrypoint="cursor-agent",
+        acp_entrypoint="cursor-agent acp",
+        tier="active",
+        generator=expected_cursor_files,
+        stale_roots=(
+            CURSOR_PLUGIN / "skills",
+            CURSOR_PLUGIN / "agents",
+            CURSOR_PROJECT / "agents",
+        ),
+    ),
+    "grok": HarnessSpec(
+        harness_id="grok",
+        plugin_dir=GROK_PLUGIN,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="cognitive-lead-grok",
+        cli_entrypoint="grok --always-approve",
+        acp_entrypoint="grok --no-auto-update agent --always-approve stdio",
+        tier="active",
+        generator=expected_grok_files,
+        stale_roots=(GROK_PLUGIN / "skills", GROK_PLUGIN / "agents"),
+    ),
+    "gemini": HarnessSpec(
+        harness_id="gemini",
+        plugin_dir=GEMINI_PLUGIN,
+        manifest_path=Path("gemini-extension.json"),
+        expected_manifest_name="cognitive-lead-gemini",
+        cli_entrypoint="gemini --approval-mode=yolo --skip-trust",
+        acp_entrypoint="gemini --acp --approval-mode auto_edit",
+        tier="active",
+        generator=expected_gemini_files,
+        stale_roots=(GEMINI_PLUGIN / "skills", GEMINI_PLUGIN / "agents"),
+    ),
+    "claude": HarnessSpec(
+        harness_id="claude",
+        plugin_dir=CLAUDE_PLUGIN,
+        manifest_path=Path(".claude-plugin/plugin.json"),
+        expected_manifest_name="cognitive-lead-claude",
+        cli_entrypoint="claude --plugin-dir .agents/plugins/cognitive-lead-claude",
+        acp_entrypoint="claude-agent-acp",
+        tier="scaffold",
+        generator=expected_claude_files,
+        stale_roots=(),
+    ),
+    "codex": HarnessSpec(
+        harness_id="codex",
+        plugin_dir=CODEX_PLUGIN,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="cognitive-lead-codex",
+        cli_entrypoint="codex",
+        acp_entrypoint="codex-acp",
+        tier="scaffold",
+        generator=expected_codex_files,
+        stale_roots=(),
+    ),
+    "muse": HarnessSpec(
+        harness_id="muse",
+        plugin_dir=MUSE_PLUGIN,
+        manifest_path=Path("plugin.json"),
+        expected_manifest_name="cognitive-lead-muse",
+        cli_entrypoint="muse",
+        acp_entrypoint="muse-code-acp",
+        tier="scaffold",
+        generator=expected_muse_files,
+        stale_roots=(),
+    ),
+}
+
+
+def _display_path(path: Path) -> str:
+    """Return a repo-relative path string when inside `ROOT`, otherwise `str(path)`."""
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
+def validate_manifests(selected_specs: list[HarnessSpec]) -> list[str]:
+    """Validate that every harness manifest exists, matches its expected name, and never collides."""
+    errors: list[str] = []
+    seen_names: dict[str, Path] = {}
+    for spec in HARNESS_REGISTRY.values():
+        manifest_file = spec.plugin_dir / spec.manifest_path
+        if not manifest_file.is_file():
+            if spec in selected_specs:
+                errors.append(f"MANIFEST_MISSING {_display_path(manifest_file)}")
+            continue
+        try:
+            payload = json.loads(manifest_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errors.append(
+                f"MANIFEST_INVALID_JSON {_display_path(manifest_file)}: {exc}"
+            )
+            continue
+        actual_name = payload.get("name")
+        if actual_name != spec.expected_manifest_name:
+            errors.append(
+                f"MANIFEST_NAME_DRIFT {_display_path(manifest_file)}: "
+                f"expected {spec.expected_manifest_name!r}, got {actual_name!r}"
+            )
+        if isinstance(actual_name, str):
+            if actual_name in seen_names:
+                prev = _display_path(seen_names[actual_name])
+                curr = _display_path(manifest_file)
+                errors.append(
+                    f"MANIFEST_COLLISION name={actual_name!r} shared by {prev} and {curr}"
+                )
+            else:
+                seen_names[actual_name] = manifest_file
+    return errors
+
+
 def stale_files(expected: dict[Path, bytes], roots: list[Path]) -> list[Path]:
+    """Identify any existing files under `roots` that are not part of `expected`."""
     found: list[Path] = []
     for root in roots:
         if not root.is_dir():
@@ -395,6 +636,7 @@ def stale_files(expected: dict[Path, bytes], roots: list[Path]) -> list[Path]:
 
 
 def _target_arg(argv: list[str]) -> str:
+    """Parse `--target <name>` or `--target=<name>` from CLI arguments, defaulting to `all`."""
     for idx, arg in enumerate(argv):
         if arg == "--target" and idx + 1 < len(argv):
             return argv[idx + 1]
@@ -404,27 +646,28 @@ def _target_arg(argv: list[str]) -> str:
 
 
 def main(argv: list[str]) -> int:
+    """Run generation or `--check` verification across selected harness targets."""
     check = "--check" in argv
     target = _target_arg(argv)
-    if target not in {"all", "antigravity", "cursor", "grok", "gemini"}:
-        raise SystemExit(f"unknown --target: {target}")
+    valid_targets = {"all"} | set(HARNESS_REGISTRY.keys())
+    if target not in valid_targets:
+        raise SystemExit(
+            f"unknown --target: {target} (expected one of {sorted(valid_targets)})"
+        )
+
+    selected_specs = (
+        list(HARNESS_REGISTRY.values())
+        if target == "all"
+        else [HARNESS_REGISTRY[target]]
+    )
 
     expected: dict[Path, bytes] = {}
     stale_roots: list[Path] = []
-    if target in {"all", "antigravity"}:
-        expected.update(expected_files())
-        stale_roots.append(PLUGIN / "skills")
-    if target in {"all", "cursor"}:
-        expected.update(expected_cursor_files())
-        stale_roots.extend([CURSOR_PLUGIN / "skills", CURSOR_PLUGIN / "agents"])
-    if target in {"all", "grok"}:
-        expected.update(expected_grok_files())
-        stale_roots.extend([GROK_PLUGIN / "skills", GROK_PLUGIN / "agents"])
-    if target in {"all", "gemini"}:
-        expected.update(expected_gemini_files())
-        stale_roots.extend([GEMINI_PLUGIN / "skills", GEMINI_PLUGIN / "agents"])
+    for spec in selected_specs:
+        expected.update(spec.generator())
+        stale_roots.extend(spec.stale_roots)
 
-    drift: list[str] = []
+    drift: list[str] = validate_manifests(selected_specs)
     for path, data in expected.items():
         if not path.is_file() or path.read_bytes() != data:
             drift.append(f"DRIFT {path.relative_to(ROOT)}")
@@ -437,7 +680,7 @@ def main(argv: list[str]) -> int:
         print(
             f"plugin ({target}): "
             + ("DRIFT" if drift else "in sync")
-            + f" ({len(expected)} generated files)"
+            + f" ({len(expected)} generated files, {len(selected_specs)} harnesses)"
         )
         return 1 if drift else 0
 
@@ -455,8 +698,16 @@ def main(argv: list[str]) -> int:
         ):
             if not any(directory.iterdir()):
                 shutil.rmtree(directory)
+
+    manifest_errors = validate_manifests(selected_specs)
+    if manifest_errors:
+        for err in manifest_errors:
+            print(err, file=sys.stderr)
+        return 1
+
     print(
-        f"plugin ({target}): wrote {len(expected)} generated files, removed {len(stale)} stale"
+        f"plugin ({target}): wrote {len(expected)} generated files across "
+        f"{len(selected_specs)} harnesses, removed {len(stale)} stale"
     )
     return 0
 
