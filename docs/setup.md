@@ -72,8 +72,8 @@ Each unit launches its server via the persistent venv interpreter (`<dir>/.venv/
 `<server-dir>/.env` → `<server-dir>/../.env` → `<cwd>/.env` at import
 (first match wins; real process env wins over files; blank = unset). For a
 global install that effective file is **`~/.config/opencode/.env`**; for
-repo runs it is the repo-root `.env`. So keep `BRAIN_*`/`DECISION_*`/
-`TELEGRAM_*` in that file (`chmod 600`) and no unit needs an
+repo runs it is the repo-root `.env`. So keep `BRAIN_*` / `TELEGRAM_*`
+in that file (`chmod 600`) and no unit needs an
 `EnvironmentFile=`. Full detail: `docs/services.md` §Credentials.
 
 ```bash

@@ -646,3 +646,58 @@ def test_zed_acp_docs_and_llm_txt_sync():
     services_text = (REPO / "docs" / "services.md").read_text(encoding="utf-8")
     assert "acp-opencode.service" in services_text
     assert "for s in lint context memory brain telegram planner" in services_text
+
+
+def test_final_repo_audit_single_source_and_lifecycle_docs():
+    """Root docs, harness docs, and services docs must stay aligned with single-source truth."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    for needle in (
+        "harnesses/",
+        "system-prompt.manual.md",
+        "acp-opencode",
+        "acp-agy",
+        "acp-grok",
+        "acp-cursor",
+        "acp-gemini",
+        "26",
+        "27",
+        "manual",
+        "automatic",
+        "LLM.txt",
+        "project-memory",
+        "workflows/global-install-upgrade",
+    ):
+        assert needle in readme, f"README.md missing {needle}"
+
+    agents_bytes = (REPO / "AGENTS.md").read_bytes()
+    assert len(agents_bytes) < 32768, f"AGENTS.md too large: {len(agents_bytes)}"
+    agents = agents_bytes.decode("utf-8")
+    for needle in (
+        "custom_context_qa_transition",
+        "LLM.txt",
+        "project-memory",
+        "workflows/global-install-upgrade",
+    ):
+        assert needle in agents, f"AGENTS.md missing {needle}"
+
+    gemini_doc = (REPO / "docs" / "gemini-cli.md").read_text(encoding="utf-8")
+    assert "~/.gemini/{settings.json,GEMINI.md,policies/,extensions/,skills/,agents/}" not in gemini_doc
+
+    zed_doc = (REPO / "docs" / "zed-acp.md").read_text(encoding="utf-8")
+    assert ".agents/plugins/" not in zed_doc
+    assert "`.cursor/rules/cursor-hands.mdc`" not in zed_doc
+
+    services_doc = (REPO / "docs" / "services.md").read_text(encoding="utf-8")
+    for unit in (
+        "acp-opencode.service",
+        "acp-agy.service",
+        "acp-grok.service",
+        "acp-cursor.service",
+        "acp-gemini.service",
+    ):
+        assert unit in services_doc, f"docs/services.md missing {unit}"
+    assert "DECISION_" not in services_doc
+
+    for doc_name in ("docs/cursor.md", "docs/grok.md"):
+        doc_text = (REPO / doc_name).read_text(encoding="utf-8")
+        assert "26 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 26 HQ + `cognitive-executor`"

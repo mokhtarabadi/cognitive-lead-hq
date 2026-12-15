@@ -16,7 +16,7 @@ Task files are Markdown files stored in `tasks/{backlog,in-progress,qa,completed
 **File:** `tasks/<lane>/<filename>.md`
 **Source:** [orchestrator|telegram|manager]
 **Type:** [bug|improvement|feature]
-**Status:** [open|in-progress|qa|completed|closed]
+**Status:** [backlog|in-progress|qa|completed|closed|superseded]
 **Estimate:** [e.g., 4h]
 **Deadline:** [YYYY-MM-DD]
 **Depends on:** [task IDs]
@@ -36,7 +36,7 @@ Task files are Markdown files stored in `tasks/{backlog,in-progress,qa,completed
 - `## Definition of Done` — unconditional checklist
 - `## Risk & Rollback` — risk assessment and rollback plan
 - `## Execution Log & Reasoning` — technical changes and reasoning
-- `## Factual Git Diff` — auto-injected by `custom_context_stage_and_inject_diff`
+- `## Factual Git Diff` — auto-injected by `custom_context_qa_transition` (or `custom_context_stage_and_inject_diff` for parallel hunk isolation)
 
 ## Session Data
 

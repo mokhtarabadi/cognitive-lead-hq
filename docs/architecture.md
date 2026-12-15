@@ -19,7 +19,7 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 
 - Set `mode` to `automatic` in the config or `COGNITIVE_MODE=automatic`.
 - `system-prompt.md` plus the stage artifacts are the shipped prompt set; XML is bare.
-- OpenCode runs with `mcp-brain-bridge` active.
+- The active Hands CLI (from `harnesses/`) runs with `mcp-brain-bridge` active.
 - The Hands calls `brain_turn` directly via the MCP server.
 - The Manager supervises and approves gates, never ferrying task text.
 - 100% headless MCP cycle.
@@ -73,7 +73,9 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 
 - `prompts/` — Brain-facing instructions (system prompt fragments)
 - `agents/` — Hands-facing agent definitions
+- `harnesses/` — Generated multi-harness bundles (never hand-edited)
 - `mcp-*/` — MCP server implementations (Python, stdlib-only where specified)
+- `services/` — `systemd --user`, launchd, and Windows singleton definitions
 - `skill-templates/` — Reusable skill definitions
 - `tasks/` — Kanban task files (single source of truth for work items)
 - `docs/` — Project documentation and conventions

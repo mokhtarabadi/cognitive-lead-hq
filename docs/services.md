@@ -25,7 +25,7 @@ to the nearest ancestor of its working directory that holds `tasks/`.
 
 ### Persistent ACP Daemons (Unix Sockets, not TCP)
 
-Three `systemd --user` units keep ACP agent children alive across Zed SSH drops: `acp-opencode.service`, `acp-agy.service`, and `acp-grok.service`. Each listens on a `0600` Unix socket under `$XDG_RUNTIME_DIR/cognitive-lead-acp/` and is managed via `scripts/acp-hands.sh` (`serve`, attach, `status`, `stop`); see `docs/zed-acp.md`.
+Five `systemd --user` units keep ACP agent children alive across Zed SSH drops: `acp-opencode.service`, `acp-agy.service`, `acp-grok.service`, `acp-cursor.service`, and `acp-gemini.service`. Each listens on a `0600` Unix socket under `$XDG_RUNTIME_DIR/cognitive-lead-acp/` and is managed via `scripts/acp-hands.sh` (`serve`, attach, `status`, `stop`); see `docs/zed-acp.md`.
 
 ### Code Mode policy (v2 `mcp.servers.<name>.codemode`)
 
@@ -162,8 +162,7 @@ Consequence for the global singleton install (`<server-dir>` =
 straight from the repo, that is the repo-root `.env`. Telegram is
 third-party and reads its own `.env` in its install dir.
 
-Therefore the unit files need **no** `EnvironmentFile=` for `BRAIN_*` /
-`DECISION_*` / `TELEGRAM_*`; just keep the keys in the right `.env`:
+Therefore the unit files need **no** `EnvironmentFile=` for `BRAIN_*` / `TELEGRAM_*`; just keep the keys in the right `.env`:
 
 ```bash
 # global install: seed once, keep chmod 600
@@ -267,7 +266,7 @@ Repeat for the remaining ports (8102-8106 and 8108) with the matching
 server directory. Credentials
 are self-loaded by each server from `~/.config/opencode/.env`
 (`<server-dir>/../.env`) — no `EnvironmentVariables` entry is needed for
-`BRAIN_*`/`DECISION_*` (see the Credentials section above).
+`BRAIN_*` / `TELEGRAM_*` (see the Credentials section above).
 
 ## Windows
 
@@ -284,7 +283,7 @@ GUI/NSSM alternative (also untested on Windows):
   then set `MCP_TRANSPORT` under the Environment tab. NSSM gives
   `Restart=always` equivalent behavior.
 
-Credentials (`BRAIN_*`/`DECISION_*`/`TELEGRAM_*`) are self-loaded by each
+Credentials (`BRAIN_*` / `TELEGRAM_*`) are self-loaded by each
 server from `%USERPROFILE%\.config\opencode\.env`
 (`<server-dir>/../.env`); you do not need to set them in the task/service
 environment (see the Credentials section above).

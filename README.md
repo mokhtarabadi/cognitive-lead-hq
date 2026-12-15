@@ -1,6 +1,6 @@
 # Cognitive Lead AI HQ 🧠⚡
 
-Autonomous Multi-Agent Orchestration Platform • Industrial 9-Step Production Line • FastMCP Tooling for OpenCode & Claude
+Autonomous Multi-Agent Orchestration Platform • Single Source of Truth for Multi-Harness Hands (`harnesses/`) • FastMCP Tooling
 
 [![Version](https://img.shields.io/github/v/release/mokhtarabadi/cognitive-lead-hq?style=flat-square)](https://github.com/mokhtarabadi/cognitive-lead-hq/releases)
 [![License](https://img.shields.io/github/license/mokhtarabadi/cognitive-lead-hq?style=flat-square)](LICENSE)
@@ -9,9 +9,11 @@ Autonomous Multi-Agent Orchestration Platform • Industrial 9-Step Production L
 [![ZAC](https://img.shields.io/badge/Zero--Autonomous--Commit-enforced-red?style=flat-square)](AGENTS.md)
 [![PRs](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](https://github.com/mokhtarabadi/cognitive-lead-hq/pulls)
 
-The centralized **Headquarters** for the Cognitive Lead AI multi-agent system — a collection of hallucination-resistant system prompts, MCP servers, and strict Agent Skills (SKILL.md) built for [OpenCode](https://opencode.ai).
+The centralized **Single Source of Truth** for the unified multi-harness Cognitive Lead AI system — generating `system-prompt.md` (`automatic`), `system-prompt.manual.md` (`manual`), 8 stage prompts, and 8 CLI harness bundles under `harnesses/` (OpenCode, Antigravity, Cursor, Grok Build, Gemini CLI, Zed ACP, plus scaffolded Claude, Codex, and Muse) from `prompts/`, `agents/`, and `skill-templates/`, alongside FastMCP servers.
 
-> **Quick Install:** Copy this line and give it to OpenCode:
+> **Initial Setup vs Ongoing Upgrades:** Use [`LLM.txt`](LLM.txt) for **initial machine installation**; use `project-memory` (`workflows/global-install-upgrade` and `workflows/upstream-upgrade-dep-sync`) for **ongoing upgrades**.
+
+> **Quick Install:** Copy this line and give it to your Hands CLI:
 >
 > ```
 > Use webfetch on https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/LLM.txt and follow its instructions to auto-configure everything for me.
@@ -21,21 +23,19 @@ The centralized **Headquarters** for the Cognitive Lead AI multi-agent system �
 
 ## 🚀 Quick Start
 
-Give the prompt above to OpenCode and it will auto-configure itself globally using [`LLM.txt`](LLM.txt) — the canonical auto-setup source. No manual steps required.
+Give the prompt above to your Hands CLI and it will auto-configure the machine using [`LLM.txt`](LLM.txt) — the canonical initial-setup source. Ongoing upgrades follow `project-memory` (`workflows/global-install-upgrade`).
 
-For full platform-specific instructions (Windows, macOS, Linux), see [`LLM.txt`](LLM.txt).
-
-See [`docs/setup.md`](docs/setup.md) for full setup instructions and all platform tools.
+For full platform-specific instructions (Windows, macOS, Linux), see [`LLM.txt`](LLM.txt) and [`docs/setup.md`](docs/setup.md).
 
 ---
 
 ## 🧠 How to Operate: The Brain & 🛠️ The Hands
 
-This system relies on a strict separation of concerns:
+This system relies on a strict separation of concerns across two modes (`.opencode/cognitive-mode.json` or `COGNITIVE_MODE`):
 
-- **The Brain (The Orchestrator):** Lives behind the `brain_turn` MCP tool. It has _no_ direct access to your files or terminal. It thinks, plans, and returns XML task blocks or verdict reports.
-- **The Hands (OpenCode):** Runs locally on your machine. It calls the Brain itself, executes file changes, runs bash commands, triggers Agent Skills, and records results in the task file. You never ferry text between them.
-- **The QA Loop:** After implementation, the Hands sends the task file to the Brain for QA and review through the same tool. If QA fails, a fix round runs. If QA passes, the task moves to `tasks/qa/` and waits for your approval word before it is committed and closed.
+- **The Brain (The Orchestrator):** In **Manual Mode** (`manual` courier default), runs in external chat using `system-prompt.manual.md` with fenced XML blocks and single-file discovery reports. In **Automatic Mode** (`automatic` opt-in), lives behind the `brain_turn` MCP tool using `system-prompt.md` and stage artifacts.
+- **The Hands (Multi-Harness CLI):** Runs locally from `harnesses/` (OpenCode, Antigravity, Cursor, Grok Build, Gemini CLI). Executes file changes, runs verification, triggers Agent Skills, and records results in the task file.
+- **The QA Loop:** In `manual` mode, the Hands moves the task to `tasks/qa/` via `custom_context_qa_transition` and outputs the fenced QA/review prompt for the external Brain. In `automatic` mode, the Hands chains QA and review directly via `brain_turn` and pauses only for Manager approvals and closure.
 
 ### Scenario A: Phase 0 for a Brand New Project
 
@@ -79,30 +79,26 @@ To leave feedback directly on the generated Markdown plans:
 
 The AI will process your inline feedback, generate a revised plan, and wait for your final "Approved" signal before writing code.
 
-## ⚡ Manual Mode Workflow (Pure-MCP Human-in-the-Loop) — ACTIVE / DEFAULT
+## ⚡ Dual-Mode Workflow (Manual Courier Default vs Automatic `brain_turn` Opt-In)
 
-> **Brain Bridge active:** QA/review run through one MCP (`brain_turn`) — no manual ferrying, no per-persona commands. This manual cycle remains available; autopilot mode runs it end-to-end.
+> **Code-backed switch:** `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` env override) selects `manual` (default external Brain courier) or `automatic` (opt-in `brain_turn` MCP bridge). In `manual` mode, `brain_turn` returns `MODE_LOCKED_MANUAL`.
 
-This is the canonical pure-MCP cycle:
+The 6-step pure-MCP production line:
 
 1. **Manager inputs raw thought / Telegram message** — raw bilingual draft or structured task file in `tasks/backlog/`.
-2. **Orchestrator issues architectural blueprint & awaits approval** — Brain reviews context, proposes plan, and halts for explicit Manager `Approved`.
-3. **Hands receives the implementation XML and runs locally with ZAC enforcement** — no pasting between chats; the Hands calls the Brain itself.
-4. **Hands executes code, runs tests, and invokes `custom_context_qa_transition`** — stages `modified_files`, injects factual diff, and moves task `tasks/in-progress/` → `tasks/qa/` via pure MCP.
-5. **Hands sends the QA task file to the Brain for QA Engineer adversarial testing and Code Reviewer architectural review via `brain_turn`** — no pasting; history continues under the active session thread.
-6. **Manager approves closure and Hands commits atomically via `custom_context_commit_and_clean_task`** — commits staged diff, replaces raw diff with hash reference, and moves task to `tasks/completed/` — the only commit path.
+2. **Orchestrator issues architectural blueprint & awaits approval** — Brain reviews grounded context (`context-reports/` in `manual` mode; `context_paths` in `automatic` mode), proposes plan, and halts for explicit Manager `Approved`.
+3. **Hands receives the implementation XML and runs locally with ZAC enforcement** — executes step-by-step using native edit tools and verification gates.
+4. **Hands executes code, runs tests, and invokes `custom_context_qa_transition`** — stages `modified_files`, injects factual diff, and moves task `tasks/in-progress/` → `tasks/qa/` atomically via pure MCP.
+5. **QA & Code Review** — in `manual` mode, Hands outputs the fenced prompt for the external Brain; in `automatic` mode, Hands chains QA Engineer and Code Reviewer directly via `brain_turn`.
+6. **Manager approves closure (`"Approved for closure"` / `"Close task"`) and Hands commits atomically via `custom_context_commit_and_clean_task`** — commits staged diff, cleans the diff block, and archives task to `tasks/completed/`.
 
 All transitions use pure FastMCP tools (`custom_context_qa_transition`, `bundle_tasks`, `custom_context_commit_and_clean_task`) — no `uv run scripts/...` CLI required.
 
-### Modes: manual (default) vs autopilot (locked)
+### Modes: `manual` (default) vs `automatic` (opt-in) vs `autopilot` (locked)
 
-There is no switch in code — the switch is words, and enforcement is
-prompt-level only (no code lock; the lock is recorded in the task file):
-
-- **Manual (default).** The Hands calls `brain_turn` itself, but questions and approvals come to you. You never ferry XML or task text between them.
-- **Autopilot (locked).** Say "on autopilot do X". The Hands announces the lock in one line and runs end-to-end (implement, Brain-QA, fix, Brain-review, stage, move to QA) with zero pauses — stopping only for hard blockers. It never auto-commits and never closes tasks; closure always needs your explicit approval word.
-- **Switch back.** Say "manual mode" or "back to manual". The lock breaks at once.
-- **How you always know.** The Hands confirms every switch in one line ("Autopilot locked for …" / "Back to manual.") and records the lock in the task file.
+- **Manual (`manual`, default):** `.opencode/cognitive-mode.json` sets `mode: "manual"`. The Brain runs in external chat (`system-prompt.manual.md`), discovery compiles one `context-reports/*.md` file, and QA/review prompts are fenced for the Manager to relay.
+- **Automatic (`automatic`, opt-in):** Set `mode: "automatic"` or `COGNITIVE_MODE=automatic` to enable `brain_turn` (`system-prompt.md` + stage artifacts). Questions and approvals still route to the Manager, never XML ferrying.
+- **Autopilot (locked in automatic mode):** Say `"on autopilot do X"` to run end-to-end (implement, Brain-QA, fix, Brain-review, stage, move to QA) with zero pauses except hard blockers, plan approval, and Relay questions; closure still requires explicit Manager approval. Say `"manual mode"` or `"back to manual"` to unlock.
 
 ### System Prompt V9 Architecture (Separation of Concerns)
 
@@ -174,8 +170,11 @@ cp .env.example .env
 ```
 /
 ├── README.md                           # This file
-├── system-prompt.md                    # Generated Orchestrator system prompt (assembled from prompts/)
+├── system-prompt.md                    # Generated Orchestrator system prompt (automatic mode)
+├── system-prompt.manual.md             # Generated Orchestrator system prompt (manual courier mode)
 ├── CHANGELOG.md                        # Version history
+├── harnesses/                          # Generated single-source bundles for 8 CLIs (agy, claude, codex, cursor, gemini, grok, muse, opencode)
+├── zed/settings.json.template          # Canonical 5-harness Zed ACP agent_servers template
 ├── tasks/
 │   ├── backlog/                        # Open / unstarted tasks
 │   ├── in-progress/                    # Currently being worked on
@@ -189,6 +188,7 @@ cp .env.example .env
 │   ├── conventions.md                  # Syntax rules and automation conventions
 │   ├── setup.md                        # Platform tool setup and installation guide
 │   ├── history/                        # Milestone compaction summaries
+├── mcp-common/                         # Shared env/config loader for Python MCP servers
 ├── mcp-context-server/
 │   └── server.py                       # FastMCP server for .gitignore-aware file reading & tree
 ├── mcp-lint-server/
@@ -209,7 +209,8 @@ cp .env.example .env
 ├── prompts/                            # System prompt source tree (fragments + shared partials)
 │   ├── README.md                       # Authoring workflow guide
 │   ├── manifest.txt                    # Ordered fragment list (assembly order)
-│   ├── fragments/                      # One file per top-level XML tag (01-19, V9.0.0)
+│   ├── stage-manifest.json             # Stage-to-persona routing manifest
+│   ├── fragments/                      # 20 numbered fragments + personas/ + stage-manifest.json
 │   └── shared/                         # Shared partials (e.g. validation-phase.md)
 ├── tests/
 │   └── test_mcp_servers.py             # Pytest suite for MCP servers
@@ -218,13 +219,20 @@ cp .env.example .env
 │       └── sop-maintenance/
 │           └── SKILL.md                # Native OpenCode skill for repo rules
 ├── scripts/
+│   ├── build_antigravity_plugin.py     # Unified 8-harness generator (agents/ + skill-templates/ -> harnesses/)
+│   ├── acp-hands.sh                    # Persistent ACP launcher for all 5 active harnesses
+│   ├── shell-aliases.sh                # Bash wrappers for agy, agent, grok, gemini, opencode
 │   └── prompt-build/
 │       ├── split_system_prompt.py     # Disassembler: system-prompt.md → fragments/
-│       └── assemble_system_prompt.py  # Assembler: fragments/ → system-prompt.md
-├── skill-templates/                    # Reusable stack blueprints (Agent Skills)
+│       └── assemble_system_prompt.py  # Assembler: fragments/ → system-prompt*.md + stage prompts
+├── skill-templates/                    # Reusable stack & workflow blueprints (26 Agent Skills)
 │
 │   **General & Workflow:**
 │
+│   ├── blowsh/                         # Live-web search, fetch, crawl, and link extraction
+│   │   └── SKILL.md
+│   ├── brain-orchestration/            # 7-seat orchestration, modes, gates, and recovery contracts
+│   │   └── SKILL.md
 │   ├── kanban-lifecycle/              # Unified Kanban — generate, lint, bundle, archive, migrate
 │   │   └── SKILL.md
 │   ├── governance/                     # AGENTS.md audits + living-folder scaffolding
@@ -260,15 +268,17 @@ cp .env.example .env
 │   │   └── SKILL.md
 │   ├── nextjs/                         # App Router + Server Actions + Tailwind
 │   │   └── SKILL.md
+│   ├── node-hexagonal-api/             # Hexagonal Architecture (Ports & Adapters) for Node.js
+│   │   └── SKILL.md
 │   ├── python-fastapi/                 # Pydantic V2 + modular routing
 │   │   └── SKILL.md
 │   ├── react-native-expo/              # Expo Managed + NativeWind
 │   │   └── SKILL.md
-│   ├── react-vite/                     # React 18+ SPA + hooks
+│   ├── react-vite/                     # React 19+ SPA + hooks
 │   │   └── SKILL.md
 │   ├── spring-boot/                    # DDD + hexagonal-style packaging
 │   │   └── SKILL.md
-│   ├── vue-nuxt/                       # Vue 3 Composition API + Nuxt 3
+│   ├── vue-nuxt/                       # Vue 3 Composition API + Nuxt 4
 │   │   └── SKILL.md
 │   └── openui/                         # OpenUI 1.3 & OpenUI Lang 1.0 Generative UI
 │       └── SKILL.md
@@ -290,6 +300,8 @@ cp .env.example .env
 | `design-md`              | Extracts a comprehensive design system (`DESIGN.md`) directly from frontend source code — React, Vue, Svelte, Angular, plain HTML/CSS, or any web framework.                                                                    |
 | `doc-coauthoring`        | Guides users through a structured 3-stage workflow (Context Gathering, Refinement & Structure, Reader Testing) for co-authoring documentation with AI.                                                                          |
 | `github`                 | GitHub CLI (gh) workflow for pull request triage, issue management, CI/CD run analysis, and API queries.                                                                                                                        |
+| `project-memory`         | Persistent project memory bank (`store_memory`, `read_memory`, `search_memory`, `rebuild_memory_index`) and upgrade workflows.                                                                                                  |
+| `brain-orchestration`    | Seven-seat Brain/Hands orchestration, dual modes, approval gates, context maps, and omitted-output recovery contracts.                                                                                                          |
 | `prompt-refactor`        | Meta-cognitive skill that refactors basic human prompts into elite, highly constrained, XML-tagged instructions optimized for AI agent reasoning.                                                                               |
 | `telegram-suite`         | Unified Telegram skills — HTML message formatting, contextual export to ZIP, and issue sync to tasks/GitHub.                                                                                                                    |
 | `testing-verification`   | TDD test ordering with coverage gates plus mandatory fresh verification evidence before any completion claim.                                                                                                                   |
@@ -306,9 +318,9 @@ cp .env.example .env
 | Next.js                | App Router, Server/Client Component separation, Server Actions, and Tailwind CSS design tokens.                                            |
 | Python FastAPI         | Pydantic schemas, dependency injection, async routing, and layered service architecture.                                                   |
 | React Native Expo      | **Expo Managed Workflow ONLY — no native folders.** Expo Router, NativeWind, Zustand, strict TypeScript.                                   |
-| React Vite             | React 18+ SPA architecture, hooks, and Vite configuration with optimized build tooling.                                                    |
+| React Vite             | React 19+ SPA architecture, hooks, and Vite configuration with optimized build tooling.                                                    |
 | Spring Boot            | DDD, hexagonal-style packaging, MapStruct, constructor injection, and global exception handlers.                                           |
-| Vue Nuxt               | Vue 3 Composition API, Nuxt 3 routing, and Pinia state management.                                                                         |
+| Vue Nuxt               | Vue 3 Composition API, Nuxt 4 routing, and Pinia state management.                                                                         |
 | OpenUI (Generative UI) | `openui`: OpenUI Lang 1.0, `@openuidev/*` (React, Vue, Svelte, Angular, Channels), SwiftUI, Jetpack Compose, and `openui-server` (Python). |
 
 ---
@@ -391,7 +403,7 @@ _(Note: Replace `/Users/<YOUR_USER>` with your actual home directory path)._
 
 `codemode: true` (the default — key absent or explicit) keeps the server's tools behind `execute` instead of exposing them as native calls. The HQ ships Code Mode for every server, including `telegram` (147 tools); see `docs/services.md`.
 
-Full HQ install covering all core MCP servers plus skills plus both agents is documented in LLM.txt sections 4 through 7 and the global-install-upgrade memory workflow not here. The steps above cover only the standalone context server for third party projects.
+Full HQ install covering all core MCP servers, skills, agents, and harnesses lives in `LLM.txt` for initial setup and in `project-memory` (`workflows/global-install-upgrade`) for ongoing upgrades—not here. The steps above cover only the standalone context server for third-party projects.
 
 ### How It Works
 
@@ -477,11 +489,11 @@ Three plugins: **`smart-compact`** (`@mokhtarabadi/opencode-smart-compact`) — 
 
 ### Zed Editor + Persistent ACP Daemons (First-Class Hands Workspace)
 
-Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace: three persistent `systemd --user` ACP daemons (`acp-opencode`, `acp-agy`, `acp-grok`) keep each CLI child alive behind `0600` Unix sockets so SSH drops never kill in-flight work. Zed launches `scripts/acp-hands.sh` from remote `~/.config/zed/settings.json` (generated from `zed/settings.json.template`); full runbook in [`docs/zed-acp.md`](docs/zed-acp.md).
+Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace: five persistent `systemd --user` ACP daemons (`acp-opencode`, `acp-agy`, `acp-grok`, `acp-cursor`, `acp-gemini`) keep each CLI child alive behind `0600` Unix sockets so SSH drops never kill in-flight work. Zed launches `scripts/acp-hands.sh` from remote `~/.config/zed/settings.json` (generated from `zed/settings.json.template`); full runbook in [`docs/zed-acp.md`](docs/zed-acp.md).
 
 ### Antigravity as a Hands (Global Plugin)
 
-Google Antigravity (`agy` CLI, App, IDE) can run as a second Hands without modifying any OpenCode file. The installable plugin at `harnesses/cognitive-lead-agy/` bundles all 7 singleton MCP servers, both custom agents (`cognitive-executor` and read-only `cognitive-discovery`, generated verbatim from `agents/*.md`), all 25 skills (auto-split to fit Antigravity's 24 KB skill limit), the `zac-guard` PreToolUse hook, and the `antigravity-hands` tool-translation rule. OpenCode's three plugins (`smart-compact`, `goal`, `todolist`) map to Antigravity's native `/compact`, `/goal`, and `update_steps`.
+Google Antigravity (`agy` CLI, App, IDE) can run as a second Hands without modifying any OpenCode file. The installable plugin at `harnesses/cognitive-lead-agy/` bundles all 7 singleton MCP servers, both custom agents (`cognitive-executor` and read-only `cognitive-discovery`, generated verbatim from `agents/*.md`), all 26 skills (auto-split to fit Antigravity's 24 KB skill limit), the `zac-guard` PreToolUse hook, and the `antigravity-hands` tool-translation rule. OpenCode's three plugins (`smart-compact`, `goal`, `todolist`) map to Antigravity's native `/compact`, `/goal`, and `update_steps`.
 
 ```bash
 agy plugin install harnesses/cognitive-lead-agy
@@ -492,7 +504,7 @@ See [`docs/antigravity.md`](docs/antigravity.md) and `LLM.txt` §7.11 for global
 
 ### Cursor / Grok Build as a Hands
 
-Cursor (`agent` CLI and Desktop/IDE, unified under Grok Build) runs as a third Hands with zero OpenCode or Antigravity changes. The sibling plugin at `harnesses/cognitive-lead-cursor/` bundles all 7 singleton MCP servers (`mcp.json`), the read-only `cognitive-discovery` subagent, all 25 unsplit skills + `/cognitive-executor` (Custom Mode via `Alt+Enter`), the `beforeShellExecution` ZAC hook (`zac_guard_cursor.py`), and `cursor-hands.mdc`. OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`.
+Cursor (`agent` CLI and Desktop/IDE, unified under Grok Build) runs as a third Hands with zero OpenCode or Antigravity changes. The sibling plugin at `harnesses/cognitive-lead-cursor/` bundles all 7 singleton MCP servers (`mcp.json`), the read-only `cognitive-discovery` subagent, all 26 unsplit skills + `/cognitive-executor` (27 skill dirs total, Custom Mode via `Alt+Enter`), the `beforeShellExecution` ZAC hook (`zac_guard_cursor.py`), and `cursor-hands.mdc`. OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`.
 
 ```bash
 agent --plugin-dir harnesses/cognitive-lead-cursor --approve-mcps
@@ -502,8 +514,8 @@ See [`docs/cursor.md`](docs/cursor.md) and `LLM.txt` §7.12 for global `~/.curso
 
 ### Grok Build Terminal UI (`grok`) & Gemini CLI (`gemini`) as Hands
 
-- **Grok Build TUI (`harnesses/cognitive-lead-grok/`):** `[mcp_servers.*]` in `~/.grok/config.toml`, PascalCase `PreToolUse` hook (`zac_guard_grok.py`), plain-Markdown `grok-hands.md`, and 26 unsplit skills in `~/.grok/skills/`. Native `/compact`, `/goal`, and `TodoWrite` replace the OpenCode plugins. Guide: [`docs/grok.md`](docs/grok.md) and `LLM.txt` §7.13.
-- **Gemini CLI (`harnesses/cognitive-lead-gemini/`):** standard `gemini-extension.json` (`httpUrl` MCP servers, `excludeTools`), `BeforeTool` hook (`zac_guard_gemini.py`), Policy Engine `policies/zac.toml`, and `~/.gemini/settings.json` (`context.fileName: ["AGENTS.md", "GEMINI.md"]`). Native `/compress` and `write_todos` (`Ctrl+T`) replace Smart Compact and todolist. Guide: [`docs/gemini-cli.md`](docs/gemini-cli.md) and `LLM.txt` §7.14.
+- **Grok Build TUI (`harnesses/cognitive-lead-grok/`):** `[mcp_servers.*]` in `~/.grok/config.toml`, PascalCase `PreToolUse` hook (`zac_guard_grok.py`), plain-Markdown `grok-hands.md`, and 27 unsplit skills (`26 HQ + cognitive-executor`) in `~/.grok/skills/`. Native `/compact`, `/goal`, and `TodoWrite` replace the OpenCode plugins. Guide: [`docs/grok.md`](docs/grok.md) and `LLM.txt` §7.13.
+- **Gemini CLI (`harnesses/cognitive-lead-gemini/`):** standard `gemini-extension.json` (`httpUrl` MCP servers, `excludeTools`), `BeforeTool` hook (`zac_guard_gemini.py`), Policy Engine `policies/zac.toml`, `~/.gemini/settings.json` (`context.fileName: ["AGENTS.md", "GEMINI.md"]`), and 27 unsplit skills (`26 HQ + cognitive-executor`) via the extension symlink. Native `/compress` and `write_todos` (`Ctrl+T`) replace Smart Compact and todolist. Guide: [`docs/gemini-cli.md`](docs/gemini-cli.md) and `LLM.txt` §7.14.
 
 ### Single-Source Harness Generation & Drift Check
 
