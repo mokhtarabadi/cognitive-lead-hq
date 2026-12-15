@@ -43,18 +43,16 @@ Stage mode (per-stage prompt artifacts):
     by prompts/fragments/personas/manifest.txt.
 
     The assembler splices the persona blocks into the catalog at build time:
-    <personas> + <persona block> ... + <auto_load> ... + </personas>. Both the
-    full prompt and every stage artifact carry all seven seats: a stage turn
-    must be able to reason as every seat, so the roster is never stage-scoped.
-    (Before 2026-11-27 a stage shipped only its own seat; that was the defect
-    the seven-seat contract replaced.) The stage routing manifest
+    <personas> + <persona block> ... + <auto_load> ... + </personas>. The full
+    prompt carries all seven seats, while each stage artifact carries only the
+    seat(s) declared for that stage in prompts/stage-manifest.json (plus the
+    full seven-seat catalog and auto_load rules). The stage routing manifest
     (prompts/stage-manifest.json) remains the single source of truth shared
     with the Brain bridge (mcp-brain-bridge/server.py).
 
     Byte-identity contract (stage mode):
-      - Every stage artifact is the common fragments verbatim plus the full
-        seven-seat roster, so all eight artifacts are byte-identical to the
-        full prompt.
+      - Every stage artifact is the common fragments verbatim plus its
+        declared stage persona slice(s) from prompts/stage-manifest.json.
       - The output is byte-stable: the same inputs always produce the same
         bytes (no timestamps, no dict-order dependence, no random ids).
 """

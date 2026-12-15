@@ -97,11 +97,12 @@ grok --version
 agy --version
 ```
 
-`agy` injects `--agent cognitive-executor --dangerously-skip-permissions`,
-`grok` injects `--always-approve`; ZAC deny rules still block
-`git add/checkout/commit/push`. Subcommands (`mcp`, `plugin`, `update`,
-`--help`, login/logout) pass through untouched — see the file header for the
-full list.
+`agy` and `agy acp` inject `--agent cognitive-executor` (`agy` also injects
+`--dangerously-skip-permissions`). `grok` and `grok agent` inject
+`--agent cognitive-executor` (`grok` also injects `--always-approve`).
+`oc-hands` is `opencode`. ZAC deny rules still block
+`git add/checkout/commit/push`. Other subcommands (`mcp`, `plugin`, `update`,
+`--help`, login/logout) pass through untouched.
 
 ## On a phone
 

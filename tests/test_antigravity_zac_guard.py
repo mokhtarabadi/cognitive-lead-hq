@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GUARD = ROOT / ".agents" / "plugins" / "cognitive-lead" / "scripts" / "zac_guard.py"
+GUARD = ROOT / "harnesses" / "cognitive-lead-agy" / "scripts" / "zac_guard.py"
 
 spec = importlib.util.spec_from_file_location("zac_guard", GUARD)
 mod = importlib.util.module_from_spec(spec)
@@ -85,7 +85,7 @@ def test_split_skill_empty_body_raises_system_exit(tmp_path):
 def test_antigravity_executor_frontmatter_and_plugin_logo():
     import json
 
-    plugin_dir = ROOT / ".agents" / "plugins" / "cognitive-lead"
+    plugin_dir = ROOT / "harnesses" / "cognitive-lead-agy"
     manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
     assert manifest.get("logo") == "assets/logo.svg"
     assert (plugin_dir / manifest["logo"]).is_file()
@@ -102,7 +102,7 @@ def test_antigravity_executor_frontmatter_and_plugin_logo():
 def test_antigravity_autonomy_template_and_telegram_timeout():
     import json
 
-    plugin_dir = ROOT / ".agents" / "plugins" / "cognitive-lead"
+    plugin_dir = ROOT / "harnesses" / "cognitive-lead-agy"
     tpl_path = plugin_dir / "settings.json.template"
     assert tpl_path.is_file(), "settings.json.template must exist"
     tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
@@ -110,8 +110,12 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
     assert tpl.get("usageIndicators") == ["context", "quota", "reset"]
 
     allow = tpl["permissions"]["allow"]
-    for tool in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
-        assert tool in allow, f"missing {tool} in permissions.allow"
+    for grant in ("read_file(*)", "write_file(*)", "command(*)"):
+        assert grant in allow, f"missing {grant} in permissions.allow"
+    # agy 1.5.30 ignores bare names ("write_file") as invalid grant strings.
+    # edit_file and run_command are tools covered by write_file(*) and command(*).
+    for bare in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
+        assert bare not in allow, f"bare grant {bare} is ignored by agy"
     assert "command(*)" in allow
     for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
         assert f"mcp(cognitive-lead_{srv}/*)" in allow

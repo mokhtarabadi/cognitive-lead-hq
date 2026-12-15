@@ -14,6 +14,7 @@ Meta skill combining **task-generator** + **task-lint** + **bundle-tasks** + **a
 - **ZAC:** Staging via `custom_context_stage_and_inject_diff` only; closure on exact “Approved for closure” / “Close task”.
 - **Task template:** unified canonical with `## Goal`, `## Local TODOs`, `## Acceptance Criteria`, `## Verification Evidence` (rtk test), `## Definition of Done`, `## Risk & Rollback`, `<!-- BEGIN_GIT_DIFF -->` markers. `**Source:**`/`**Type:**` required; `Meta: true` + `Supersedes` for METAs.
 - **IDs:** `NEXT_ID` via `find tasks/ -type f -name "*.md" | grep -Eo '^[0-9]+' | sort -n | tail -1 +1` across ALL lanes (archive reuses consumed IDs → active duplicates fail). Collision check (`ls tasks/backlog/${NEXT_ID}-*.md`) is a hard stop.
+- **Planner headers:** Populate `**Estimate:**`, `**Deadline:**`, `**Depends on:**`, and `**Milestone:**` via Planner MCP `schedule_tasks` when available—never hand-edit malformed dependency/capacity lines.
 - **Bundle:** cap 6, LOC >400 warn, verbatim preservation, `git mv` to `tasks/archive/` only — never purge until META is `completed`.
 - **Archive:** `tasks/completed/` → dense `docs/history/milestone-X-summary.md`; stale-memory audit (flag only, never delete without Manager approval).
 - **QA:** all-or-nothing funnel; any failed bundled item rejects the META.

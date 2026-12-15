@@ -157,3 +157,10 @@
 - **Decision:** Extend `_GRAPH_SYMBOL_RE` with `fn`/`pub(...)` prefixes, add `record` to `_GRAPH_TYPE_RE`, add `_GRAPH_JAVA_PKG_METHOD_RE`, and inspect inline `{ ... }` bodies on `.java` type lines in `_extract_graph_symbols_regex`.
 - **Consequences:** Both AST and regex fallback paths extract Rust functions, Java records, and package-private Java methods consistently without requiring `tree-sitter` at test runtime.
 - **Rollback:** Revert the regex updates in `mcp-context-server/graph.py` (`_GRAPH_SYMBOL_RE`, `_GRAPH_TYPE_RE`, `_GRAPH_JAVA_PKG_METHOD_RE`, and `_extract_graph_symbols_regex`).
+
+## [2026-12-14] ADR-022: JS/TS serverless registration parity in AST graph extraction
+
+- **Context:** `_extract_graph_symbols` filtered out `regex_symbols` whose kind was in `_AST_DECL_KINDS` whenever `tree-sitter` returned a non-`None` list, dropping serverless/BaaS registrations (`Parse.Cloud.define`/`job`, Firebase `onRequest`, AWS Lambda `exports.handler`, Convex `query`/`mutation`/`action`) in JS/TS files because tree-sitter does not treat `exports.<name>` or `call_expression` registrations as declarations.
+- **Decision:** Extract `_extract_js_registration_symbol(line)` in `mcp-context-server/graph.py` and invoke it from both `_scan_js_like_symbols` (regex path) and `_extract_graph_symbols_ast` (AST path for `javascript`, `typescript`, `tsx`).
+- **Consequences:** Both AST and regex graph extractors emit `sym:<file>#<name>` nodes for named JS/TS serverless registrations consistently, resolving the two failures in `tests/test_439_meta_contract.py`.
+- **Rollback:** Remove the JS/TS registration loop from `_extract_graph_symbols_ast` in `mcp-context-server/graph.py`.

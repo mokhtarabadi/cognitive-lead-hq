@@ -9,16 +9,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GROK_GUARD = (
     ROOT
-    / ".agents"
-    / "plugins"
+    / "harnesses"
     / "cognitive-lead-grok"
     / "scripts"
     / "zac_guard_grok.py"
 )
 GEMINI_GUARD = (
     ROOT
-    / ".agents"
-    / "plugins"
+    / "harnesses"
     / "cognitive-lead-gemini"
     / "scripts"
     / "zac_guard_gemini.py"
@@ -147,8 +145,8 @@ def test_builder_emits_grok_and_gemini_targets():
 
     grok_files = builder.expected_grok_files()
     gemini_files = builder.expected_gemini_files()
-    grok_root = ROOT / ".agents" / "plugins" / "cognitive-lead-grok"
-    gemini_root = ROOT / ".agents" / "plugins" / "cognitive-lead-gemini"
+    grok_root = ROOT / "harnesses" / "cognitive-lead-grok"
+    gemini_root = ROOT / "harnesses" / "cognitive-lead-gemini"
     assert (grok_root / "agents" / "cognitive-discovery.md") in grok_files
     executor_agent = grok_root / "agents" / "cognitive-executor.md"
     assert executor_agent in grok_files
@@ -184,7 +182,12 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
                 "CL_DRY_RUN=1 grok 'hello'; "
                 "CL_DRY_RUN=1 gemini extensions list; "
                 "CL_DRY_RUN=1 gemini 'hello'; "
-                "CL_DRY_RUN=1 gemini --approval-mode=plan 'hi'"
+                "CL_DRY_RUN=1 gemini --approval-mode=plan 'hi'; "
+                "CL_DRY_RUN=1 agy acp; "
+                "CL_DRY_RUN=1 grok agent stdio; "
+                "CL_DRY_RUN=1 grok agent --agent custom stdio; "
+                "CL_DRY_RUN=1 grok --no-auto-update agent stdio; "
+                "CL_DRY_RUN=1 agy acp --agent custom"
             ),
         ],
         text=True,
@@ -203,18 +206,22 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
         "--force" in lines[4] and "--approve-mcps" in lines[4] and "--trust" in lines[4]
     )
     assert lines[5] == "grok update"
-    assert "--always-approve" in lines[6]
+    assert "--always-approve" in lines[6] and "--agent cognitive-executor" in lines[6]
     assert lines[7] == "gemini extensions list"
     assert "--approval-mode=yolo" in lines[8] and "--skip-trust" in lines[8]
     assert "--approval-mode=plan" in lines[9] and "--approval-mode=yolo" not in lines[9]
+    assert lines[10] == "agy acp --agent cognitive-executor"
+    assert lines[11] == "grok --agent cognitive-executor agent stdio"
+    assert lines[12] == "grok agent --agent custom stdio"
+    assert lines[13] == "grok --agent cognitive-executor --no-auto-update agent stdio"
+    assert lines[14] == "agy acp --agent custom"
 
 
 def test_gemini_extension_manifest_omits_unsupported_trust_key():
     manifest = json.loads(
         (
             ROOT
-            / ".agents"
-            / "plugins"
+            / "harnesses"
             / "cognitive-lead-gemini"
             / "gemini-extension.json"
         ).read_text(encoding="utf-8")
@@ -230,12 +237,11 @@ def test_unified_cli_rules_do_not_duplicate_the_hands_table():
     grok_doc = (ROOT / "docs" / "grok.md").read_text(encoding="utf-8")
     cursor_doc = (ROOT / "docs" / "cursor.md").read_text(encoding="utf-8")
     grok_hands = (
-        ROOT / ".agents" / "plugins" / "cognitive-lead-grok" / "rules" / "grok-hands.md"
+        ROOT / "harnesses" / "cognitive-lead-grok" / "rules" / "grok-hands.md"
     ).read_text(encoding="utf-8")
     cursor_hands = (
         ROOT
-        / ".agents"
-        / "plugins"
+        / "harnesses"
         / "cognitive-lead-cursor"
         / "rules"
         / "cursor-hands.mdc"
@@ -252,7 +258,7 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
     import tomllib
 
     grok_tpl_path = (
-        ROOT / ".agents" / "plugins" / "cognitive-lead-grok" / "config.toml.template"
+        ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
     )
     grok_text = grok_tpl_path.read_text(encoding="utf-8")
     assert "[[permission.rules]]" in grok_text
@@ -281,8 +287,7 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
     gemini_tpl = json.loads(
         (
             ROOT
-            / ".agents"
-            / "plugins"
+            / "harnesses"
             / "cognitive-lead-gemini"
             / "settings.json.template"
         ).read_text(encoding="utf-8")
@@ -355,8 +360,7 @@ def test_claude_zac_guard_denies_git_writes_allows_mv_and_fails_closed():
     """Claude Code ZAC guard denies git writes (exit 2), allows git mv/status, and fails closed."""
     claude_guard = (
         ROOT
-        / ".agents"
-        / "plugins"
+        / "harnesses"
         / "cognitive-lead-claude"
         / "scripts"
         / "zac_guard_claude.py"

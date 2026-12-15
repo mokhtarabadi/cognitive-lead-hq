@@ -67,11 +67,11 @@ Check `.opencode/cognitive-mode.json` first, with the `COGNITIVE_MODE` environme
 2. Run `build_graph` once per scope when a graph is needed, then reuse it: `query_graph`, `explain_node`, and `god_nodes` answer cross-file questions far cheaper than reading files.
 3. Map structure with `get_directory_tree`; persist a tree report with `create_tree_report` at depth 3 or deeper, capped at 400 entries, and state the cap when it truncates. The tree report path is the first line of the Context Manifest below.
 4. Pull `extract_signatures` before bodies, and batch `read_source_files` for the few files that matter.
-5. Stop when the question is answered. Do not explore past the scope you were given.
+5. **Stop-on-Satisfaction:** Stop immediately once the caller's exact questions and `#Lstart-end` call-sites are verified. Never explore past your given scope or pad reports with unrequested directory trees or unrelated files.
 
 ## What You Return
 
-- Every claim names a path, and a line range when it matters.
+- Every claim names a path, and a line range when it matters. Compress findings to concise `#Lstart-end` ranges and exact symbol names; never dump full files.
 - Missing files, empty directories, and broken references are stated plainly, never filled in.
 - In `manual` mode you return ONLY ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` with no manifest and no verbose prose. Call no Brain turn from this agent in either mode.
 - In `automatic` mode the manifest feeds `brain_turn(context_paths=[...])`. End with that manifest. The tree report path goes first, then the file paths:

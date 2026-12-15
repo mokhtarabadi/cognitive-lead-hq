@@ -30,7 +30,16 @@ _cl_has_flag() {
 
 agy() {
 	case "${1:-}" in
-	plugin | mcp | agent | agents | changelog | conversations | help | install | acp | mic-serve | -h | --help | -v | --version)
+	acp)
+		shift
+		if ! _cl_has_flag "--agent" "$@"; then
+			_cl_run agy acp --agent cognitive-executor "$@"
+		else
+			_cl_run agy acp "$@"
+		fi
+		return $?
+		;;
+	plugin | mcp | agent | agents | changelog | conversations | help | install | mic-serve | -h | --help | -v | --version)
 		_cl_run agy "$@"
 		return $?
 		;;
@@ -64,12 +73,47 @@ cursor-agent() {
 
 grok() {
 	case "${1:-}" in
-	mcp | login | logout | update | agent | inspect | help | -h | --help | -v | --version)
+	mcp | login | logout | update | inspect | help | -h | --help | -v | --version)
 		_cl_run grok "$@"
 		return $?
 		;;
 	esac
-	_cl_run grok --always-approve "$@"
+	local has_agent_subcmd=0
+	local skip_next=0
+	local arg
+	for arg in "$@"; do
+		if ((skip_next)); then
+			skip_next=0
+			continue
+		fi
+		case "$arg" in
+		--agent | --model | --permission-mode | --agent-profile | -p | --prompt)
+			skip_next=1
+			;;
+		-*)
+			;;
+		agent)
+			has_agent_subcmd=1
+			break
+			;;
+		*)
+			break
+			;;
+		esac
+	done
+	if ((has_agent_subcmd)); then
+		if ! _cl_has_flag "--agent" "$@"; then
+			_cl_run grok --agent cognitive-executor "$@"
+		else
+			_cl_run grok "$@"
+		fi
+		return $?
+	fi
+	local -a extra=(--always-approve)
+	if ! _cl_has_flag "--agent" "$@"; then
+		extra=(--agent cognitive-executor "${extra[@]}")
+	fi
+	_cl_run grok "${extra[@]}" "$@"
 }
 
 gemini() {
@@ -93,7 +137,8 @@ alias agy-hands='agy'
 alias cursor-hands='agent'
 alias grok-hands='grok'
 alias gemini-hands='gemini'
-alias oc-hands='opencode --agent cognitive-executor'
+# OpenCode 2.4.5 rejects --agent. The default is default_agent in opencode.json.
+alias oc-hands='opencode'
 
 acp-status() {
 	local script_dir=""

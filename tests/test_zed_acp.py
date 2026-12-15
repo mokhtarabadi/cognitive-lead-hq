@@ -205,7 +205,7 @@ def test_wrapper_syntax_and_dry_run_modes():
         env=env,
     )
     assert serve_grok.returncode == 0, serve_grok.stderr
-    assert "--no-auto-update agent --always-approve stdio" in serve_grok.stdout
+    assert "--no-auto-update --agent cognitive-executor agent --always-approve stdio" in serve_grok.stdout
 
     bad = subprocess.run(
         ["bash", str(WRAPPER), "unknown-cli"],
@@ -225,7 +225,7 @@ def test_wrapper_all_eight_harnesses_and_missing_binary_guard(tmp_path):
     expected_cmds = {
         "opencode": "opencode acp",
         "agy": "agy acp --agent cognitive-executor",
-        "grok": "grok --no-auto-update agent --always-approve stdio",
+        "grok": "grok --no-auto-update --agent cognitive-executor agent --always-approve stdio",
         "cursor": "cursor-agent acp",
         "gemini": "gemini --acp --approval-mode auto_edit",
         "claude": "claude-agent-acp",
@@ -629,7 +629,7 @@ def test_zed_acp_docs_and_llm_txt_sync():
         "acp-agy.service",
         "acp-grok.service",
         "60213",
-        "grok --no-auto-update agent --always-approve stdio",
+        "grok --no-auto-update --agent cognitive-executor agent --always-approve stdio",
     ):
         assert required in doc_text, f"docs/zed-acp.md missing: {required}"
 

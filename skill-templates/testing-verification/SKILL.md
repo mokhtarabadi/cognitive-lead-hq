@@ -27,6 +27,7 @@ Turn "write tests too" from a wish into a gate. Every implementation task ships 
 - **Diff coverage:** every changed line of behavior code must be executed by at least one new or updated test. Untested changed lines block the task.
 - **Error paths:** every new `raise` / error return / exception handler needs a test that triggers it. Happy-path-only suites fail the gate.
 - **One assertion focus:** one behavior per test; name tests `test_<unit>_<condition>_<expectation>`. Multi-assertion mega-tests are a smell — split them.
+- **4-Category Test Matrix & Deterministic Oracles:** Cover `Happy`, `Boundary`, `Negative/Error`, and `Concurrency/Race` (when async or shared state exists) using concrete output, exit-code, and error-type assertions; never weaken assertions, rely on sleep-based timing, or mock away the unit under test.
 
 ## Test-Placement Map (No Guessing)
 

@@ -77,7 +77,9 @@ _cl_serve_target() {
 	grok)
 		# --no-auto-update is a global grok flag and must precede the agent subcommand;
 		# agent-level --always-approve must precede stdio. Keeps stdout JSON-RPC pure.
-		child_cmd=(grok --no-auto-update agent --always-approve stdio)
+		# --agent is a global flag and must precede the agent subcommand.
+		# [agent] name in ~/.grok/config.toml is the same default.
+		child_cmd=(grok --no-auto-update --agent cognitive-executor agent --always-approve stdio)
 		;;
 	cursor)
 		# Require standalone cursor-agent binary because ~/.local/bin/agent is symlinked to grok on unified hosts.

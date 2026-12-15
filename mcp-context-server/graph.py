@@ -402,6 +402,16 @@ def _push_graph_symbol(
     out.append((name, kind, lineno))
 
 
+def _extract_js_registration_symbol(line: str) -> str | None:
+    """Return a serverless/BaaS registration symbol name for one JS/TS line, if any."""
+    for pattern in (_GRAPH_REGISTRATION_RE, _GRAPH_EXPORT_ASSIGN_RE):
+        m = pattern.match(line)
+        if m:
+            return m.group(1)
+    m = _PARSE_CLOUD_RE.search(line)
+    return m.group(1) if m else None
+
+
 def _scan_js_like_symbols(
     text: str, base_line: int, out: list[tuple[str, str, int]], seen: set[str]
 ) -> None:
@@ -420,17 +430,9 @@ def _scan_js_like_symbols(
         if m:
             _push_graph_symbol(out, seen, m.group(1), "func", lineno)
             continue
-        m = _GRAPH_REGISTRATION_RE.match(line)
-        if m:
-            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
-            continue
-        m = _GRAPH_EXPORT_ASSIGN_RE.match(line)
-        if m:
-            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
-            continue
-        m = _PARSE_CLOUD_RE.search(line)
-        if m:
-            _push_graph_symbol(out, seen, m.group(1), "func", lineno)
+        reg_name = _extract_js_registration_symbol(line)
+        if reg_name:
+            _push_graph_symbol(out, seen, reg_name, "func", lineno)
             continue
 
 
@@ -821,6 +823,31 @@ def _extract_graph_symbols_ast(file_path: Path) -> list[tuple[str, str, int]] | 
                 )
                 _push_graph_symbol(out, seen, name, kind, node.start_point[0] + 1)
         stack.extend(reversed(node.children))
+    if lang_id in ("javascript", "typescript", "tsx"):
+        in_block_comment = False
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if len(out) >= 200:
+                break
+            stripped = line.lstrip()
+            if in_block_comment:
+                if "*/" in stripped:
+                    in_block_comment = False
+                    stripped = stripped.split("*/", 1)[1].lstrip()
+                else:
+                    continue
+            if not stripped or stripped.startswith("//"):
+                continue
+            if stripped.startswith("/*"):
+                if "*/" in stripped[2:]:
+                    stripped = stripped.split("*/", 1)[1].lstrip()
+                else:
+                    in_block_comment = True
+                    continue
+                if not stripped:
+                    continue
+            reg_name = _extract_js_registration_symbol(stripped)
+            if reg_name:
+                _push_graph_symbol(out, seen, reg_name, "func", lineno)
     return out
 
 

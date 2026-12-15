@@ -59,14 +59,24 @@
       "*/.gemini/**": "allow"
     },
     "shell": {
+      "*": "allow",
       "git add": "deny",
       "git add *": "deny",
+      "git add*": "deny",
       "git checkout": "deny",
       "git checkout *": "deny",
+      "git checkout*": "deny",
       "git commit": "deny",
       "git commit *": "deny",
+      "git commit*": "deny",
       "git push": "deny",
-      "git push *": "deny"
+      "git push *": "deny",
+      "git push*": "deny",
+      "*git *add*": "deny",
+      "*git *checkout*": "deny",
+      "*git *commit*": "deny",
+      "*git *push*": "deny",
+      "rm -rf *": "ask"
     }
   }
 }

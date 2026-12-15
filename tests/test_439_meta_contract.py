@@ -209,6 +209,25 @@ def test_439_parse_to_explain_round_trip(tmp_path):
     assert "Node:" in r
 
 
+def test_439_ast_ignores_commented_js_registrations(tmp_path):
+    (tmp_path / "cloud.js").write_text(
+        '// Parse.Cloud.define("commentOnly", async () => {});\n'
+        "/*\n"
+        ' * Parse.Cloud.job("blockCommentOnly", async () => {});\n'
+        " */\n"
+        'Parse.Cloud.define("realCloudFn", async () => {});\n',
+        encoding="utf-8",
+    )
+    out = SERVER.build_graph(".", project_root=str(tmp_path))
+    assert "✅ Success" in out
+    graph_path = Path(out.split("Graph: `", 1)[1].split("`", 1)[0])
+    data = json.loads(graph_path.read_text(encoding="utf-8"))
+    labels = {n.get("label") for n in data.get("nodes", [])}
+    assert "realCloudFn" in labels
+    assert "commentOnly" not in labels
+    assert "blockCommentOnly" not in labels
+
+
 def test_439_max_chars_clamp_edges():
     small = SERVER.extract_signatures(
         file_path="mcp-context-server/server.py",

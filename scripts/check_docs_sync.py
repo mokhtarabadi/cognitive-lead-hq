@@ -56,7 +56,12 @@ def _check_denies() -> list[str]:
                 f"global-only={sorted(glob - repo)}"
             )
     table = (ROOT / "docs" / "opencode-shell-strategy.md").read_text(encoding="utf-8")
-    verbs = {d.split()[1] for d in repo}  # "git <verb>[ *]"
+    # Only plain "git <verb>" keys. Globs such as "*" and "*git *add*" are not table rows.
+    verbs = set()
+    for pattern in repo:
+        parts = pattern.split()
+        if len(parts) >= 2 and parts[0] == "git" and "*" not in parts[1]:
+            verbs.add(parts[1])
     for verb in sorted(verbs):
         if f"`git {verb}`" not in table:
             errors.append(f"docs table missing `git {verb}`")

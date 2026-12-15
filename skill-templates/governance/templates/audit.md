@@ -13,7 +13,7 @@
 
 ## Target Audit Criteria
 
-The `AGENTS.md` file MUST explicitly contain the following operational constraints, ideally within a `Task Management & OpenCode Rules` section:
+The `AGENTS.md` file MUST explicitly contain the following operational constraints, ideally within a `Task Management & Agent Rules` (or `Task Management & OpenCode Rules`) section:
 
 - **Mandatory First-Read Rule**: MUST explicitly command the agent to read `AGENTS.md` first before any execution. Inside it, it must route the agent to read `DESIGN.md`, `docs/architecture.md`, `docs/data_model.md`, and `docs/conventions.md` first.
 - **Core File Locations**: MUST explicitly list paths for `AGENTS.md`, `DESIGN.md` (if present, else note absent per Absent-File Policy), `docs/conventions.md`, and the 5 Kanban directories (`tasks/backlog`, `tasks/in-progress`, `tasks/qa`, `tasks/completed`, `tasks/archive`). Only require `.opencode/skills/` when the project already contains `.opencode/` or `with_opencode: true` is set.
@@ -392,7 +392,7 @@ When finishing an implementation task, execute these steps in order:
 
 ### Target Audit Criteria
 
-The `AGENTS.md` file MUST explicitly contain the following operational constraints, ideally within a `Task Management & OpenCode Rules` section:
+The `AGENTS.md` file MUST explicitly contain the following operational constraints, ideally within a `Task Management & Agent Rules` (or `Task Management & OpenCode Rules`) section:
 
 - **Core File Locations**: MUST explicitly list paths for `AGENTS.md`, `DESIGN.md` (if present, else note absent per Absent-File Policy), `docs/conventions.md`, and the 5 Kanban directories (`tasks/backlog`, `tasks/in-progress`, `tasks/qa`, `tasks/completed`, `tasks/archive`). Only require `.opencode/skills/` when the project already contains `.opencode/` or `with_opencode: true` is set.
 
@@ -424,6 +424,7 @@ Additionally, the `docs/conventions.md` file MUST exist and contain:
 - **Lite Mode Removal (Deprecated Bypass)**: Lite Mode (`<lite_mode_protocol>`, `Lite Mode`, `lite_mode`, `[LITE]`, `Lite-eligible`) is a deprecated bypass and MUST NOT exist in `AGENTS.md`, `docs/conventions.md`, `README.md`, `agents/*.md`, `prompts/**`, or generated prompt artifacts. Every task MUST traverse the full execution workflow with no bypass, escalation, or justification carve-out. When detected, the auditor MUST purge the Lite Mode section/paragraphs entirely (removing bypass clauses so the workflow is unconditional), verify no `<lite_mode_protocol>` fragment or manifest entry remains, and document the purge in the audit findings/changelog. The auditor MUST NOT flag its absence as a missing requirement. Historical traces in `tasks/archive/`, `tasks/completed/`, `docs/history/`, and `CHANGELOG.md` history are provenance only and MUST NOT be rewritten.
 - **Runtime-State gitignore**: If the project writes per-project runtime state (plugin state, worktree checkouts, session/state JSON), `.gitignore` MUST cover those paths while MUST NOT ignore deliberate config checked in on purpose. Audit `.gitignore` read-only first; patch only paths for state actually detected in the project — never speculative entries. Deliberate agent config (`[PROJECT_ROOT]/.opencode/smart-compact.jsonc`) is NOT runtime state and MUST NOT be gitignored. The same rule covers Brain session history: when the audited project carries `tasks/.sessions/` transcript dirs (brain-bridge per-project sessions), `.gitignore` MUST include the `tasks/.sessions/` path — check `.gitignore` first and add the line only if missing (never duplicate), and only after confirming the dir exists in that project.
 - **Living Folder Docs Standard**: docs/conventions.md MUST contain a ## Living Folder Docs Standard section, and AGENTS.md must mandate sibling doc inspection before component edits.
+- **Multi-Harness Parity (when applicable)**: When a repo builds multi-CLI harness bundles from `agents/*.md` and `skill-templates/*/`, `AGENTS.md` MUST forbid hand-editing generated `harnesses/` copies and require regenerating + validating them via `scripts/build_antigravity_plugin.py`. Keep `AGENTS.md` concise (respecting hierarchical discovery and size budgets such as Codex CLI's 32 KiB limit) by routing deep specs into `docs/` and `skill-templates/`.
 
 ### Resolution Protocol
 

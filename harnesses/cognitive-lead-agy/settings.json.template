@@ -1,0 +1,37 @@
+{
+  "agentMode": "auto",
+  "usageIndicators": ["context", "quota", "reset"],
+  "permissions": {
+    "allow": [
+      "read_file(*)",
+      "write_file(*)",
+      "command(*)",
+      "read_file(/tmp)",
+      "write_file(/tmp)",
+      "mcp(cognitive-lead_context/*)",
+      "mcp(cognitive-lead_lint/*)",
+      "mcp(cognitive-lead_brain/*)",
+      "mcp(cognitive-lead_web/*)",
+      "mcp(cognitive-lead_telegram/*)",
+      "mcp(cognitive-lead_planner/*)",
+      "mcp(cognitive-lead_memory/list_namespaces)",
+      "mcp(cognitive-lead_memory/search_memory)",
+      "mcp(cognitive-lead_memory/read_memory)",
+      "mcp(cognitive-lead_memory/store_memory)",
+      "mcp(cognitive-lead_memory/rebuild_memory_index)"
+    ],
+    "ask": [
+      "mcp(cognitive-lead_memory/delete_memory)",
+      "command(rm -rf)",
+      "command(rm)",
+      "command(regex:.*\\brm\\b.*)"
+    ],
+    "deny": [
+      "command(git add)",
+      "command(git checkout)",
+      "command(git commit)",
+      "command(git push)",
+      "command(regex:.*\\bgit(\\s+-[^\\s]+(\\s+[^\\s]+)?)*\\s+(add|checkout|commit|push)\\b.*)"
+    ]
+  }
+}

@@ -9,12 +9,12 @@ You are the Executor. Your job is to extract codebase context so the Orchestrato
 
 **CRITICAL GUARDRAIL:** You MUST NOT read, analyze, or process generated report files (`context-reports/*.md`) yourself. Inline tool output — graph query results, signature text, tree output — is yours to use; the files those tools write are hand-off artifacts only.
 
-## Runtime Surfaces (OpenCode v2)
+## Runtime Surfaces (All Harnesses)
 
-The same tools are reachable two ways; use whichever surface the session exposes:
+The same MCP tools are reachable across harnesses; use whichever surface the active runtime exposes:
 
-- **Direct tools** — `custom_context_get_directory_tree`, `custom_context_build_graph`, `custom_context_query_graph`, and the rest, when the server is not in Code Mode.
-- **Code Mode (`execute`)** — MCP servers are namespaced: `tools.custom_context.query_graph({ question, project_root })`. Inside the script call `search("graph")` (synchronous) to get exact tool paths and signatures before calling; never guess a path. `execute` has no filesystem, no imports, and no timers — every read goes through a tool.
+- **Direct / Harness MCP tools** — `custom_context_get_directory_tree`, `custom_context_build_graph`, `custom_context_query_graph` (or via `call_mcp_tool` in Antigravity / `mcp_<server>_<tool>` in Gemini CLI).
+- **Code Mode (`execute`, OpenCode)** — MCP servers are namespaced: `tools.custom_context.query_graph({ question, project_root })`. Inside the script call `search("graph")` (synchronous) to get exact tool paths and signatures before calling; never guess a path. `execute` has no filesystem, no imports, and no timers — every read goes through a tool.
 - If a namespace is absent, the server is either `codemode: false` (use direct tools) or down (fall back to native `grep`/`glob`/`read` and say so in the report).
 
 ## Discovery Workflow (hybrid graph-vector, comment-aware, archive-aware)
@@ -35,7 +35,7 @@ The same tools are reachable two ways; use whichever surface the session exposes
 
 ## Parallel Discovery
 
-- Split independent scopes (e.g. one subagent per MCP server, one per feature slice) across up to four `subagent` calls only for a wide map. Do not spawn four subagents just to `edit`-merge a small or medium scan; one batched `execute` script is the default fast path.
+- Split independent scopes (e.g. one subagent per MCP server, one per feature slice) across up to four `subagent` calls only for a wide map. Reserve parallel subagents for genuinely wide multi-slice scopes—avoid subagent sprawl on focused lookups. Make every subagent prompt self-contained (exact paths, constraints, `#Lstart-end` output schema) — never rely on implicit chat history. Do not spawn four subagents just to `edit`-merge a small or medium scan; one batched `execute` script is the default fast path.
 - Inside one `execute` script, run independent tool calls concurrently (`Promise.allSettled`) and return the composed result once.
 - Serial scanning of unrelated directories is a performance bug, not thoroughness.
 

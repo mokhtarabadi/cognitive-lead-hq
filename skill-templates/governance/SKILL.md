@@ -19,6 +19,7 @@ Meta skill combining **audit-agents** (project-agnostic Agent Protocol Auditor),
 - **Lite Mode / Night Mode:** deprecated. Every task follows the full workflow; no bypass. Purge if found.
 - **Task numbers:** only in code comments, `CHANGELOG.md`, task files, history archives, HTML comments. Never in prompt prose.
 - **Edit discipline:** native edit/file-write tools only. No python/shell/heredoc/`sed -i` edits.
+- **Multi-harness portability:** `AGENTS.md` and `skill-templates/*/` are the canonical cross-harness sources (OpenCode, Antigravity, Cursor, Grok, Gemini CLI); never hand-edit generated `harnesses/` copies.
 
 ## When to Read Templates
 

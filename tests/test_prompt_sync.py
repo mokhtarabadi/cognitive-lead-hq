@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.101.0"
+    assert shipped == "9.102.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -379,9 +379,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_101_0():
+def test_shipped_prompt_version_is_9_102_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.101.0" in prompt
+    assert "9.102.0" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -736,7 +736,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.101.0</system_version>" in manual
+    assert "<system_version>9.102.0</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1380,3 +1380,34 @@ def test_manual_mode_discovery_is_single_file_and_concise():
     )[0]
     assert "Do NOT create separate" in manual_sec
     assert "Discovery report ready at" in manual_sec
+
+
+def test_task_475_amendment_role_agent_skill_contracts():
+    """Verify Task 475 amendment upgrades across prompts, agents, and skills."""
+    for prompt_file in (SHIPPED, REPO / "system-prompt.manual.md"):
+        text = _read(prompt_file)
+        for needle in (
+            "Failure Modes & Blast Radius",
+            "24x24px",
+            "aria-live",
+            "32 KiB",
+            "tasks/qa/",
+            "QA_REJECTED",
+            "[NIT]`-only items never block",
+        ):
+            assert needle in text, f"{prompt_file.name} missing {needle}"
+
+    executor = _read(EXECUTOR)
+    assert "In `manual` mode, never call `brain_turn`" in executor
+    assert "avoid subagent sprawl" in executor
+
+    discovery = _read(REPO / "agents" / "cognitive-discovery.md")
+    assert "Stop-on-Satisfaction" in discovery
+
+    prompt_refactor = _read(REPO / "skill-templates" / "prompt-refactor" / "SKILL.md")
+    assert "Prefix Cache Hygiene" in prompt_refactor
+
+    testing_verif = _read(
+        REPO / "skill-templates" / "testing-verification" / "SKILL.md"
+    )
+    assert "4-Category Test Matrix" in testing_verif

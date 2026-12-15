@@ -8,7 +8,7 @@ Docs checked 2026-12-08: `geminicli.com/docs/{extensions/reference,tools/mcp-ser
 
 | Need                                  | Gemini CLI mechanism                                                                                                                                                                                                                                                                                | Status                                                                             |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Extension bundle                      | `.agents/plugins/cognitive-lead-gemini/` (`gemini-extension.json`, `"name": "cognitive-lead-gemini"`), linked into `~/.gemini/extensions/cognitive-lead-gemini` | Ready (`gemini extensions link`) |
+| Extension bundle                      | `harnesses/cognitive-lead-gemini/` (`gemini-extension.json`, `"name": "cognitive-lead-gemini"`), linked into `~/.gemini/extensions/cognitive-lead-gemini` | Ready (`gemini extensions link`) |
 | Persistent ACP daemon                 | `services/acp-gemini.service` via `scripts/acp-hands.sh serve gemini` (`gemini --acp --approval-mode auto_edit`)                                                    | Ready (`acp-gemini.service`)     |
 | MCP servers                           | `mcpServers` in `gemini-extension.json` using Streamable HTTP `httpUrl` (`127.0.0.1:8101-8103, 8105-8108`, `trust: true`)                                                                                                                                                                           | Ready (`mcp_<server>_<tool>`)                                                      |
 | Skills (25 HQ + `cognitive-executor`) | Extension `skills/` only (single carrier)                                                                                                                                                                                                                                                           | Keep `~/.agents/skills/` absent; no `~/.gemini/skills` copy                        |
@@ -35,9 +35,9 @@ win over the extension.
 ```bash
 python3 scripts/build_antigravity_plugin.py --check
 mkdir -p ~/.gemini/extensions
-cp .agents/plugins/cognitive-lead-gemini/settings.json.template ~/.gemini/settings.json
-cp .agents/plugins/cognitive-lead-gemini/GEMINI.md ~/.gemini/GEMINI.md
-ln -sfn "$(pwd)/.agents/plugins/cognitive-lead-gemini" ~/.gemini/extensions/cognitive-lead-gemini
+cp harnesses/cognitive-lead-gemini/settings.json.template ~/.gemini/settings.json
+cp harnesses/cognitive-lead-gemini/GEMINI.md ~/.gemini/GEMINI.md
+ln -sfn "$(pwd)/harnesses/cognitive-lead-gemini" ~/.gemini/extensions/cognitive-lead-gemini
 rm -f ~/.gemini/extensions/cognitive-lead
 rm -rf ~/.gemini/skills ~/.gemini/agents
 rm -f ~/.gemini/policies/zac.toml

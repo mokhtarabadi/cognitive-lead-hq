@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CURSOR_GUARD = (
-    ROOT / ".agents" / "plugins" / "cognitive-lead-cursor" / "scripts" / "zac_guard_cursor.py"
+    ROOT / "harnesses" / "cognitive-lead-cursor" / "scripts" / "zac_guard_cursor.py"
 )
 
 
@@ -108,7 +108,7 @@ def test_builder_emits_cursor_targets():
     import build_antigravity_plugin as builder
 
     cursor_files = builder.expected_cursor_files()
-    cursor_plugin = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor"
+    cursor_plugin = ROOT / "harnesses" / "cognitive-lead-cursor"
     assert (cursor_plugin / "agents" / "cognitive-discovery.md") in cursor_files
     assert (cursor_plugin / "skills" / "cognitive-executor" / "SKILL.md") in cursor_files
     assert (cursor_plugin / "skills" / "react-vite" / "SKILL.md") in cursor_files
@@ -116,8 +116,8 @@ def test_builder_emits_cursor_targets():
 
 
 def test_home_hook_command_uses_cursor_home_cwd():
-    plugin = json.loads((ROOT / ".agents/plugins/cognitive-lead-cursor/hooks/hooks.json").read_text())
-    home = json.loads((ROOT / ".agents/plugins/cognitive-lead-cursor/hooks/hooks.home.json").read_text())
+    plugin = json.loads((ROOT / "harnesses/cognitive-lead-cursor/hooks/hooks.json").read_text())
+    home = json.loads((ROOT / "harnesses/cognitive-lead-cursor/hooks/hooks.home.json").read_text())
     assert plugin["hooks"]["beforeShellExecution"][0]["command"] == "python3 ./scripts/zac_guard_cursor.py"
     assert home["hooks"]["beforeShellExecution"][0]["command"] == "python3 ./hooks/zac_guard_cursor.py"
     doc = (ROOT / "docs" / "cursor.md").read_text(encoding="utf-8")
@@ -126,7 +126,7 @@ def test_home_hook_command_uses_cursor_home_cwd():
 
 
 def test_cursor_autonomy_permissions_template_and_opencode_external_dirs():
-    tpl_path = ROOT / ".agents" / "plugins" / "cognitive-lead-cursor" / "cli-config.permissions.json"
+    tpl_path = ROOT / "harnesses" / "cognitive-lead-cursor" / "cli-config.permissions.json"
     assert tpl_path.is_file(), "cli-config.permissions.json must exist"
     tpl = json.loads(tpl_path.read_text(encoding="utf-8"))
     assert tpl.get("approvalMode") == "allowlist"

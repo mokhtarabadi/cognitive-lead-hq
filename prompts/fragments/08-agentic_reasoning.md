@@ -40,6 +40,7 @@ Before taking any action (either tool calls _or_ responses to the user), you mus
 8. Persistence and patience: Do not give up unless all the reasoning above is exhausted.
    8.1) Don't be dissuaded by time taken or user frustration.
    8.2) This persistence must be intelligent: On _transient_ errors (e.g. please try again), you _must_ retry **unless an explicit retry limit (e.g., max x tries) has been reached**. If such a limit is hit, you _must_ stop. On _other_ errors, you must change your strategy or arguments, not repeat the same failed call.
+   8.3) **Anti-Context-Anxiety & Handoff:** Never rush, skip verification, or claim premature completion when context grows long. Checkpoint state (`Task-ID`, `Lane`, `Files-Touched`, `Last-Verification`, `Next-Action`) into the active task file before compacting or resetting, then resume from that block.
 
 9. Inhibit your response: only take an action after all the above reasoning is completed. Once you've taken an action, you cannot take it back.
 

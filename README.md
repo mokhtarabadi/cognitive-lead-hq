@@ -481,10 +481,10 @@ Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace: three p
 
 ### Antigravity as a Hands (Global Plugin)
 
-Google Antigravity (`agy` CLI, App, IDE) can run as a second Hands without modifying any OpenCode file. The installable plugin at `.agents/plugins/cognitive-lead/` bundles all 7 singleton MCP servers, both custom agents (`cognitive-executor` and read-only `cognitive-discovery`, generated verbatim from `agents/*.md`), all 25 skills (auto-split to fit Antigravity's 24 KB skill limit), the `zac-guard` PreToolUse hook, and the `antigravity-hands` tool-translation rule. OpenCode's three plugins (`smart-compact`, `goal`, `todolist`) map to Antigravity's native `/compact`, `/goal`, and `update_steps`.
+Google Antigravity (`agy` CLI, App, IDE) can run as a second Hands without modifying any OpenCode file. The installable plugin at `harnesses/cognitive-lead-agy/` bundles all 7 singleton MCP servers, both custom agents (`cognitive-executor` and read-only `cognitive-discovery`, generated verbatim from `agents/*.md`), all 25 skills (auto-split to fit Antigravity's 24 KB skill limit), the `zac-guard` PreToolUse hook, and the `antigravity-hands` tool-translation rule. OpenCode's three plugins (`smart-compact`, `goal`, `todolist`) map to Antigravity's native `/compact`, `/goal`, and `update_steps`.
 
 ```bash
-agy plugin install .agents/plugins/cognitive-lead
+agy plugin install harnesses/cognitive-lead-agy
 agy --agent cognitive-executor
 ```
 
@@ -492,22 +492,32 @@ See [`docs/antigravity.md`](docs/antigravity.md) and `LLM.txt` §7.11 for global
 
 ### Cursor / Grok Build as a Hands
 
-Cursor (`agent` CLI and Desktop/IDE, unified under Grok Build) runs as a third Hands with zero OpenCode or Antigravity changes. The sibling plugin at `.agents/plugins/cognitive-lead-cursor/` bundles all 7 singleton MCP servers (`mcp.json`), the read-only `cognitive-discovery` subagent, all 25 unsplit skills + `/cognitive-executor` (Custom Mode via `Alt+Enter`), the `beforeShellExecution` ZAC hook (`zac_guard_cursor.py`), and `cursor-hands.mdc`. OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`.
+Cursor (`agent` CLI and Desktop/IDE, unified under Grok Build) runs as a third Hands with zero OpenCode or Antigravity changes. The sibling plugin at `harnesses/cognitive-lead-cursor/` bundles all 7 singleton MCP servers (`mcp.json`), the read-only `cognitive-discovery` subagent, all 25 unsplit skills + `/cognitive-executor` (Custom Mode via `Alt+Enter`), the `beforeShellExecution` ZAC hook (`zac_guard_cursor.py`), and `cursor-hands.mdc`. OpenCode's three plugins map to Cursor's built-in `/compact`, `/goal` (`CreateGoal`), and `TodoWrite`.
 
 ```bash
-agent --plugin-dir .agents/plugins/cognitive-lead-cursor --approve-mcps
+agent --plugin-dir harnesses/cognitive-lead-cursor --approve-mcps
 ```
 
 See [`docs/cursor.md`](docs/cursor.md) and `LLM.txt` §7.12 for global `~/.cursor/` install, colon-syntax `cli-config.json` permissions, and `grok` TUI migration.
 
 ### Grok Build Terminal UI (`grok`) & Gemini CLI (`gemini`) as Hands
 
-- **Grok Build TUI (`.agents/plugins/cognitive-lead-grok/`):** `[mcp_servers.*]` in `~/.grok/config.toml`, PascalCase `PreToolUse` hook (`zac_guard_grok.py`), plain-Markdown `grok-hands.md`, and 26 unsplit skills in `~/.grok/skills/`. Native `/compact`, `/goal`, and `TodoWrite` replace the OpenCode plugins. Guide: [`docs/grok.md`](docs/grok.md) and `LLM.txt` §7.13.
-- **Gemini CLI (`.agents/plugins/cognitive-lead-gemini/`):** standard `gemini-extension.json` (`httpUrl` MCP servers, `excludeTools`), `BeforeTool` hook (`zac_guard_gemini.py`), Policy Engine `policies/zac.toml`, and `~/.gemini/settings.json` (`context.fileName: ["AGENTS.md", "GEMINI.md"]`). Native `/compress` and `write_todos` (`Ctrl+T`) replace Smart Compact and todolist. Guide: [`docs/gemini-cli.md`](docs/gemini-cli.md) and `LLM.txt` §7.14.
+- **Grok Build TUI (`harnesses/cognitive-lead-grok/`):** `[mcp_servers.*]` in `~/.grok/config.toml`, PascalCase `PreToolUse` hook (`zac_guard_grok.py`), plain-Markdown `grok-hands.md`, and 26 unsplit skills in `~/.grok/skills/`. Native `/compact`, `/goal`, and `TodoWrite` replace the OpenCode plugins. Guide: [`docs/grok.md`](docs/grok.md) and `LLM.txt` §7.13.
+- **Gemini CLI (`harnesses/cognitive-lead-gemini/`):** standard `gemini-extension.json` (`httpUrl` MCP servers, `excludeTools`), `BeforeTool` hook (`zac_guard_gemini.py`), Policy Engine `policies/zac.toml`, and `~/.gemini/settings.json` (`context.fileName: ["AGENTS.md", "GEMINI.md"]`). Native `/compress` and `write_todos` (`Ctrl+T`) replace Smart Compact and todolist. Guide: [`docs/gemini-cli.md`](docs/gemini-cli.md) and `LLM.txt` §7.14.
+
+### Single-Source Harness Generation & Drift Check
+
+All 8 harness bundles under `harnesses/cognitive-lead-{agy,claude,codex,cursor,gemini,grok,muse,opencode}/` are **generated** from single-source `agents/*.md` and `skill-templates/*/` by [`scripts/build_antigravity_plugin.py`](scripts/build_antigravity_plugin.py) — never copy-pasted or hand-edited. After editing any agent or skill template, regenerate, validate, and sync global homes:
+
+```bash
+python3 scripts/build_antigravity_plugin.py
+python3 scripts/build_antigravity_plugin.py --check
+agy plugin validate --strict harnesses/cognitive-lead-agy
+```
 
 ### Bash Launchers (All 5 Harnesses)
 
-Source [`scripts/shell-aliases.sh`](scripts/shell-aliases.sh) from `~/.bashrc` or `~/.bash_aliases` so default commands inject the Hands agent + auto-approve flags (`agy`, `agent`/`cursor-agent`, `grok`, `gemini`) while subcommands (`plugin`, `mcp`, `extensions`, `update`, etc.) pass through untouched (plus explicit `agy-hands`, `cursor-hands`, `grok-hands`, `gemini-hands`, `oc-hands` aliases). See `LLM.txt` §7.15.
+Source [`scripts/shell-aliases.sh`](scripts/shell-aliases.sh) from `~/.bashrc` or `~/.bash_aliases`. Interactive `agy` and `agy acp` inject `--agent cognitive-executor`. Interactive `grok` and `grok agent` inject `--agent cognitive-executor`. `agent`/`cursor-agent` inject `--force --approve-mcps --trust`. `gemini` injects `--approval-mode=yolo --skip-trust`. `oc-hands` is `opencode` because that CLI rejects `--agent` and reads `default_agent`. Other subcommands pass through. See `LLM.txt` §7.15.
 
 ---
 
