@@ -17,7 +17,6 @@
 | opencode_config | global-skills-copy-excludes-docs | # Global skills copy must exclude DECISIONS.md and README.md | skills, opencode |
 | opencode_config | opencode_openchamber_versions_2026_11_02 | # OpenCode / OpenChamber versions — verified 2026-11-29 (refreshed 2026-12-12) |  |
 | opencode_config | plugin_policy_magic_compact_2026_10_02 | # OpenCode plugin policy — Smart Compact (updated 2026-12-08) |  |
-| opencode_config | psiphon_user_mode_proxy_setup | # Psiphon user-mode proxy setup (FR device, US egress, LAN 18118/11080) - reusable install record | opencode_config, proxy, psiphon, systemd, openchamber, blowsh, tailscale |
 | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode |
 | opencode_config | smart_compact_verified_2026_10_13 | # Smart Compact v0.4.0 verified (refreshed 2026-12-08) |  |
 | project | absent-file-policy | Absent-File Policy: If a referenced core file does not exist (e.g., DESIGN.md, docs/architecture.md, docs/data_model.... |  |
@@ -25,7 +24,7 @@
 | project | free-tier-bash-gate | # Free-tier bash gate (upstream OpenCode behavior, recorded 2026-10-17) |  |
 | project | repo-details | # Repository Details |  |
 | project | system-prompt-build-process | system-prompt.md is a GENERATED build artifact, NOT a hand-edited source file. |  |
-| quirks | code_search_skill_sync_pattern | **Pattern (2026-08-21, updated 2026-08-27):** The `code-search` skill has two copies that must stay in sync: `skill-t... |  |
+| quirks | code_search_skill_sync_pattern | # Skill template single-source sync pattern | skills, multi-harness, sync |
 | quirks | extract_signatures_file_write_fix | **Bug Fixed (2026-08-21):** `extract_signatures` MCP tool in `mcp-context-server/server.py` was returning signature s... |  |
 | quirks | full_output_verification_rule | Never trust truncated command output. Head tail cuts hide status lines and cause false alarms. Always re-run with ful... |  |
 | quirks | skill-tool-output-discarded-by-smart-compact | # Skill output must never be discarded or pruned | skills, smart-compact, opencode |
@@ -33,14 +32,13 @@
 | release | stage-prompts-regenerate-every-release | Every release that changes prompt fragments must regenerate both the full prompt and all stage prompts before global ... | release, prompts, stage-artifacts |
 | telegram-sync | message-formatting-contract | # Telegram Message Formatting Contract (Manager rule, 2026-10-21) |  |
 | telegram-sync | topic-scoped-sync-workflow | # Telegram Sync Workflow Constraints (Cognitive Lead HQ) |  |
-| tooling | antigravity-cli-account-blocked | Antigravity CLI (agy 1.5.26, ~/.local/bin/agy) is now active and eligible as of 2026-12-08. The previous "Eligibility... |  |
 | workflows | approval_gates_use_question_tool | # Approval gates must use the question tool (Manager standing rule 2026-09-27) |  |
 | workflows | brain_turn_mode_line | # Brain calls MUST carry a mode line (Manager order 2026-10-16) |  |
 | workflows | codemode-policy | # Code Mode policy (OpenCode v2, 2026-10-29) |  |
 | workflows | free-model-context-window-workflow | # Free-model context-window workflow (verified 2026-10-21) |  |
-| workflows | global-install-upgrade | # Global Install Upgrade Workflow (OpenCode) |  |
+| workflows | global-install-upgrade | # Global Install Upgrade Workflow (All 5 Harnesses) | workflows, global-install, harnesses, opencode, antigravity, cursor, grok, gemini |
 | workflows | no_task_for_global_upgrade | Global install **syncs** run WITHOUT a task file: Manager order 2026-09-14 — execute `workflows/global-install-upgrad... |  |
 | workflows | rtk_first_verification | RTK-first verification rule (Manager order 2026-09-17, structurally wired): every test-suite verification run begins ... |  |
 | workflows | telegram-file-delivery | # Sending Task Files to Telegram — MANAGER PREFERENCE (updated 2026-08-10, overrides previous version) |  |
-| workflows | upstream-upgrade-dep-sync | # Upstream Upgrade Dependency Sync (Manager standing rule 2026-10-15, extended 2026-11-13) |  |
+| workflows | upstream-upgrade-dep-sync | # Upstream Upgrade Dependency Sync (Manager standing rule 2026-10-15, extended 2026-11-13) | workflows, dependencies, systemd, opencode |
 | workflows | zed-acp-workspace | # Zed + SSH Remote + persistent ACP daemons are the first-class Hands workspace (2026-12-12) | workflows, zed, acp |
