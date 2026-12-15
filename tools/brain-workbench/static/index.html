@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Brain Review Workbench</title>
+    <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="/composer/theme.css">
+    <link rel="stylesheet" href="/static/workbench.css">
+  </head>
+  <body>
+    <a class="wb-skip" href="#turns-container">Skip to conversation</a>
+    <header class="wb-topbar">
+      <h1 class="wb-brand">Brain Review Workbench</h1>
+      <nav id="project-tabs" class="wb-tabs" aria-label="Projects"></nav>
+      <label for="runner-select">Runner</label>
+      <select id="runner-select">
+        <option value="oc-brain">oc-brain</option>
+        <option value="grok-brain">grok-brain</option>
+      </select>
+      <button type="button" id="logout-button" class="wb-hidden">Log out</button>
+    </header>
+    <section id="login-view" class="wb-main">
+      <form id="login-form" class="wb-card">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button type="submit" id="login-button">Log in</button>
+        <p id="login-error" class="wb-error" role="alert"></p>
+      </form>
+    </section>
+    <div id="workspace-view" class="wb-shell wb-hidden">
+      <main class="wb-main" id="workspace-main">
+        <div id="session-list"></div>
+        <button type="button" id="new-session">New Session</button>
+        <p id="live-status" class="wb-status" aria-live="polite"></p>
+        <p id="error-banner" class="wb-error wb-hidden" role="alert"></p>
+        <div id="error-actions" class="wb-hidden">
+          <button type="button" id="retry-button">Retry</button>
+          <button type="button" id="switch-runner">Switch Runner</button>
+          <button type="button" id="restore-comments">Restore Comments to Queue</button>
+        </div>
+        <div id="empty-state" class="wb-card">
+          <p>No sessions yet. Choose a project and start a new session.</p>
+        </div>
+        <div id="turns-container"></div>
+        <form id="composer-form">
+          <label for="composer-input">Message</label>
+          <textarea id="composer-input" rows="4"></textarea>
+          <button type="submit" id="send-button">Send</button>
+          <button type="button" id="stop-button" class="wb-hidden">Stop Stream</button>
+        </form>
+      </main>
+      <aside id="review-drawer" class="wb-drawer" aria-label="Review queue">
+        <h2>Review queue <span id="pending-count">0</span></h2>
+        <label for="intro-note">Intro note</label>
+        <input id="intro-note" type="text">
+        <div id="comment-list"></div>
+        <button type="button" id="send-review">Send Review Batch</button>
+      </aside>
+    </div>
+    <div id="selection-popover" class="wb-selection-popover wb-hidden" role="dialog" aria-label="Add review comment">
+      <button type="button" id="add-selection-comment">Add Review Comment</button>
+    </div>
+    <dialog class="gd-dialog" id="copy-fallback-dialog">
+      <p>Clipboard is blocked. Copy the text below.</p>
+      <textarea id="copy-fallback-text" rows="8"></textarea>
+      <button type="button" id="copy-fallback-close">Close</button>
+    </dialog>
+    <script src="/composer/openui-preview.js" defer></script>
+    <script src="/static/safe-markdown.js" defer></script>
+    <script src="/static/segmenter.js" defer></script>
+    <script src="/static/review-queue.js" defer></script>
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

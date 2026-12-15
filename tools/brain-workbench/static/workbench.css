@@ -1,0 +1,95 @@
+/* Sibling Docs: tools/brain-workbench/README.md | Decisions: tools/brain-workbench/DECISIONS.md
+   Graphite Desk layout. Colors come only from --gd-* tokens in theme.css. */
+
+.wb-skip {
+  position: absolute;
+  inset-inline-start: 8px;
+  inset-block-start: 8px;
+  transform: translateY(-120%);
+  background: var(--gd-accent);
+  color: var(--gd-accent-ink);
+  padding: 8px 12px;
+}
+.wb-skip:focus { transform: none; }
+
+.wb-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding-inline: 16px;
+  background: var(--gd-surface);
+  border-bottom: 1px solid var(--gd-border);
+}
+.wb-brand { font-weight: 600; margin: 0; font-size: 16px; }
+.wb-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.wb-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  min-height: calc(100vh - 56px);
+}
+.wb-main { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.wb-drawer {
+  border-inline-start: 1px solid var(--gd-border);
+  background: var(--gd-surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wb-card, .wb-block-openui, .wb-block-mermaid, .wb-block-xml {
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.wb-block-openui header, .wb-block-mermaid header, .wb-block-xml header {
+  background: var(--gd-surface);
+  border-bottom: 1px solid var(--gd-border);
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+}
+.wb-block-xml pre, .wb-block-mermaid pre {
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  font-family: var(--gd-mono);
+  padding: 12px;
+  overflow: auto;
+}
+.wb-selection-popover {
+  position: fixed;
+  inset-block-end: 16px;
+  inset-inline-end: 340px;
+  z-index: 20;
+  background: var(--gd-raised);
+  border: 1px solid var(--gd-border);
+  padding: 8px;
+}
+.wb-hidden { display: none; }
+.wb-status { color: var(--gd-muted); }
+.wb-error { color: var(--gd-danger); }
+button, select, input, textarea, a.wb-btn {
+  min-height: 36px;
+  min-width: 36px;
+}
+button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid var(--gd-accent);
+  outline-offset: 2px;
+}
+.wb-main, .wb-drawer { scroll-margin-top: 72px; }
+:target { scroll-margin-top: 72px; }
+
+@media (max-width: 960px) {
+  .wb-shell { grid-template-columns: 1fr; }
+  .wb-drawer { border-inline-start: 0; border-top: 1px solid var(--gd-border); }
+  .wb-selection-popover { inset-inline-end: 16px; }
+}
+@media (pointer: coarse) {
+  button, select, input, textarea { min-height: 44px; min-width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none; animation: none; }
+}

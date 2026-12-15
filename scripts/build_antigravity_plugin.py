@@ -43,6 +43,7 @@ CURSOR_PROJECT = ROOT / ".cursor"
 SKILL_SRC = ROOT / "skill-templates"
 SKIP_FILES = {"__pycache__", ".DS_Store"}
 MANUAL_PROMPT = ROOT / "system-prompt.manual.md"
+OPENUI_SKILL = SKILL_SRC / "openui" / "SKILL.md"
 GEMINI_DISALLOWED_TOKENS = (
     "${AgentSkills}",
     "${AgentsMdFileNames}",
@@ -174,6 +175,71 @@ def _manual_prompt_body() -> str:
 def _raw_agent(frontmatter: str, body: str) -> str:
     """Assemble a prompt-only agent with dialect frontmatter and verbatim body (no banner)."""
     return f"{frontmatter}\n{body}"
+
+
+WORKBENCH_OPENUI_CONTRACT = """<workbench_openui_output_contract>
+You are running inside the Brain Review Workbench (`cognitive-brain-ui`) with ZERO tools and ZERO filesystem access.
+1. Default prose uses clean technical English Markdown without raw HTML tags.
+2. When presenting structured architectures, comparisons, KPI summaries, option rankings, or roadmaps, emit a fenced ```openui-lang code block using valid OpenUI Lang 1.0 positional syntax (`root = Stack([...])`) per the OpenUI specification below.
+3. Optional diagrams may use fenced ```mermaid blocks.
+4. Every Hands handoff MUST remain a verbatim fenced ```xml block (or four-backtick ````xml block when inner fences appear) containing `<hands_discovery_task>`, `<hands_implementation_task>`, or `<hands_combined_task>`.
+5. Never emit raw `<script>`, `<iframe>`, inline HTML event handlers, or claim to execute local tools.
+</workbench_openui_output_contract>
+"""
+
+
+def _workbench_prompt_body() -> str:
+    """Assemble the Workbench-only prompt: manual body, OpenUI contract, then the OpenUI skill body."""
+    manual_body = _manual_prompt_body()
+    if not OPENUI_SKILL.is_file():
+        raise SystemExit(f"missing OpenUI skill source: {OPENUI_SKILL}")
+    _, skill_body = _split_frontmatter(
+        OPENUI_SKILL.read_text(encoding="utf-8"), OPENUI_SKILL
+    )
+    combined = (
+        f"{manual_body.rstrip()}\n\n"
+        f"{WORKBENCH_OPENUI_CONTRACT.strip()}\n\n"
+        f"{skill_body.lstrip()}"
+    )
+    # Reject unresolved mode tags and MiniJinja delimiters before Grok promptMode: full sees them.
+    if "<!--MODE:" in combined or "<!--/MODE:" in combined:
+        raise SystemExit(f"{OPENUI_SKILL}: unresolved MODE tag found in workbench prompt")
+    if "${{" in combined:
+        raise SystemExit(
+            f"{OPENUI_SKILL}: contains MiniJinja delimiter '${{{{' unsafe for Grok promptMode: full"
+        )
+    return combined
+
+
+GROK_BRAIN_UI_FRONTMATTER = """---
+name: cognitive-brain-ui
+description: Prompt-only Cognitive Lead Brain for Brain Review Workbench (no tools, manual prompt + OpenUI Lang 1.0).
+promptMode: full
+tools: []
+agentsMd: false
+---
+"""
+
+OPENCODE_BRAIN_UI_FRONTMATTER = """---
+description: Prompt-only Cognitive Lead Brain for Brain Review Workbench (no tools, manual prompt + OpenUI Lang 1.0).
+mode: primary
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: deny
+---
+"""
+
+OPENCODE_BRAIN_UI_CONFIG_JSON = (
+    json.dumps(
+        {
+            "$schema": "https://opencode.ai/config.json",
+            "default_agent": "cognitive-brain-ui",
+        },
+        indent=2,
+    )
+    + "\n"
+)
 
 
 AGY_BRAIN_FRONTMATTER = """---
@@ -421,6 +487,26 @@ def expected_opencode_files() -> dict[Path, bytes]:
     out[OPENCODE_PLUGIN / "brain-profile" / ".opencode" / "opencode.json"] = (
         OPENCODE_BRAIN_CONFIG_JSON.encode("utf-8")
     )
+    brain_ui_bytes = _raw_agent(
+        OPENCODE_BRAIN_UI_FRONTMATTER, _workbench_prompt_body()
+    ).encode("utf-8")
+    out[OPENCODE_PLUGIN / "agents" / "cognitive-brain-ui.md"] = brain_ui_bytes
+    out[OPENCODE_PLUGIN / "brain-ui-profile" / "agents" / "cognitive-brain-ui.md"] = (
+        brain_ui_bytes
+    )
+    out[OPENCODE_PLUGIN / "brain-ui-profile" / "opencode.json"] = (
+        OPENCODE_BRAIN_UI_CONFIG_JSON.encode("utf-8")
+    )
+    out[
+        OPENCODE_PLUGIN
+        / "brain-ui-profile"
+        / ".opencode"
+        / "agents"
+        / "cognitive-brain-ui.md"
+    ] = brain_ui_bytes
+    out[OPENCODE_PLUGIN / "brain-ui-profile" / ".opencode" / "opencode.json"] = (
+        OPENCODE_BRAIN_UI_CONFIG_JSON.encode("utf-8")
+    )
     _copy_unsplit_skills(OPENCODE_PLUGIN, out)
     shared_guard = PLUGIN / "scripts" / "zac_guard.py"
     if shared_guard.is_file():
@@ -557,6 +643,9 @@ def expected_grok_files() -> dict[Path, bytes]:
     out[GROK_PLUGIN / "agents" / "cognitive-brain.md"] = _raw_agent(
         GROK_BRAIN_FRONTMATTER, _manual_prompt_body()
     ).encode("utf-8")
+    out[GROK_PLUGIN / "agents" / "cognitive-brain-ui.md"] = _raw_agent(
+        GROK_BRAIN_UI_FRONTMATTER, _workbench_prompt_body()
+    ).encode("utf-8")
     _copy_unsplit_skills(GROK_PLUGIN, out)
     shared_guard = PLUGIN / "scripts" / "zac_guard.py"
     if shared_guard.is_file():
@@ -648,6 +737,7 @@ HARNESS_REGISTRY: dict[str, HarnessSpec] = {
             OPENCODE_PLUGIN / "skills",
             OPENCODE_PLUGIN / "agents",
             OPENCODE_PLUGIN / "brain-profile",
+            OPENCODE_PLUGIN / "brain-ui-profile",
         ),
     ),
     "cursor": HarnessSpec(
