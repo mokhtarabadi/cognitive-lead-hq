@@ -66,3 +66,23 @@ When switching to the `grok` CLI binary (`grok`), `~/.cursor/mcp.json` already l
 
 1. Copy `~/.cursor/skills/*` into `~/.grok/skills/` (never use `~/.agents/skills/` while OpenCode runs on the same machine).
 2. Add a PascalCase `PreToolUse` hook under `~/.grok/hooks/` calling the same `check_git_command` helper in `zac_guard.py`. Keep `cursor-hands.mdc` as the shared table. `grok` 2.0.15 loads that `.mdc` file. `grok-hands.md` stays a short TUI delta and must not repeat the table.
+
+## Brain mode (SDK-only, excluded from CLI/IDE bundles)
+
+There is deliberately no Brain agent in the Cursor CLI or IDE bundle. Cursor removed custom modes from the CLI in 2.1 (commands replaced them, and a command body is prompt-level text that cannot hard-disable tools or replace the built-in system prompt), and neither surface exposes a system-prompt replacement flag. The only supported Cursor surface for a prompt-only Brain is the TypeScript SDK with a local agent, where `systemPrompt` replaces the built-in prompt for the main agent loop, an empty `tools` list offers no built-in tools, and `disallowedTools` can additionally remove the MCP family and subagent spawning:
+
+```ts
+import { Agent } from "@cursor/sdk";
+import { readFileSync } from "node:fs";
+
+const manualPrompt = readFileSync("system-prompt.manual.md", "utf8");
+const agent = await Agent.create({
+  model: { id: "composer-2.5" },
+  systemPrompt: manualPrompt,
+  tools: [],
+  disallowedTools: ["mcp", "task"],
+  local: { cwd: process.cwd() },
+});
+```
+
+Verify the option placement against your installed SDK version before relying on it. Two known limits apply: the replacement prompt is gated per account and is not persisted on resume (pass it again), and rules, skills, and ambient user context still load next to the replaced system prompt. Because the bundle here is the CLI/IDE plugin, the SDK shape stays documented-only and no `cognitive-brain` file is generated into `harnesses/cognitive-lead-cursor/`.

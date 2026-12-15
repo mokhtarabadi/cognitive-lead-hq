@@ -219,9 +219,9 @@ cp .env.example .env
 │       └── sop-maintenance/
 │           └── SKILL.md                # Native OpenCode skill for repo rules
 ├── scripts/
-│   ├── build_antigravity_plugin.py     # Unified 8-harness generator (agents/ + skill-templates/ -> harnesses/)
+│   ├── build_antigravity_plugin.py     # Unified 8-harness generator (agents/ + skill-templates/ + system-prompt.manual.md Brain bodies -> harnesses/)
 │   ├── acp-hands.sh                    # Persistent ACP launcher for all 5 active harnesses
-│   ├── shell-aliases.sh                # Bash wrappers for agy, agent, grok, gemini, opencode
+│   ├── shell-aliases.sh                # Bash wrappers for agy, agent, grok, gemini, opencode + prompt-only *-brain launchers
 │   └── prompt-build/
 │       ├── split_system_prompt.py     # Disassembler: system-prompt.md → fragments/
 │       └── assemble_system_prompt.py  # Assembler: fragments/ → system-prompt*.md + stage prompts
@@ -519,7 +519,7 @@ See [`docs/cursor.md`](docs/cursor.md) and `LLM.txt` §7.12 for global `~/.curso
 
 ### Single-Source Harness Generation & Drift Check
 
-All 8 harness bundles under `harnesses/cognitive-lead-{agy,claude,codex,cursor,gemini,grok,muse,opencode}/` are **generated** from single-source `agents/*.md` and `skill-templates/*/` by [`scripts/build_antigravity_plugin.py`](scripts/build_antigravity_plugin.py) — never copy-pasted or hand-edited. After editing any agent or skill template, regenerate, validate, and sync global homes:
+All 8 harness bundles under `harnesses/cognitive-lead-{agy,claude,codex,cursor,gemini,grok,muse,opencode}/` are **generated** from single-source `agents/*.md` and `skill-templates/*/` by [`scripts/build_antigravity_plugin.py`](scripts/build_antigravity_plugin.py) — never copy-pasted or hand-edited. The prompt-only `cognitive-brain` agent bodies are generated verbatim from `system-prompt.manual.md` with no banner text inside the prompt body. After editing any agent or skill template, regenerate, validate, and sync global homes:
 
 ```bash
 python3 scripts/build_antigravity_plugin.py
@@ -529,7 +529,7 @@ agy plugin validate --strict harnesses/cognitive-lead-agy
 
 ### Bash Launchers (All 5 Harnesses)
 
-Source [`scripts/shell-aliases.sh`](scripts/shell-aliases.sh) from `~/.bashrc` or `~/.bash_aliases`. Interactive `agy` and `agy acp` inject `--agent cognitive-executor`. Interactive `grok` and `grok agent` inject `--agent cognitive-executor`. `agent`/`cursor-agent` inject `--force --approve-mcps --trust`. `gemini` injects `--approval-mode=yolo --skip-trust`. `oc-hands` is `opencode` because that CLI rejects `--agent` and reads `default_agent`. Other subcommands pass through. See `LLM.txt` §7.15.
+Source [`scripts/shell-aliases.sh`](scripts/shell-aliases.sh) from `~/.bashrc` or `~/.bash_aliases`. Interactive `agy` and `agy acp` inject `--agent cognitive-executor`. Interactive `grok` and `grok agent` inject `--agent cognitive-executor`. `agent`/`cursor-agent` inject `--force --approve-mcps --trust`. `gemini` injects `--approval-mode=yolo --skip-trust`. `oc-hands` is `opencode` because that CLI rejects `--agent` and reads `default_agent`. Other subcommands pass through. See `LLM.txt` §7.15. The `*-brain` launchers (`agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, `claude-brain`) select the zero-tool Brain agent and never inherit Hands auto-approve flags.
 
 ---
 

@@ -28,6 +28,8 @@ _cl_has_flag() {
 	return 1
 }
 
+_CL_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 agy() {
 	case "${1:-}" in
 	acp)
@@ -90,8 +92,7 @@ grok() {
 		--agent | --model | --permission-mode | --agent-profile | -p | --prompt)
 			skip_next=1
 			;;
-		-*)
-			;;
+		-*) ;;
 		agent)
 			has_agent_subcmd=1
 			break
@@ -144,4 +145,46 @@ acp-status() {
 	local script_dir=""
 	script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 	_cl_run "$script_dir/acp-hands.sh" status "$@"
+}
+
+# Prompt-only Brain launchers: manual system prompt with zero tools. These
+# bypass the Hands wrappers above, so no auto-approve flag can leak onto a
+# Brain call; isolation comes from each harness agent definition or launcher.
+
+agy-brain() {
+	_cl_run agy --agent cognitive-brain "$@"
+}
+
+grok-brain() {
+	_cl_run grok --agent cognitive-brain --no-subagents "$@"
+}
+
+gemini-brain() {
+	local gemini_dir=""
+	if [[ -d "$HOME/.gemini/extensions/cognitive-lead-gemini" && ! -L "$HOME/.gemini/extensions/cognitive-lead-gemini" ]]; then
+		gemini_dir="$HOME/.gemini/extensions/cognitive-lead-gemini"
+	else
+		gemini_dir="$_CL_REPO_ROOT/harnesses/cognitive-lead-gemini"
+	fi
+	GEMINI_SYSTEM_MD="$gemini_dir/prompts/system-prompt.manual.md" GEMINI_FORCE_FILE_STORAGE=true GEMINI_CLI_SYSTEM_SETTINGS_PATH="$gemini_dir/settings.brain.json" _cl_run gemini -e none "$@"
+}
+
+oc-brain() {
+	local profile_dir=""
+	if [[ -d "$HOME/.config/opencode-brain" ]]; then
+		profile_dir="$HOME/.config/opencode-brain"
+	else
+		profile_dir="$_CL_REPO_ROOT/harnesses/cognitive-lead-opencode/brain-profile"
+	fi
+	(cd "$profile_dir" && OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG_DIR="$profile_dir" _cl_run opencode "$@")
+}
+
+claude-brain() {
+	local launcher=""
+	if [[ -x "$HOME/.config/claude-brain/scripts/launch-brain.sh" ]]; then
+		launcher="$HOME/.config/claude-brain/scripts/launch-brain.sh"
+	else
+		launcher="$_CL_REPO_ROOT/harnesses/cognitive-lead-claude/scripts/launch-brain.sh"
+	fi
+	_cl_run bash "$launcher" "$@"
 }

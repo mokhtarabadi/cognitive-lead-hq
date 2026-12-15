@@ -1,5 +1,15 @@
 ---
-tags: [workflows, global-install, harnesses, opencode, antigravity, cursor, grok, gemini]
+tags:
+  [
+    workflows,
+    global-install,
+    harnesses,
+    opencode,
+    antigravity,
+    cursor,
+    grok,
+    gemini,
+  ]
 ---
 
 # Global Install Upgrade Workflow (All 5 Harnesses)
@@ -10,7 +20,8 @@ Canonical multi-harness global install and upgrade workflow (`harnesses/cognitiv
 
 1. **Repo-to-Global Split (`opencode.json`):** Repo `opencode.json` has no `mcp` section; `~/.config/opencode/opencode.json` carries all 7 `type: "remote"` loopback URLs (`8101` lint, `8102` context, `8103` memory, `8105` brain, `8106` telegram, `8107` blowsh, `8108` planner).
 2. **OpenCode (`~/.config/opencode/`):** Copy `mcp-{context,memory,lint}-server`, `mcp-brain-bridge`, `mcp-common`, `mcp-planner-server` (+ `static/`), `zen-bridge`, `scripts/{acp_daemon.py,acp-hands.sh,shell-aliases.sh}`, `agents/cognitive-{executor,discovery}.md`, `skill-templates/*/` (26 skills; remove `README.md`/`DECISIONS.md`), `system-prompt.md`, `system-prompt.manual.md`, and `build/stage-prompts/system-prompt.*.md` (8 stage artifacts). Run `uv sync --frozen` in each `.venv` server directory before restarting services. Keep `~/.agents/skills/` absent.
-3. **Antigravity (`~/.gemini/config/plugins/cognitive-lead/`):** Run `python3 scripts/build_antigravity_plugin.py --check`, `agy plugin validate --strict harnesses/cognitive-lead-agy`, and `agy plugin install harnesses/cognitive-lead-agy` (26 skills, 2 agents, 1 rule, 7 MCP servers, 1 hook). Keep `~/.gemini/antigravity-cli/settings.json` (`agentMode: "auto"`, `read_file(*)`, `write_file(*)`, `command(*)`).
-4. **Cursor (`~/.cursor/`) & Grok (`~/.grok/`):** Sync `harnesses/cognitive-lead-cursor/` -> `~/.cursor/` (27 skills = 26 HQ + `cognitive-executor`, `agents/cognitive-{discovery,executor}.md`, hooks, rules) and `harnesses/cognitive-lead-grok/` -> `~/.grok/` (27 skills, `agents/cognitive-{discovery,executor}.md`, hooks, rules), preserving `~/.cursor/cli-config.json` and `~/.grok/config.toml`.
+3. **Antigravity (`~/.gemini/config/plugins/cognitive-lead/`):** Run `python3 scripts/build_antigravity_plugin.py --check`, `agy plugin validate --strict harnesses/cognitive-lead-agy`, and `agy plugin install harnesses/cognitive-lead-agy` (26 skills, 3 agents including the prompt-only `cognitive-brain`, 1 rule, 7 MCP servers, 1 hook). Keep `~/.gemini/antigravity-cli/settings.json` (`agentMode: "auto"`, `read_file(*)`, `write_file(*)`, `command(*)`).
+4. **Cursor (`~/.cursor/`) & Grok (`~/.grok/`):** Sync `harnesses/cognitive-lead-cursor/` -> `~/.cursor/` (27 skills = 26 HQ + `cognitive-executor`, `agents/cognitive-{discovery,executor}.md`, hooks, rules) and `harnesses/cognitive-lead-grok/` -> `~/.grok/` (27 skills, `agents/cognitive-{discovery,executor,brain}.md`, hooks, rules), preserving `~/.cursor/cli-config.json` and `~/.grok/config.toml`.
 5. **Gemini CLI (extension-only):** Sync `~/.gemini/GEMINI.md` and keep `~/.gemini/extensions/cognitive-lead-gemini` linked to `harnesses/cognitive-lead-gemini` (27 skills). Never duplicate `~/.gemini/{skills,agents,policies}`.
 6. **Systemd Units:** Sync `services/mcp-*.service`, `services/acp-*.service`, and `services/zen-bridge.service` to `~/.config/systemd/user/`, run `systemctl --user daemon-reload`, restart MCP units and non-self `acp-*` units, and verify with `diff -rq` and `systemctl --user is-active`.
+7. **Prompt-Only Brain Profiles:** Sync `harnesses/cognitive-lead-opencode/brain-profile/` -> `~/.config/opencode-brain/` (isolated profile; `~/.config/opencode/agents/` keeps only `cognitive-executor` and `cognitive-discovery`), `harnesses/cognitive-lead-claude/{prompts,scripts}` -> `~/.config/claude-brain/` (`launch-brain.sh` keeps its executable bit), the Gemini bundle `prompts/system-prompt.manual.md` plus `settings.brain.json` through the linked extension, `cognitive-brain.md` into `~/.grok/agents/`, and the Antigravity plugin through `agy plugin install` (3 agents). The `*-brain` shell launchers resolve installed copies first and fall back to repo bundle copies; never copy `cognitive-brain.md` into `~/.config/opencode/agents/`.

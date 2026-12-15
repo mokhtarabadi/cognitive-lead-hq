@@ -6,7 +6,8 @@
   "defaultAgent": "cognitive-executor",
   "agents": [
     "agents/cognitive-executor.md",
-    "agents/cognitive-discovery.md"
+    "agents/cognitive-discovery.md",
+    "agents/cognitive-brain.md"
   ],
   "skillsDir": "skills",
   "configTemplate": "opencode.json.template",

@@ -1,0 +1,11 @@
+{
+  "tools": {
+    "core": []
+  },
+  "context": {
+    "fileName": [
+      "__cognitive_brain_no_context__.md"
+    ],
+    "memoryBoundaryMarkers": []
+  }
+}
