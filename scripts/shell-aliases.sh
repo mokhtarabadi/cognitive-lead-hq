@@ -166,7 +166,7 @@ gemini-brain() {
 	else
 		gemini_dir="$_CL_REPO_ROOT/harnesses/cognitive-lead-gemini"
 	fi
-	GEMINI_SYSTEM_MD="$gemini_dir/prompts/system-prompt.manual.md" GEMINI_FORCE_FILE_STORAGE=true GEMINI_CLI_SYSTEM_SETTINGS_PATH="$gemini_dir/settings.brain.json" _cl_run gemini -e none "$@"
+	GEMINI_SYSTEM_MD="$gemini_dir/prompts/brain-viewer.md" GEMINI_FORCE_FILE_STORAGE=true GEMINI_CLI_SYSTEM_SETTINGS_PATH="$gemini_dir/settings.brain.json" _cl_run gemini -e none "$@"
 }
 
 oc-brain() {

@@ -1,9 +1,9 @@
-/* Sibling Docs: tools/brain-workbench/README.md | Decisions: tools/brain-workbench/DECISIONS.md
+/* Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
    Escape-first Markdown renderer and an HTML allowlist for OpenUI output. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
-  root.WorkbenchMarkdown = api;
+  root.BrainViewerMarkdown = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 

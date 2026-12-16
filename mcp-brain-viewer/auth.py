@@ -1,4 +1,4 @@
-# Sibling Docs: tools/brain-workbench/README.md | Decisions: tools/brain-workbench/DECISIONS.md
+# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
 """PBKDF2 login against the planner user file. A missing file rejects every login."""
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ class UserStore:
     def authenticate(self, username: str, password: str) -> dict | None:
         """Return the user record on a matching password. Otherwise return None."""
         data = self.load()
-        # An internet-facing workbench never falls open when the file is absent or disabled.
+        # An internet-facing viewer never falls open when the file is absent or disabled.
         if not data.get("auth_enabled") or not data.get("users"):
             return None
         for user in data["users"]:
@@ -80,11 +80,23 @@ class UserStore:
             return None
         return None
 
+    def is_user_active(self, username: str) -> bool:
+        """Return True only when auth_enabled is True and username exists and is enabled."""
+        data = self.load()
+        if not data.get("auth_enabled") or not data.get("users"):
+            return False
+        for user in data["users"]:
+            if isinstance(user, dict) and user.get("username") == username:
+                return user.get("enabled") is not False
+        return False
+
 
 class LoginRateLimiter:
     """Count failed logins per client IP and username inside a sliding window."""
 
-    def __init__(self, clock: Clock, max_failures: int = 5, window_seconds: int = 300) -> None:
+    def __init__(
+        self, clock: Clock, max_failures: int = 5, window_seconds: int = 300
+    ) -> None:
         """max_failures is the last attempt that still reaches password verification."""
         self.clock = clock
         self.max_failures = max_failures
@@ -92,7 +104,11 @@ class LoginRateLimiter:
         self._failures: dict[tuple[str, str], list[int]] = {}
 
     def _prune(self, key: tuple[str, str], now: int) -> list[int]:
-        fresh = [stamp for stamp in self._failures.get(key, []) if now - stamp < self.window_ms]
+        fresh = [
+            stamp
+            for stamp in self._failures.get(key, [])
+            if now - stamp < self.window_ms
+        ]
         self._failures[key] = fresh
         return fresh
 

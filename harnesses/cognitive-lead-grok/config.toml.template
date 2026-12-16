@@ -124,3 +124,7 @@ tool_timeout_sec = 300
 [mcp_servers.planner]
 url = "http://127.0.0.1:8108/mcp"
 tool_timeout_sec = 30
+
+[mcp_servers.brain-viewer]
+url = "http://127.0.0.1:8110/mcp"
+tool_timeout_sec = 30

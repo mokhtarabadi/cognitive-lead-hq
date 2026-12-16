@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brain Viewer</title>
+    <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
+    <link rel="stylesheet" href="/composer/theme.css" />
+    <link rel="stylesheet" href="/static/viewer.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <h1>Brain Viewer</h1>
+      <span id="conn-badge" class="badge badge-idle" aria-live="polite"
+        >Offline</span
+      >
+      <div id="source-filters" class="source-filters" hidden></div>
+      <div class="header-actions">
+        <button type="button" id="btn-reconnect" class="btn btn-sm header-btn">
+          Reconnect
+        </button>
+        <button type="button" id="btn-clear" class="btn btn-sm header-btn">
+          Clear view
+        </button>
+        <button type="button" id="btn-logout" class="btn btn-sm header-btn">
+          Logout
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="login-view" class="login-view">
+        <form id="login-form" class="login-card" autocomplete="on">
+          <h2>Sign in</h2>
+          <label for="login-username">Username</label>
+          <input
+            id="login-username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            required
+          />
+          <label for="login-password">Password</label>
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+          <div id="login-error" class="login-error" role="alert" hidden></div>
+          <button type="submit" class="btn login-submit">Login</button>
+        </form>
+      </section>
+
+      <section id="viewer-view" hidden>
+        <div id="waiting-state" class="waiting-state">
+          <p>
+            Waiting for Brain output. Terminal <code>*-brain</code> agents
+            render here via the <code>brain-viewer</code> MCP tools.
+          </p>
+        </div>
+        <div id="feed" class="feed"></div>
+      </section>
+    </main>
+
+    <button type="button" id="jump-latest" class="jump-latest" hidden>
+      Jump to latest
+    </button>
+
+    <script src="/composer/openui-preview.js"></script>
+    <script src="/static/safe-markdown.js"></script>
+    <script src="/static/segmenter.js"></script>
+    <script src="/static/viewer.js"></script>
+  </body>
+</html>

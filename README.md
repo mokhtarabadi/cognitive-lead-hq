@@ -569,4 +569,3 @@ See `.opencode/skills/sop-maintenance/SKILL.md` for the rules that AI agents mus
 3. ~~Dedicated `testing-strategy` Skill~~ — DONE (Task 224 META): `skill-templates/testing-verification/SKILL.md` enforces TDD order + diff-coverage + error-path gates.
 4. ~~Database Migration Management~~ — DONE (Task 224 META): `skill-templates/database-migration/SKILL.md` bans direct DDL, forces Alembic/Prisma/Flyway.
 5. ~~Hexagonal Architecture Expansion~~ — DONE (Task 224 META): Hexagonal section in `skill-templates/python-fastapi/SKILL.md` + new `skill-templates/node-hexagonal-api/SKILL.md`; `stacks/node-ts.yaml` updated.
-6. **Brain Review Workbench (Phase 1 MVP):** Authenticated, project-scoped external web UI for reviewing Brain text, Markdown, and OpenUI output (`cognitive-brain-ui`) with inline comments, batch feedback replies, and one-click XML copy for manual Hands handoff.

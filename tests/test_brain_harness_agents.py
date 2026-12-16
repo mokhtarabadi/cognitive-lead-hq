@@ -69,22 +69,43 @@ def test_brain_expected_files_emitted_for_all_supporting_harnesses():
 
 
 def test_brain_agent_bodies_byte_identical_to_manual_prompt():
-    manual_body = builder._manual_prompt_body()
+    # Task 481: brain bodies are manual prompt + viewer contract + OpenUI skill
+    # via _brain_viewer_prompt_body(source_name); the manual prompt source stays untouched.
     expected = [
-        builder.expected_files()[builder.PLUGIN / "agents" / "cognitive-brain.md"],
-        builder.expected_grok_files()[
-            builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
-        ],
-        builder.expected_opencode_files()[
-            builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"
-        ],
-        builder.expected_opencode_files()[
-            builder.OPENCODE_PLUGIN / "brain-profile" / "agents" / "cognitive-brain.md"
-        ],
+        (
+            "agy-brain",
+            builder.expected_files()[builder.PLUGIN / "agents" / "cognitive-brain.md"],
+        ),
+        (
+            "grok-brain",
+            builder.expected_grok_files()[
+                builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
+            ],
+        ),
+        (
+            "oc-brain",
+            builder.expected_opencode_files()[
+                builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"
+            ],
+        ),
+        (
+            "oc-brain",
+            builder.expected_opencode_files()[
+                builder.OPENCODE_PLUGIN
+                / "brain-profile"
+                / "agents"
+                / "cognitive-brain.md"
+            ],
+        ),
     ]
-    for data in expected:
+    for source_name, data in expected:
         text = data.decode("utf-8")
-        assert _body_after_frontmatter(text) == manual_body
+        assert _body_after_frontmatter(text) == builder._brain_viewer_prompt_body(
+            source_name
+        )
+        assert f'source="{source_name}"' in text
+        assert "<harness-name>" not in text
+        assert "<brain_viewer_output_contract>" in text
         assert "platform layer (generated; edit the OpenCode source" not in text
 
     prompt_bytes = builder._manual_prompt_body().encode("utf-8")
@@ -93,11 +114,17 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
         gemini[builder.GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
+    assert gemini[
+        builder.GEMINI_PLUGIN / "prompts" / "brain-viewer.md"
+    ] == builder._brain_viewer_prompt_body("gemini-brain").encode("utf-8")
     claude = builder.expected_claude_files()
     assert (
         claude[builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
+    assert claude[
+        builder.CLAUDE_PLUGIN / "prompts" / "brain-viewer.md"
+    ] == builder._brain_viewer_prompt_body("claude-brain").encode("utf-8")
 
 
 def test_brain_on_disk_agents_match_generator_output():
@@ -117,6 +144,9 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
     assert "excludeDefaultComponents: true" in agy_text
     assert 'commandExecutionPolicy: "off"' in agy_text
     assert "inheritMcp: false" in agy_text
+    assert "mcpServers:" in agy_text
+    assert "brain-viewer" in agy_text
+    assert "http://127.0.0.1:8110/mcp" in agy_text
     assert "inheritCustomizations: false" in agy_text
     assert "mainAgent: true" in agy_text
 
@@ -124,7 +154,8 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
         builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
     ].decode("utf-8")
     assert "promptMode: full" in grok_text
-    assert "tools: []" in grok_text
+    assert "brain-viewer__render_output" in grok_text
+    assert "brain-viewer__viewer_status" in grok_text
     assert "agentsMd: false" in grok_text
     assert "completionRequirement" not in grok_text
 
@@ -133,21 +164,27 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
     ].decode("utf-8")
     assert "mode: primary" in oc_text
     assert "effect: deny" in oc_text
+    assert "brain_viewer_*" in oc_text
 
     profile = json.loads(builder.OPENCODE_BRAIN_CONFIG_JSON)
     assert profile["default_agent"] == "cognitive-brain"
+    assert profile["mcp"]["brain-viewer"]["url"] == "http://127.0.0.1:8110/mcp"
 
     settings = json.loads(builder.GEMINI_BRAIN_SETTINGS_JSON)
     assert settings["tools"]["core"] == []
+    assert (
+        settings["mcpServers"]["brain-viewer"]["httpUrl"] == "http://127.0.0.1:8110/mcp"
+    )
     assert settings["context"]["fileName"] == ["__cognitive_brain_no_context__.md"]
     assert settings["context"]["memoryBoundaryMarkers"] == []
 
     launch = builder.CLAUDE_LAUNCH_BRAIN_SH
     assert "--system-prompt-file" in launch
+    assert "prompts/brain-viewer.md" in launch
     assert '--tools ""' in launch
-    assert '--disallowedTools "mcp__*"' in launch
+    assert '--allowedTools "mcp__brain-viewer__*"' in launch
     assert "--strict-mcp-config" in launch
-    assert "'{\"mcpServers\":{}}'" in launch
+    assert '"brain-viewer":{"type":"http","url":"http://127.0.0.1:8110/mcp"}' in launch
     assert '--setting-sources ""' in launch
 
 

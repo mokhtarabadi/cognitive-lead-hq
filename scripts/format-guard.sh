@@ -52,7 +52,7 @@ case "$FILE" in
 esac
 REL="${FILE#"$REPO_ROOT"/}"
 case "$REL" in
-prompts/fragments/* | prompts/shared/* | system-prompt.md | build/stage-prompts/* | tasks/* | harnesses/*/agents/cognitive-brain.md | harnesses/*/agents/cognitive-brain-ui.md | harnesses/*/brain-profile/agents/cognitive-brain.md | harnesses/*/brain-ui-profile/agents/cognitive-brain-ui.md | harnesses/*/prompts/system-prompt.manual.md)
+prompts/fragments/* | prompts/shared/* | system-prompt.md | build/stage-prompts/* | tasks/* | harnesses/*/agents/cognitive-brain.md | harnesses/*/brain-profile/agents/cognitive-brain.md | harnesses/*/prompts/system-prompt.manual.md | harnesses/*/prompts/brain-viewer.md)
 	exit 0
 	;;
 esac

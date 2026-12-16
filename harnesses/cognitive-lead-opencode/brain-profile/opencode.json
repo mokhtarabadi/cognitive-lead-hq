@@ -1,4 +1,11 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "default_agent": "cognitive-brain"
+  "default_agent": "cognitive-brain",
+  "mcp": {
+    "brain-viewer": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8110/mcp",
+      "enabled": true
+    }
+  }
 }

@@ -1,0 +1,15 @@
+[Unit]
+Description=MCP Brain Viewer singleton (streamable HTTP MCP + live viewer, loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/cognitive-lead-hq
+Environment=MCP_TRANSPORT=streamable-http
+ExecStart=/home/mohammad/.local/bin/uv run --with mcp[cli]>=1.0,<2.0 python mcp-brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
