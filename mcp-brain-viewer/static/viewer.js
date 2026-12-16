@@ -33,6 +33,17 @@
   var errorStreak = 0;
   var gotData = false;
   var authenticated = false;
+  var DEFAULT_PROJECT = "default";
+  var LAST_PROJECT_STORAGE_KEY = "brain_viewer_active_project";
+  var LAST_SEEN_STORAGE_KEY = "brain_viewer_last_seen_seq";
+  var activeProject = DEFAULT_PROJECT;
+  var activeGeneration = 0;
+  var activeFetchController = null;
+  var knownProjects = [];
+  var projectNavEl = document.getElementById("project-nav");
+  var projectStatusEl = document.getElementById("project-status");
+  var feedErrorEl = document.getElementById("feed-error");
+  var feedErrorTextEl = document.getElementById("feed-error-text");
 
   function setBadge(text, tone) {
     badgeEl.textContent = text;
@@ -54,7 +65,25 @@
 
   function showLogin() {
     authenticated = false;
+    activeGeneration += 1;
+    if (activeFetchController) {
+      activeFetchController.abort();
+      activeFetchController = null;
+    }
     clearAllTimers();
+    knownProjects = [];
+    cardsById.clear();
+    sourcesSeen.clear();
+    feedEl.replaceChildren();
+    lastSeq = 0;
+    clearedBeforeSeq = 0;
+    if (projectNavEl) {
+      projectNavEl.replaceChildren();
+      projectNavEl.hidden = true;
+    }
+    if (feedErrorEl) feedErrorEl.hidden = true;
+    jumpBtnEl.hidden = true;
+    updateSourceFilters();
     loginViewEl.hidden = false;
     viewerViewEl.hidden = true;
     setBadge("Offline", "idle");
@@ -214,6 +243,7 @@
       "msg-status badge-" + (msg.status === "streaming" ? "streaming" : "live");
     bodyEl.replaceChildren();
     renderSegments(msg.content || "", bodyEl);
+    if (feedErrorEl) feedErrorEl.hidden = true;
     updateWaiting();
     if (wasAtBottom) {
       scrollToBottom();
@@ -222,25 +252,230 @@
     }
   }
 
-  function catchUp() {
-    return fetch("/api/messages?since_seq=" + lastSeq, { credentials: "same-origin" })
+  function safeStorageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (err) {
+      // Ignore storage quota or private-mode restrictions.
+    }
+  }
+
+  function parseProjectSlug(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    if (/[\x00-\x1f\x7f]/.test(raw)) return null;
+    var cleaned = raw.replace(/^ +| +$/g, "").toLowerCase();
+    return /^[a-z0-9][a-z0-9._-]{0,63}$/.test(cleaned) ? cleaned : null;
+  }
+
+  function normalizeProjectSlug(raw) {
+    return parseProjectSlug(raw) || DEFAULT_PROJECT;
+  }
+
+  function getInitialProject(projectsList) {
+    var params = new URLSearchParams(window.location.search);
+    var urlProject = params.get("project");
+    if (urlProject) return normalizeProjectSlug(urlProject);
+    var saved = safeStorageGet(LAST_PROJECT_STORAGE_KEY);
+    if (saved) return normalizeProjectSlug(saved);
+    if (projectsList && projectsList.length > 0) {
+      return normalizeProjectSlug(projectsList[0].project);
+    }
+    return DEFAULT_PROJECT;
+  }
+
+  function syncProjectUrl(project, replace) {
+    var url = new URL(window.location.href);
+    url.searchParams.set("project", project);
+    var method = replace ? "replaceState" : "pushState";
+    window.history[method]({ project: project }, "", url.toString());
+    safeStorageSet(LAST_PROJECT_STORAGE_KEY, project);
+  }
+
+  function loadLastSeenMap() {
+    try {
+      return JSON.parse(safeStorageGet(LAST_SEEN_STORAGE_KEY) || "{}");
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function markProjectSeen(project, seq) {
+    var seen = loadLastSeenMap();
+    var prev = Number(seen[project] || 0);
+    if (Number(seq) > prev) {
+      seen[project] = Number(seq);
+      safeStorageSet(LAST_SEEN_STORAGE_KEY, JSON.stringify(seen));
+    }
+  }
+
+  function announceStatus(text) {
+    if (projectStatusEl) projectStatusEl.textContent = text;
+  }
+
+  function renderFeedLoadingState(project) {
+    if (feedErrorEl) feedErrorEl.hidden = true;
+    waitingEl.hidden = false;
+    waitingEl.textContent = "Loading project " + project;
+  }
+
+  function renderFeedEmptyState(project) {
+    if (feedErrorEl) feedErrorEl.hidden = true;
+    waitingEl.hidden = false;
+    waitingEl.textContent = "No output for project " + project;
+  }
+
+  function renderFeedErrorState(project) {
+    waitingEl.hidden = true;
+    if (!feedErrorEl) return;
+    feedErrorEl.hidden = false;
+    if (feedErrorTextEl) {
+      feedErrorTextEl.textContent = "Could not load project " + project;
+    }
+  }
+
+  function renderFeedAuthErrorState() {
+    showLogin();
+  }
+
+  function upsertProjectSummary(summary) {
+    if (!summary || !summary.project) return;
+    var slug = parseProjectSlug(summary.project);
+    if (!slug) return;
+    var next = knownProjects.filter(function (item) {
+      return parseProjectSlug(item.project) !== slug;
+    });
+    next.push(summary);
+    next.sort(function (a, b) {
+      return Number(b.latest_event_seq || 0) - Number(a.latest_event_seq || 0);
+    });
+    knownProjects = next;
+  }
+
+  function renderProjectSwitcher() {
+    if (!projectNavEl) return;
+    projectNavEl.replaceChildren();
+    if (!authenticated || !knownProjects.length) {
+      projectNavEl.hidden = true;
+      return;
+    }
+    projectNavEl.hidden = false;
+    var seen = loadLastSeenMap();
+    knownProjects.forEach(function (item) {
+      var slug = parseProjectSlug(item.project);
+      if (!slug) return;
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "project-btn";
+      button.dataset.project = slug;
+      var unread = Number(item.latest_event_seq || 0) > Number(seen[slug] || 0);
+      var label = slug;
+      if (slug !== activeProject && unread) label += " new";
+      button.textContent = label;
+      if (slug === activeProject) button.setAttribute("aria-current", "true");
+      button.addEventListener("click", function () {
+        switchProject(slug, true);
+      });
+      projectNavEl.appendChild(button);
+    });
+  }
+
+  function loadProjects() {
+    var gen = activeGeneration;
+    return fetch("/api/projects", { credentials: "same-origin" })
       .then(function (resp) {
-        if (resp.status === 401) {
-          showLogin();
-          return null;
+        if (!authenticated || gen !== activeGeneration) return [];
+        if (resp.status === 401 || resp.status === 403) {
+          renderFeedAuthErrorState();
+          return [];
         }
+        if (!resp.ok) return [];
         return resp.json();
       })
       .then(function (data) {
-        if (!data) return;
-        (data.messages || []).forEach(upsertMessage);
-        if (typeof data.latest_seq === "number") {
-          lastSeq = Math.max(lastSeq, data.latest_seq);
-        }
-        updateWaiting();
+        if (!authenticated || gen !== activeGeneration) return [];
+        if (data && data.projects) knownProjects = data.projects;
+        renderProjectSwitcher();
+        return knownProjects;
       })
       .catch(function () {
-        // Poll/SSE retry paths recover transient network failures.
+        return [];
+      });
+  }
+
+  function switchProject(nextProject, pushHistory) {
+    if (!authenticated) return Promise.resolve();
+    var target = normalizeProjectSlug(nextProject);
+    var gen = ++activeGeneration;
+    if (activeFetchController) {
+      activeFetchController.abort();
+      activeFetchController = null;
+    }
+    clearAllTimers();
+    activeProject = target;
+    syncProjectUrl(target, pushHistory === false);
+    cardsById.clear();
+    feedEl.replaceChildren();
+    sourcesSeen.clear();
+    updateSourceFilters();
+    lastSeq = 0;
+    clearedBeforeSeq = 0;
+    renderFeedLoadingState(target);
+    renderProjectSwitcher();
+    announceStatus("Loading project " + target);
+    return catchUp().then(function () {
+      if (!authenticated || gen !== activeGeneration) return;
+      connectSse();
+    });
+  }
+
+  function catchUp() {
+    var gen = activeGeneration;
+    var project = activeProject;
+    if (activeFetchController) activeFetchController.abort();
+    var controller = new AbortController();
+    activeFetchController = controller;
+    return fetch(
+      "/api/messages?project=" + encodeURIComponent(project) + "&since_seq=" + lastSeq,
+      { credentials: "same-origin", signal: controller.signal }
+    )
+      .then(function (resp) {
+        if (gen !== activeGeneration) return null;
+        if (resp.status === 401 || resp.status === 403) {
+          renderFeedAuthErrorState();
+          return null;
+        }
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (!data || gen !== activeGeneration || project !== activeProject) return;
+        if (feedErrorEl) feedErrorEl.hidden = true;
+        var messages = (data.messages || []).filter(function (msg) {
+          if (!msg || !msg.project) return true;
+          return parseProjectSlug(msg.project) === project;
+        });
+        messages.forEach(upsertMessage);
+        var seq = data.latest_event_seq;
+        if (typeof seq !== "number") seq = data.latest_seq;
+        if (typeof seq === "number") lastSeq = Math.max(lastSeq, seq);
+        markProjectSeen(project, lastSeq);
+        if (cardsById.size === 0) renderFeedEmptyState(project);
+        else updateWaiting();
+        renderProjectSwitcher();
+        announceStatus("Showing project " + project);
+      })
+      .catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        if (gen !== activeGeneration) return;
+        renderFeedErrorState(project);
       });
   }
 
@@ -279,11 +514,14 @@
 
   function resetWatchdog() {
     if (watchdogTimer !== null) clearTimeout(watchdogTimer);
+    var gen = activeGeneration;
     watchdogTimer = setTimeout(function () {
+      if (!authenticated || gen !== activeGeneration) return;
       // Zombie socket: no heartbeat or message for ZOMBIE_TIMEOUT_MS.
       closeSse();
       setBadge("Reconnecting...", "warn");
       catchUp().then(function () {
+        if (!authenticated || gen !== activeGeneration) return;
         backoffMs = BACKOFF_START_MS;
         scheduleReconnect();
       });
@@ -304,7 +542,14 @@
     setBadge("Connecting...", "warn");
     // The browser replays with its Last-Event-ID header automatically on
     // reconnect; the explicit query keeps first-connect catch-up exact.
-    var es = new EventSource("/api/events?since_seq=" + lastSeq);
+    var streamProject = activeProject;
+    var streamGen = activeGeneration;
+    var es = new EventSource(
+      "/api/events?project=" +
+        encodeURIComponent(streamProject) +
+        "&since_seq=" +
+        lastSeq
+    );
     eventSource = es;
 
     function markLive() {
@@ -316,14 +561,41 @@
       setBadge("Live", "live");
     }
 
-    es.onopen = markLive;
-    es.addEventListener("ping", markLive);
+    es.onopen = function () {
+      if (streamGen !== activeGeneration || eventSource !== es) return;
+      markLive();
+    };
+    es.addEventListener("ping", function () {
+      if (streamGen !== activeGeneration || eventSource !== es) return;
+      markLive();
+    });
+    es.addEventListener("projects", function (evt) {
+      if (streamGen !== activeGeneration || eventSource !== es) return;
+      try {
+        var summary = JSON.parse(evt.data);
+        upsertProjectSummary(summary);
+        if (parseProjectSlug(summary.project) === activeProject) {
+          markProjectSeen(activeProject, Number(summary.latest_event_seq || 0));
+        }
+        renderProjectSwitcher();
+      } catch (err) {
+        // A bad summary must not replace the open feed.
+      }
+    });
     es.onmessage = function (evt) {
+      if (streamGen !== activeGeneration || eventSource !== es) return;
       markLive();
       try {
         var msg = JSON.parse(evt.data);
+        if (
+          msg.project &&
+          parseProjectSlug(msg.project) !== activeProject
+        ) {
+          return;
+        }
         if (typeof msg.event_seq === "number") {
           lastSeq = Math.max(lastSeq, msg.event_seq);
+          markProjectSeen(activeProject, lastSeq);
         }
         upsertMessage(msg);
       } catch (err) {
@@ -331,6 +603,7 @@
       }
     };
     es.onerror = function () {
+      if (streamGen !== activeGeneration || eventSource !== es) return;
       closeSse();
       if (!authenticated) return;
       if (!gotData) {
@@ -351,9 +624,11 @@
 
   function reconnectNow() {
     if (!authenticated) return;
+    var gen = activeGeneration;
     backoffMs = BACKOFF_START_MS;
     errorStreak = 0;
     catchUp().then(function () {
+      if (!authenticated || gen !== activeGeneration) return;
       connectSse();
     });
   }
@@ -376,10 +651,37 @@
   });
   jumpBtnEl.addEventListener("click", scrollToBottom);
 
+  window.addEventListener("popstate", function () {
+    if (!authenticated) return;
+    switchProject(getInitialProject(knownProjects), false);
+  });
+  var retryEl = document.getElementById("feed-error-retry");
+  if (retryEl) {
+    retryEl.addEventListener("click", function () {
+      switchProject(activeProject, false);
+    });
+  }
   window.addEventListener("online", reconnectNow);
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) reconnectNow();
   });
+
+  function startViewerSession() {
+    var gen = ++activeGeneration;
+    showViewer();
+    return loadProjects()
+      .then(function (projects) {
+        if (!authenticated || gen !== activeGeneration) return;
+        activeProject = getInitialProject(projects);
+        syncProjectUrl(activeProject, true);
+        renderProjectSwitcher();
+        return catchUp();
+      })
+      .then(function () {
+        if (!authenticated || gen !== activeGeneration) return;
+        connectSse();
+      });
+  }
 
   document.getElementById("login-form").addEventListener("submit", function (evt) {
     evt.preventDefault();
@@ -398,11 +700,7 @@
       .then(function (data) {
         csrfToken = data.csrf_token || "";
         loginErrorEl.hidden = true;
-        showViewer();
-        return catchUp();
-      })
-      .then(function () {
-        connectSse();
+        return startViewerSession();
       })
       .catch(function () {
         loginErrorEl.textContent = "Invalid username or password.";
@@ -417,11 +715,7 @@
     })
     .then(function (data) {
       csrfToken = data.csrf_token || "";
-      showViewer();
-      return catchUp();
-    })
-    .then(function () {
-      connectSse();
+      return startViewerSession();
     })
     .catch(function () {
       showLogin();

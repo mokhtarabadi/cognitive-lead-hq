@@ -12,8 +12,11 @@ import argparse
 import asyncio
 import json
 import secrets
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from urllib.parse import parse_qs
 
 try:  # Package import (tests and the registered package alias).
     from .auth import (
@@ -25,7 +28,12 @@ try:  # Package import (tests and the registered package alias).
     )
     from .clock import Clock, SystemClock
     from .hub import ViewerHub
-    from .store import ViewerStore
+    from .store import (
+        DEFAULT_PROJECT,
+        ProjectMismatchError,
+        ViewerStore,
+        normalize_project,
+    )
 except ImportError:  # Script mode: `python mcp-brain-viewer/server.py`.
     import sys
     import types
@@ -43,9 +51,14 @@ except ImportError:  # Script mode: `python mcp-brain-viewer/server.py`.
     )
     from mcp_brain_viewer.clock import Clock, SystemClock  # noqa: E402
     from mcp_brain_viewer.hub import ViewerHub  # noqa: E402
-    from mcp_brain_viewer.store import ViewerStore  # noqa: E402
+    from mcp_brain_viewer.store import (  # noqa: E402
+        DEFAULT_PROJECT,
+        ProjectMismatchError,
+        ViewerStore,
+        normalize_project,
+    )
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Mount, Route
@@ -64,6 +77,7 @@ _PROXY_HEADERS = {
     b"cf-ray",
 }
 _LOOPBACK_PEERS = {"127.0.0.1", "::1"}
+_MCP_HTTP: ContextVar[dict | None] = ContextVar("mcp_brain_viewer_http", default=None)
 _CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
@@ -126,7 +140,7 @@ class _SecurityHeadersMiddleware:
                             b"max-age=31536000; includeSubDomains",
                         )
                     )
-                if path == "/" or path.startswith("/api/"):
+                if path == "/" or path == "/events" or path.startswith("/api/"):
                     kept = [(k, v) for k, v in kept if k.lower() != b"cache-control"]
                     kept.append((b"cache-control", b"no-store"))
                 message = dict(message)
@@ -169,9 +183,95 @@ def _guarded_mcp_app(mcp_app, allow_testclient: bool = False):
             response = JSONResponse({"error": "forbidden"}, status_code=403)
             await response(scope, receive, send)
             return
-        await mcp_app(scope, receive, send)
+        # Tool handlers read this for X-Brain-Project and ?project= on /mcp.
+        token = _MCP_HTTP.set(_decode_mcp_scope(scope))
+        try:
+            await mcp_app(scope, receive, send)
+        finally:
+            _MCP_HTTP.reset(token)
 
     return guarded
+
+
+def _decode_mcp_scope(scope: dict) -> dict:
+    """Copy /mcp headers and the query string into plain strings for tool handlers."""
+    headers: dict[str, str] = {}
+    for key, value in scope.get("headers") or []:
+        headers[bytes(key).decode("latin1")] = bytes(value).decode("latin1")
+    parsed = parse_qs(scope.get("query_string") or b"", keep_blank_values=True)
+    query = {key: values[-1] for key, values in parsed.items()}
+    return {"headers": headers, "query": query}
+
+
+def _header_value(headers: Mapping[str, str], name: str) -> str | None:
+    """Return one header value with a case-insensitive name match."""
+    wanted = name.lower()
+    for key, value in headers.items():
+        if key.lower() == wanted:
+            return value
+    return None
+
+
+def resolve_mcp_project(
+    explicit_project: str | None,
+    headers: Mapping[str, str],
+    query_params: Mapping[str, str],
+    *,
+    is_append: bool = False,
+) -> str | None:
+    """Resolve the project slug for one /mcp tool call.
+
+    Precedence is the tool argument, then X-Brain-Project, then ?project=,
+    then 'default'. An append with no hint returns None so the store keeps
+    the message's existing project.
+    """
+    if explicit_project is not None:
+        return normalize_project(explicit_project, default=None)
+    header_value = _header_value(headers, "x-brain-project")
+    if header_value is not None:
+        return normalize_project(header_value, default=None)
+    if "project" in query_params:
+        return normalize_project(query_params.get("project"), default=None)
+    return None if is_append else DEFAULT_PROJECT
+
+
+def _mcp_transport() -> tuple[Mapping[str, str], Mapping[str, str]]:
+    """Return headers and query captured for the active /mcp request."""
+    current = _MCP_HTTP.get()
+    if not current:
+        return {}, {}
+    return current.get("headers") or {}, current.get("query") or {}
+
+
+def _transport_from_tool(ctx: Context | None) -> tuple[Mapping[str, str], Mapping[str, str]]:
+    """Read the Starlette request FastMCP attaches to the tool context.
+
+    The session task that runs the tool is not the ASGI task that entered
+    /mcp, so a ContextVar set on the guard is empty here. The request object
+    on the tool context is the one that carried the header and query string.
+    """
+    request = None
+    if ctx is not None:
+        try:
+            request = ctx.request_context.request
+        except (LookupError, AttributeError, ValueError):
+            request = None
+    if request is not None:
+        headers = {str(key): str(value) for key, value in request.headers.items()}
+        query = {str(key): str(value) for key, value in request.query_params.items()}
+        return headers, query
+    return _mcp_transport()
+
+
+def _project_meta(summary: dict) -> dict:
+    """Copy a project summary with metadata keys only."""
+    return {
+        "project": summary["project"],
+        "latest_event_seq": summary["latest_event_seq"],
+        "message_count": summary["message_count"],
+        "latest_title": summary["latest_title"],
+        "latest_updated_at": summary["latest_updated_at"],
+    }
 
 
 def create_app(
@@ -200,14 +300,26 @@ def create_app(
         message_id: str = "",
         mode: str = "replace",
         final: bool = True,
+        project: str | None = None,
+        ctx: Context | None = None,
     ) -> dict:
-        """Render one Brain output message into the live viewer.
+        """Render one Brain output message into one project's live feed.
 
         Call this for every substantive response. Use final=False for the
         first chunk of a long response, then mode="append" with the returned
         message_id for following chunks, finishing with final=True.
+
+        project wins over the X-Brain-Project header and the /mcp?project=
+        query. An append with no project hint stays on the message's project.
         """
+        headers, query = _transport_from_tool(ctx)
         try:
+            resolved = resolve_mcp_project(
+                project,
+                headers,
+                query,
+                is_append=(mode == "append"),
+            )
             record = store.push_message(
                 content,
                 title=title,
@@ -215,10 +327,22 @@ def create_app(
                 message_id=message_id,
                 mode=mode,
                 final=final,
+                project=resolved,
             )
-        except (ValueError, KeyError) as exc:
+        except (ValueError, KeyError, ProjectMismatchError) as exc:
             return {"ok": False, "error": str(exc)}
         hub.publish("message", record)
+        summary = next(
+            (
+                item
+                for item in store.list_projects()
+                if item["project"] == record["project"]
+            ),
+            None,
+        )
+        if summary is not None:
+            # Metadata only. Other projects must not see this card's content.
+            hub.publish("projects", _project_meta(summary))
         return {
             "ok": True,
             "message_id": record["message_id"],
@@ -226,16 +350,38 @@ def create_app(
             "status": record["status"],
             "chars": len(record["content"]),
             "viewers": hub.subscriber_count(),
+            "project": record["project"],
         }
 
     @mcp.tool()
-    async def viewer_status() -> dict:
-        """Report connected viewers, the latest event sequence, and supported formats."""
+    async def viewer_status(project: str | None = None, ctx: Context | None = None) -> dict:
+        """Report viewers, the latest sequence, formats, and project summaries.
+
+        An omitted project returns every project. An explicit project, header,
+        or query filters the summary list. It does not fall back to default.
+        """
+        headers, query = _transport_from_tool(ctx)
+        try:
+            if (
+                project is not None
+                or _header_value(headers, "x-brain-project") is not None
+                or "project" in query
+            ):
+                selected = resolve_mcp_project(project, headers, query, is_append=False)
+            else:
+                selected = None
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        projects = store.list_projects()
+        if selected is not None:
+            projects = [item for item in projects if item["project"] == selected]
         return {
             "ok": True,
             "connected_viewers": hub.subscriber_count(),
             "latest_seq": store.latest_seq(),
             "formats": ["markdown", "openui", "mermaid", "xml"],
+            "projects": projects,
+            "project": selected,
         }
 
     mcp_app = mcp.streamable_http_app()
@@ -347,56 +493,120 @@ def create_app(
             }
         )
 
-    async def api_messages(request):
-        """Return messages created or updated after ?since_seq= (default 0)."""
-        if _active_session(request) is None:
-            return _unauthenticated()
-        raw_since = request.query_params.get("since_seq", "0")
+    def _feed_project(request):
+        """Resolve ?project= for browser routes. Omitted means the default feed."""
+        raw_project = request.query_params.get("project")
         try:
-            since_seq = int(raw_since)
-        except (TypeError, ValueError):
-            return JSONResponse({"error": "invalid since_seq"}, status_code=400)
-        if since_seq < 0:
-            return JSONResponse({"error": "invalid since_seq"}, status_code=400)
-        rows, latest = store.list_since(since_seq)
-        return JSONResponse({"messages": rows, "latest_seq": latest})
+            if raw_project is None:
+                return DEFAULT_PROJECT, None
+            return normalize_project(raw_project, default=None), None
+        except ValueError as exc:
+            return None, JSONResponse({"error": str(exc)}, status_code=400)
 
-    async def api_events(request):
-        """SSE stream: replay missed records, then fan live pushes with ping keepalive."""
-        if _active_session(request) is None:
-            return _unauthenticated()
-        raw_since = request.query_params.get("since_seq", "0")
-        try:
-            since_seq = int(raw_since)
-        except (TypeError, ValueError):
-            return JSONResponse({"error": "invalid since_seq"}, status_code=400)
-        if since_seq < 0:
-            return JSONResponse({"error": "invalid since_seq"}, status_code=400)
+    def _feed_cursor(request):
+        """Parse since_seq / after_seq and merge Last-Event-ID. Negative is 400."""
+        raw_values = []
+        for key in ("since_seq", "after_seq"):
+            if key in request.query_params:
+                raw_values.append(request.query_params.get(key))
+        if not raw_values:
+            raw_values = ["0"]
+        cursor = 0
+        for raw_since in raw_values:
+            try:
+                parsed = int(raw_since)
+            except (TypeError, ValueError):
+                return None, JSONResponse(
+                    {"error": "invalid since_seq"}, status_code=400
+                )
+            if parsed < 0:
+                return None, JSONResponse(
+                    {"error": "invalid since_seq"}, status_code=400
+                )
+            cursor = max(cursor, parsed)
         last_event_id = request.headers.get("last-event-id")
         if last_event_id:
             try:
-                since_seq = max(since_seq, int(last_event_id))
+                cursor = max(cursor, int(last_event_id))
             except (TypeError, ValueError):
                 pass
+        return cursor, None
+
+    def _authorized_sse_frame(request, event_name: str, data_json: str, event_id: int | None = None):
+        """Build one SSE frame, or return None when the session was revoked.
+
+        The check runs immediately before the frame is returned so a disabled
+        user never receives the next message, project summary, or ping.
+        """
+        if _active_session(request) is None:
+            return None
+        lines = []
+        if event_id is not None:
+            lines.append(f"id: {event_id}")
+        lines.append(f"event: {event_name}")
+        lines.append(f"data: {data_json}")
+        return "\n".join(lines) + "\n\n"
+
+    async def api_projects(request):
+        """List project summaries for the signed-in viewer."""
+        if _active_session(request) is None:
+            return _unauthenticated()
+        return JSONResponse(
+            {"projects": store.list_projects(), "default_project": DEFAULT_PROJECT}
+        )
+
+    async def api_messages(request):
+        """Return one project's messages created or updated after the cursor."""
+        if _active_session(request) is None:
+            return _unauthenticated()
+        project, project_error = _feed_project(request)
+        if project_error is not None:
+            return project_error
+        since_seq, cursor_error = _feed_cursor(request)
+        if cursor_error is not None:
+            return cursor_error
+        rows, latest = store.list_since(since_seq, project=project)
+        return JSONResponse(
+            {
+                "messages": rows,
+                "latest_seq": latest,
+                "latest_event_seq": latest,
+                "project": project,
+            }
+        )
+
+    async def api_events(request):
+        """SSE stream for one project: replay, live pushes, project summaries, ping."""
+        if _active_session(request) is None:
+            return _unauthenticated()
+        project, project_error = _feed_project(request)
+        if project_error is not None:
+            return project_error
+        since_seq, cursor_error = _feed_cursor(request)
+        if cursor_error is not None:
+            return cursor_error
         # Subscribe BEFORE the replay read so no push can fall in the gap.
-        queue = hub.subscribe()
+        queue = hub.subscribe(project)
 
         async def generate():
-            """Yield named ping frames, replay, then live SSE. Stop when revoked."""
+            """Yield authorized frames only. Stop before the next frame when revoked."""
             try:
-                if _active_session(request) is None:
+                ping = _authorized_sse_frame(request, "ping", "{}")
+                if ping is None:
                     return
-                yield "event: ping\ndata: {}\n\n"
-                rows, _latest = store.list_since(since_seq)
+                yield ping
+                rows, _latest = store.list_since(since_seq, project=project)
                 sent_seq = since_seq
                 for row in rows:
-                    if _active_session(request) is None:
-                        return
-                    yield (
-                        f"id: {row['event_seq']}\n"
-                        f"event: message\n"
-                        f"data: {json.dumps(row)}\n\n"
+                    frame = _authorized_sse_frame(
+                        request,
+                        "message",
+                        json.dumps(row),
+                        int(row["event_seq"]),
                     )
+                    if frame is None:
+                        return
+                    yield frame
                     sent_seq = max(sent_seq, int(row["event_seq"]))
                 while True:
                     try:
@@ -404,21 +614,33 @@ def create_app(
                             queue.get(), timeout=heartbeat_seconds
                         )
                     except TimeoutError:
-                        if _active_session(request) is None:
+                        frame = _authorized_sse_frame(request, "ping", "{}")
+                        if frame is None:
                             return
-                        yield "event: ping\ndata: {}\n\n"
+                        yield frame
                         continue
-                    if _active_session(request) is None:
-                        return
+                    if event_name == "projects":
+                        # Summaries have no content key. They update every open switcher.
+                        frame = _authorized_sse_frame(
+                            request, "projects", json.dumps(payload)
+                        )
+                        if frame is None:
+                            return
+                        yield frame
+                        continue
+                    if event_name == "message":
+                        if not isinstance(payload, dict) or payload.get("project") != project:
+                            continue
                     seq = (
                         payload.get("event_seq") if isinstance(payload, dict) else None
                     )
                     if isinstance(seq, int) and seq > sent_seq:
-                        yield (
-                            f"id: {seq}\n"
-                            f"event: {event_name}\n"
-                            f"data: {json.dumps(payload)}\n\n"
+                        frame = _authorized_sse_frame(
+                            request, event_name, json.dumps(payload), seq
                         )
+                        if frame is None:
+                            return
+                        yield frame
                         sent_seq = seq
             finally:
                 hub.unsubscribe(queue)
@@ -464,8 +686,10 @@ def create_app(
         Route("/api/auth/login", api_login, methods=["POST"]),
         Route("/api/auth/logout", api_logout, methods=["POST"]),
         Route("/api/auth/me", api_me),
+        Route("/api/projects", api_projects),
         Route("/api/messages", api_messages),
         Route("/api/events", api_events),
+        Route("/events", api_events),
         Route("/static/{name}", static_file),
         Route("/composer/{name:path}", composer_file),
     ]

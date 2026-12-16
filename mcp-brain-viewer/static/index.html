@@ -11,6 +11,8 @@
   <body>
     <header class="app-header">
       <h1>Brain Viewer</h1>
+      <nav id="project-nav" class="project-nav" aria-label="Projects" hidden></nav>
+      <p id="project-status" class="project-status" aria-live="polite"></p>
       <span id="conn-badge" class="badge badge-idle" aria-live="polite"
         >Offline</span
       >
@@ -54,6 +56,12 @@
       </section>
 
       <section id="viewer-view" hidden>
+        <div id="feed-error" class="feed-error" hidden>
+          <p id="feed-error-text">Could not load this project.</p>
+          <button type="button" id="feed-error-retry" class="btn btn-sm header-btn">
+            Retry
+          </button>
+        </div>
         <div id="waiting-state" class="waiting-state">
           <p>
             Waiting for Brain output. Terminal <code>*-brain</code> agents

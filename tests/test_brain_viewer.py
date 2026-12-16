@@ -387,20 +387,23 @@ def _mcp_open(client):
     return session_id
 
 
-def _mcp_call(client, session_id, name, arguments=None):
+def _mcp_call(client, session_id, name, arguments=None, *, extra_headers=None, path="/mcp"):
     """Call one MCP tool and return its structured result dict."""
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "mcp-session-id": session_id,
+    }
+    if extra_headers:
+        headers.update(extra_headers)
     response = client.post(
-        "/mcp",
+        path,
         json={
             "jsonrpc": "2.0",
             "id": 2,
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments or {}},
         },
-        headers={
-            "Accept": "application/json, text/event-stream",
-            "mcp-session-id": session_id,
-        },
+        headers=headers,
     )
     assert response.status_code == 200, response.text
     for payload in _mcp_payloads(response.text):
@@ -937,3 +940,742 @@ def test_no_brain_ui_files_remain_in_harnesses():
         for path in (ROOT / "harnesses").rglob("*brain-ui*")
     ]
     assert leftovers == []
+
+
+def test_store_migrates_legacy_rows_to_default_project(tmp_path):
+    """A pre-project messages table gains the column, indexes, and default backfill."""
+    import sqlite3
+
+    mods = _load_viewer()
+    db_path = tmp_path / "legacy.sqlite"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE seq_counter (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            last_seq INTEGER NOT NULL
+        );
+        INSERT INTO seq_counter (id, last_seq) VALUES (1, 2);
+        CREATE TABLE messages (
+            message_id TEXT PRIMARY KEY,
+            created_seq INTEGER NOT NULL,
+            event_seq INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        );
+        INSERT INTO messages VALUES
+            ('msg_old_a', 1, 1, 'agy-brain', 'A', 'alpha body', 'done', 1, 1),
+            ('msg_old_b', 2, 2, 'agy-brain', 'B', 'beta body', 'done', 2, 2);
+        """
+    )
+    conn.commit()
+    conn.close()
+    clock = mods["clock"].FixedClock(1_700_000_000_000)
+    first = mods["store"].ViewerStore(db_path, clock)
+    first.close()
+    store = mods["store"].ViewerStore(db_path, clock)
+    probe = sqlite3.connect(db_path)
+    columns = {row[1] for row in probe.execute("PRAGMA table_info(messages)")}
+    indexes = {row[1] for row in probe.execute("PRAGMA index_list(messages)")}
+    probe.close()
+    assert "project" in columns
+    assert "idx_messages_project_created" in indexes
+    assert "idx_messages_project_event" in indexes
+    rows = store.list_messages(project="default")
+    assert [row["message_id"] for row in rows] == ["msg_old_a", "msg_old_b"]
+    assert {row["project"] for row in rows} == {"default"}
+    store.close()
+
+
+def test_normalize_project_slug_matrix():
+    """Valid slugs normalize. Path, space, length, and control characters raise."""
+    import pytest
+
+    mods = _load_viewer()
+    normalize = mods["store"].normalize_project
+    assert normalize("cognitive-lead-hq") == "cognitive-lead-hq"
+    assert normalize("Alpha_01.beta") == "alpha_01.beta"
+    assert normalize("  My-Repo  ") == "my-repo"
+    assert normalize("a") == "a"
+    assert normalize("a" * 64) == "a" * 64
+    assert normalize(None) == "default"
+    assert normalize(None, default=None) is None
+    for raw in (
+        "",
+        "   ",
+        ".",
+        "..",
+        "../secret",
+        ".hidden",
+        "-dash",
+        "_under",
+        "a/b",
+        "a\\b",
+        "bad space",
+        "a" * 65,
+        "proj\nname",
+        "proj\x00name",
+        "alpha\n",
+        "alpha\r\n",
+        "\nalpha",
+        "\talpha",
+        "alpha\x0b",
+        "alpha\x1f",
+        "alpha\x7f",
+        "café",
+        "١٢٣",
+    ):
+        with pytest.raises(ValueError):
+            normalize(raw)
+
+
+def test_store_append_keeps_project_and_feeds_stay_disjoint(tmp_path):
+    """Append inherits the owning project. A foreign project does not change the row."""
+    import pytest
+
+    mods = _load_viewer()
+    clock = mods["clock"].FixedClock(1_700_000_000_000)
+    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
+    alpha = store.push_message("A", message_id="mid_a", final=False, project="alpha")
+    beta = store.push_message("B", message_id="mid_b", project="beta")
+    with pytest.raises(mods["store"].ProjectMismatchError):
+        store.push_message(
+            "nope", message_id="mid_a", mode="append", project="beta"
+        )
+    kept = store.list_messages(project="alpha")
+    assert kept[0]["content"] == "A"
+    assert kept[0]["project"] == "alpha"
+    inherited = store.push_message("+", message_id="mid_a", mode="append")
+    assert inherited["content"] == "A+"
+    assert inherited["project"] == "alpha"
+    assert inherited["created_seq"] == alpha["created_seq"]
+    assert [row["message_id"] for row in store.list_messages(project="alpha")] == ["mid_a"]
+    assert [row["message_id"] for row in store.list_messages(project="beta")] == ["mid_b"]
+    assert beta["project"] == "beta"
+    store.close()
+
+
+def test_render_output_project_precedence_and_status(tmp_path):
+    """Tool argument beats header, header beats query, and omission uses default."""
+    from starlette.testclient import TestClient
+
+    app, store, _clock = _make_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        session_id = _mcp_open(client)
+        explicit = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "from arg", "project": "alpha"},
+            extra_headers={"X-Brain-Project": "beta"},
+            path="/mcp?project=gamma",
+        )
+        assert explicit["ok"] is True
+        assert explicit["project"] == "alpha"
+        header = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "from header"},
+            extra_headers={"X-Brain-Project": "beta"},
+            path="/mcp?project=gamma",
+        )
+        assert header["project"] == "beta"
+        query = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "from query"},
+            path="/mcp?project=gamma",
+        )
+        assert query["project"] == "gamma"
+        fallback = _mcp_call(
+            client, session_id, "render_output", {"content": "from default"}
+        )
+        assert fallback["project"] == "default"
+        status = _mcp_call(client, session_id, "viewer_status")
+        names = [item["project"] for item in status["projects"]]
+        assert names[0] == "default"
+        assert {"alpha", "beta", "gamma", "default"} <= set(names)
+        filtered = _mcp_call(
+            client, session_id, "viewer_status", {"project": "alpha"}
+        )
+        assert filtered["project"] == "alpha"
+        assert [item["project"] for item in filtered["projects"]] == ["alpha"]
+        assert filtered["projects"][0]["message_count"] == 1
+        bad = _mcp_call(
+            client, session_id, "render_output", {"content": "nope", "project": "../secret"}
+        )
+        assert bad["ok"] is False
+    store.close()
+
+
+def test_api_projects_and_messages_are_isolated(tmp_path):
+    """Authenticated project routes hide the other feed and reject a bad slug."""
+    app, store, _clock = _make_app(tmp_path)
+    store.push_message("alpha-only", project="alpha")
+    store.push_message("beta-only", project="beta")
+    client, _csrf = _authed_client(app)
+    denied = client.get("/api/projects")
+    assert denied.status_code == 200
+    listed = [item["project"] for item in denied.json()["projects"]]
+    assert listed[0] == "beta"
+    alpha = client.get("/api/messages?project=alpha")
+    assert [row["content"] for row in alpha.json()["messages"]] == ["alpha-only"]
+    assert "beta-only" not in alpha.text
+    assert client.get("/api/messages?project=../secret").status_code == 400
+    anon_app, anon_store, _clock2 = _make_app(tmp_path / "anon")
+    from starlette.testclient import TestClient as RawClient
+
+    with RawClient(anon_app) as anon:
+        assert anon.get("/api/projects").status_code == 401
+        assert anon.get("/events").status_code == 401
+    anon_store.close()
+    store.close()
+
+
+def test_sse_project_isolation_replay_and_named_ping(tmp_path):
+    """An alpha stream replays only alpha and learns about beta as metadata."""
+    from starlette.testclient import TestClient
+
+    app, store, _clock = _make_app(tmp_path, heartbeat=30.0)
+    client, _csrf = _authed_client(app)
+    client.__enter__()
+    store.push_message("alpha-replay", project="alpha")
+    store.push_message("beta-secret-body", project="beta")
+
+    def publish(project, text):
+        hub = app.state.hub
+
+        async def _publish():
+            record = store.push_message(text, project=project)
+            hub.publish("message", record)
+            summary = next(
+                item for item in store.list_projects() if item["project"] == project
+            )
+            hub.publish(
+                "projects",
+                {
+                    "project": summary["project"],
+                    "latest_event_seq": summary["latest_event_seq"],
+                    "message_count": summary["message_count"],
+                    "latest_title": summary["latest_title"],
+                    "latest_updated_at": summary["latest_updated_at"],
+                },
+            )
+            return record["event_seq"]
+
+        return client.portal.call(_publish)
+
+    with client.stream("GET", "/api/events?project=alpha&since_seq=0") as response:
+        assert response.status_code == 200
+        lines = response.iter_lines()
+        frames = _read_until_seq(lines, 1)
+        assert frames[0]["data"]["content"] == "alpha-replay"
+        publish("beta", "beta-live-secret")
+        seen = []
+        for line in lines:
+            if line.startswith("event:"):
+                current = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                payload = json.loads(line.split(":", 1)[1].strip())
+                seen.append((current, payload))
+                if current == "projects":
+                    break
+        assert seen[-1][0] == "projects"
+        assert "content" not in seen[-1][1]
+        blob = json.dumps(seen)
+        assert "beta-live-secret" not in blob
+        assert "beta-secret-body" not in blob
+    with client.stream(
+        "GET",
+        "/events?project=alpha",
+        headers={"Last-Event-ID": "1"},
+    ) as response:
+        assert response.status_code == 200
+        lines = response.iter_lines()
+        seq = publish("alpha", "alpha-live")
+        frames = _read_until_seq(lines, seq)
+        assert frames[-1]["data"]["content"] == "alpha-live"
+        assert frames[-1]["event"] == "message"
+    client.__exit__(None, None, None)
+    store.close()
+
+
+def test_sse_revokes_before_message_projects_and_ping(tmp_path):
+    """A disabled user receives no later message, project summary, or ping."""
+    from starlette.testclient import TestClient
+
+    users_path = tmp_path / "planner-users.json"
+    app, store, _clock = _make_app(tmp_path, users_path=users_path, heartbeat=0.05)
+    with TestClient(app) as client:
+        assert _login(client).status_code == 200
+        with client.stream("GET", "/api/events?project=default&since_seq=0") as response:
+            lines = response.iter_lines()
+            seen = []
+            for line in lines:
+                if line.startswith("event:"):
+                    seen.append(line.split(":", 1)[1].strip())
+                elif line.startswith("data:") and seen:
+                    if len(seen) >= 1:
+                        break
+            assert seen == ["ping"]
+            # Flip enabled without a PBKDF rewrite so the next heartbeat sees it.
+            current = users_path.read_text(encoding="utf-8")
+            users_path.write_text(
+                current.replace('"enabled": true', '"enabled": false'),
+                encoding="utf-8",
+            )
+            hub = app.state.hub
+
+            async def _push():
+                record = store.push_message("secret-after-revoke", project="default")
+                hub.publish("message", record)
+                hub.publish(
+                    "projects",
+                    {
+                        "project": "default",
+                        "latest_event_seq": record["event_seq"],
+                        "message_count": 1,
+                        "latest_title": "",
+                        "latest_updated_at": 1,
+                    },
+                )
+
+            client.portal.call(_push)
+            remaining = "".join(lines)
+            assert "secret-after-revoke" not in remaining
+            assert "event: projects" not in remaining
+            assert "event: ping" not in remaining
+    store.close()
+
+
+def test_viewer_js_project_switch_contract():
+    """The shell switches projects without adding a mermaid renderer."""
+    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for marker in (
+        "?project=",
+        "AbortController",
+        ".close()",
+        "activeGeneration",
+        'addEventListener("projects"',
+        "normalizeProjectSlug",
+        "popstate",
+    ):
+        assert marker in viewer_js, marker
+    assert 'aria-label="Projects"' in index_html
+    assert "mermaid.initialize" not in viewer_js
+    assert "mermaid.run" not in viewer_js
+
+
+def test_hub_fails_closed_on_unscoped_message():
+    """Project-scoped subscribers drop message frames without a matching project."""
+    mods = _load_viewer()
+    hub = mods["hub"].ViewerHub()
+    q_alpha = hub.subscribe("alpha")
+    q_all = hub.subscribe(None)
+    hub.publish("message", {"event_seq": 1, "content": "unscoped"})
+    hub.publish("message", {"event_seq": 2, "project": "", "content": "blank"})
+    hub.publish("message", {"event_seq": 3, "project": "beta", "content": "beta"})
+    assert q_alpha.empty()
+    assert q_all.qsize() == 3
+    hub.publish("projects", {"project": "beta", "latest_event_seq": 3})
+    assert q_alpha.qsize() == 1
+    assert q_alpha.get_nowait()[0] == "projects"
+
+
+def test_mcp_append_replace_immutability_and_bad_hints(tmp_path):
+    """Cross-project append/replace via header, query, or default fails without advancing seq."""
+    from starlette.testclient import TestClient
+
+    app, store, _clock = _make_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        session_id = _mcp_open(client)
+        created = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "A", "message_id": "mid_lock", "final": False, "project": "alpha"},
+        )
+        assert created["ok"] is True
+        seq_after_create = store.latest_seq()
+
+        bad_header = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "X", "message_id": "mid_lock", "mode": "append"},
+            extra_headers={"X-Brain-Project": "beta"},
+        )
+        assert bad_header["ok"] is False
+
+        bad_query = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "X", "message_id": "mid_lock", "mode": "append"},
+            path="/mcp?project=beta",
+        )
+        assert bad_query["ok"] is False
+
+        bad_default_replace = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "X", "message_id": "mid_lock", "mode": "replace"},
+        )
+        assert bad_default_replace["ok"] is False
+        assert store.latest_seq() == seq_after_create
+        assert store.list_messages(project="alpha")[0]["content"] == "A"
+
+        inherited = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "B", "message_id": "mid_lock", "mode": "append", "final": True},
+        )
+        assert inherited["ok"] is True
+        assert inherited["project"] == "alpha"
+        assert store.list_messages(project="alpha")[0]["content"] == "AB"
+
+        bad_ctrl = _mcp_call(
+            client,
+            session_id,
+            "render_output",
+            {"content": "nope", "project": "alpha\n"},
+        )
+        assert bad_ctrl["ok"] is False
+
+        assert (
+            _mcp_call(
+                client,
+                session_id,
+                "viewer_status",
+                extra_headers={"X-Brain-Project": "../bad"},
+            )["ok"]
+            is False
+        )
+        assert (
+            _mcp_call(client, session_id, "viewer_status", path="/mcp?project=../bad")[
+                "ok"
+            ]
+            is False
+        )
+        assert _mcp_call(client, session_id, "viewer_status", {"project": ""})["ok"] is False
+    store.close()
+
+
+def test_sse_interleaved_replay_unknown_project_and_events_headers(tmp_path):
+    """Interleaved replay stays scoped; unknown project is empty; /events sets no-store."""
+    from starlette.testclient import TestClient
+
+    app, store, _clock = _make_app(tmp_path, heartbeat=30.0)
+    store.push_message("a1", project="alpha")
+    store.push_message("b2", project="beta")
+    store.push_message("a3", project="alpha")
+    store.push_message("b4", project="beta")
+
+    with TestClient(app) as client:
+        res_401 = client.get("/events")
+        assert res_401.status_code == 401
+        assert res_401.headers.get("cache-control") == "no-store"
+
+        assert _login(client).status_code == 200
+        unknown = client.get("/api/messages?project=ghost")
+        assert unknown.status_code == 200
+        assert unknown.json()["messages"] == []
+        assert unknown.json()["project"] == "ghost"
+        assert client.get("/api/messages?project=alpha%0a").status_code == 400
+        assert client.get("/api/messages?project=alpha&after_seq=-1").status_code == 400
+
+        after = client.get("/api/messages?project=alpha&after_seq=1")
+        assert [row["content"] for row in after.json()["messages"]] == ["a3"]
+
+        with client.stream(
+            "GET", "/events?project=alpha", headers={"Last-Event-ID": "1"}
+        ) as response:
+            assert response.status_code == 200
+            frames = _read_until_seq(response.iter_lines(), 3)
+            assert [f["id"] for f in frames] == [3]
+            assert frames[0]["data"]["content"] == "a3"
+    store.close()
+
+
+def test_sse_revocation_on_projects_only_logout_and_ttl(tmp_path):
+    """Logout, disable before projects-only, and session TTL expiry all end SSE cleanly."""
+    from starlette.testclient import TestClient
+
+    users_path = tmp_path / "planner-users.json"
+    app, store, clock = _make_app(tmp_path, users_path=users_path, heartbeat=0.05)
+    with TestClient(app) as client:
+        # 1) Logout mid-stream prevents the next ping heartbeat.
+        login = _login(client)
+        assert login.status_code == 200
+        csrf = login.json()["csrf_token"]
+        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
+            lines = resp.iter_lines()
+            for line in lines:
+                if line.startswith("data:"):
+                    break
+            assert (
+                client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code
+                == 200
+            )
+            assert "".join(lines) == ""
+
+        # 2) Disabled user stops before a projects-only summary from another project.
+        assert _login(client).status_code == 200
+        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
+            lines = resp.iter_lines()
+            for line in lines:
+                if line.startswith("data:"):
+                    break
+            current = users_path.read_text(encoding="utf-8")
+            users_path.write_text(
+                current.replace('"enabled": true', '"enabled": false'),
+                encoding="utf-8",
+            )
+
+            async def _push_projects():
+                app.state.hub.publish(
+                    "projects",
+                    {
+                        "project": "beta",
+                        "latest_event_seq": 1000,
+                        "message_count": 1,
+                        "latest_title": "Hidden",
+                        "latest_updated_at": 1,
+                    },
+                )
+
+            client.portal.call(_push_projects)
+            assert "".join(lines) == ""
+
+        # 3) Session TTL expiration mid-stream closes before the next ping.
+        users_path.write_text(current, encoding="utf-8")
+        assert _login(client).status_code == 200
+        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
+            lines = resp.iter_lines()
+            for line in lines:
+                if line.startswith("data:"):
+                    break
+            clock.advance(12 * 3600 + 5)
+            assert "".join(lines) == ""
+    store.close()
+
+
+def test_migration_down_and_reup_preserves_messages(tmp_path):
+    """Down migration drops the project column while keeping bodies; re-open re-migrates."""
+    import sqlite3
+
+    mods = _load_viewer()
+    db_path = tmp_path / "roundtrip.sqlite"
+    clock = mods["clock"].FixedClock(1_700_000_000_000)
+    store = mods["store"].ViewerStore(db_path, clock)
+    store.push_message("keep-me", message_id="m1", project="alpha")
+    store.close()
+
+    down_sql = (VIEWER_DIR / "migrations" / "001_messages_project_down.sql").read_text(
+        encoding="utf-8"
+    )
+    conn = sqlite3.connect(db_path)
+    conn.executescript(down_sql)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
+    bodies = conn.execute("SELECT message_id, content FROM messages").fetchall()
+    conn.close()
+    assert "project" not in cols
+    assert bodies == [("m1", "keep-me")]
+
+    reopened = mods["store"].ViewerStore(db_path, clock)
+    rows = reopened.list_messages(project="default")
+    assert [(r["message_id"], r["content"], r["project"]) for r in rows] == [
+        ("m1", "keep-me", "default")
+    ]
+    reopened.close()
+
+
+def test_node_viewer_js_project_switching_and_logout_behavior():
+    """Runtime simulation verifies initial load, project switch, Back nav, stale SSE, logout."""
+    node = shutil.which("node")
+    assert node, "node binary required"
+    script = textwrap.dedent(
+        """
+        const fs = require("fs");
+        const vm = require("vm");
+
+        function boot(setup) {
+          const elements = {};
+          function makeEl(id) {
+            return {
+              id, hidden: false, textContent: "", innerHTML: "", className: "",
+              value: "", dataset: {}, children: [], attrs: {}, listeners: {},
+              setAttribute(k, v) { this.attrs[k] = v; },
+              getAttribute(k) { return this.attrs[k]; },
+              appendChild(c) { this.children.push(c); return c; },
+              insertBefore(c, ref) {
+                const idx = this.children.indexOf(ref);
+                if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
+                return c;
+              },
+              replaceChildren() { this.children = []; },
+              addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+              querySelector(sel) {
+                const q = [...this.children];
+                while (q.length) {
+                  const cur = q.shift();
+                  if (sel === ".msg-body" && cur.className === "msg-body") return cur;
+                  const m = /\\[data-role="([^"]+)"\\]/.exec(sel);
+                  if (m && cur.dataset && cur.dataset.role === m[1]) return cur;
+                  if (cur.children) q.push(...cur.children);
+                }
+                return null;
+              },
+              click() { (this.listeners.click || []).forEach(fn => fn({ preventDefault() {} })); },
+            };
+          }
+          for (const id of [
+            "feed","conn-badge","waiting-state","login-view","viewer-view",
+            "login-error","jump-latest","source-filters","project-nav",
+            "project-status","feed-error","feed-error-text","feed-error-retry",
+            "btn-reconnect","btn-clear","btn-logout","login-form","login-username","login-password"
+          ]) elements[id] = makeEl(id);
+          elements["project-nav"].hidden = true;
+          elements["source-filters"].hidden = true;
+          elements["viewer-view"].hidden = true;
+
+          const storage = {};
+          const historyStack = [{ state: null, url: setup.initialUrl || "http://127.0.0.1:8110/" }];
+          let historyIdx = 0;
+          const esInstances = [];
+          const fetchCalls = [];
+          const winListeners = {};
+
+          class FakeEventSource {
+            constructor(url) { this.url = url; this.closed = false; this.listeners = {}; esInstances.push(this); }
+            addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
+            close() { this.closed = true; }
+            emit(name, evt) {
+              if (name === "open" && this.onopen) this.onopen(evt);
+              if (name === "error" && this.onerror) this.onerror(evt);
+              if (name === "message" && this.onmessage) this.onmessage(evt);
+              (this.listeners[name] || []).forEach(fn => fn(evt));
+            }
+          }
+          class FakeAbortController {
+            constructor() { this.signal = { aborted: false }; }
+            abort() { this.signal.aborted = true; }
+          }
+          const sandbox = {
+            console, URL, URLSearchParams, Map, Set, Array, Number, String, JSON, Math, Error,
+            Promise, encodeURIComponent, AbortController: FakeAbortController, EventSource: FakeEventSource,
+            setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+            navigator: {},
+            document: {
+              hidden: false, documentElement: { scrollHeight: 100, scrollTop: 0 },
+              getElementById(id) { return elements[id] || null; },
+              createElement(tag) { return makeEl(tag); },
+              addEventListener() {},
+            },
+            fetch(url, opts) { fetchCalls.push({ url, opts }); return setup.fetch(url, opts); },
+            BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: c }] },
+            BrainViewerMarkdown: { renderSafeMarkdown: (c) => c, sanitizeHtmlAllowlist: (c) => c },
+          };
+          sandbox.window = sandbox;
+          sandbox.globalThis = sandbox;
+          sandbox.innerHeight = 800;
+          sandbox.scrollTo = () => {};
+          sandbox.addEventListener = (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); };
+          sandbox.localStorage = {
+            getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+            setItem(k, v) { storage[k] = String(v); },
+          };
+          Object.defineProperty(sandbox, "location", {
+            get() { const u = new URL(historyStack[historyIdx].url); return { href: u.toString(), search: u.search }; },
+          });
+          sandbox.history = {
+            pushState(state, _, url) { historyStack.splice(historyIdx + 1); historyStack.push({ state, url }); historyIdx = historyStack.length - 1; },
+            replaceState(state, _, url) { historyStack[historyIdx] = { state, url }; },
+          };
+          vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+          return { elements, esInstances, fetchCalls, winListeners, setHistoryIdx: (i) => { historyIdx = i; } };
+        }
+
+        async function flush() {
+          for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r));
+        }
+
+        (async () => {
+          // 1) Initial load picks first available project when URL/storage are empty.
+          const a = boot({
+            initialUrl: "http://127.0.0.1:8110/",
+            fetch(url) {
+              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
+              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "alpha", latest_event_seq: 3 }] }) });
+              return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 3, latest_event_seq: 3 }) });
+            },
+          });
+          await flush();
+          const fA = a.fetchCalls.find(c => c.url.startsWith("/api/messages"));
+          if (!fA || !fA.url.includes("project=alpha")) { console.error("expected alpha initial load", fA); process.exit(2); }
+          if (!a.esInstances[0] || !a.esInstances[0].url.includes("project=alpha")) { console.error("expected alpha SSE"); process.exit(3); }
+
+          // 2) Switch resets source-filters, Back returns to default, stale onerror does not kill new SSE, logout hides nav.
+          const b = boot({
+            initialUrl: "http://127.0.0.1:8110/",
+            fetch(url) {
+              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
+              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "default", latest_event_seq: 2 }, { project: "beta", latest_event_seq: 1 }] }) });
+              if (url.includes("project=default")) return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [
+                { message_id: "m1", created_seq: 1, event_seq: 1, source: "agy-brain", title: "T1", content: "d1", status: "done", project: "default" },
+                { message_id: "m2", created_seq: 2, event_seq: 2, source: "grok-brain", title: "T2", content: "d2", status: "done", project: "default" },
+              ], latest_seq: 2, latest_event_seq: 2 }) });
+              if (url.includes("project=beta")) return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 2, latest_event_seq: 2 }) });
+              if (url === "/api/auth/logout") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ ok: true }) });
+            },
+          });
+          await flush();
+          if (b.elements["source-filters"].hidden) { console.error("expected 2 sources visible"); process.exit(4); }
+          const oldEs = b.esInstances[0];
+          b.elements["project-nav"].children.find(btn => btn.dataset.project === "beta").click();
+          await flush();
+          if (!b.elements["source-filters"].hidden) { console.error("source-filters leaked on switch"); process.exit(5); }
+          const newEs = b.esInstances[1];
+          oldEs.emit("error", {});
+          if (newEs.closed) { console.error("stale EventSource.onerror killed new EventSource"); process.exit(6); }
+          b.setHistoryIdx(0);
+          (b.winListeners.popstate || []).forEach(fn => fn());
+          await flush();
+          const lastFetch = b.fetchCalls.filter(c => c.url.startsWith("/api/messages")).pop();
+          if (!lastFetch.url.includes("project=default")) { console.error("popstate did not return to default", lastFetch); process.exit(7); }
+          b.elements["btn-logout"].click();
+          await flush();
+          if (!b.elements["project-nav"].hidden || b.elements["project-nav"].children.length !== 0) { console.error("logout leaked project-nav"); process.exit(8); }
+          if (!b.elements["source-filters"].hidden || b.elements["feed"].children.length !== 0) { console.error("logout leaked feed/sources"); process.exit(9); }
+
+          // 3) Unknown project URL stays isolated and shows zero cards from other projects.
+          const c = boot({
+            initialUrl: "http://127.0.0.1:8110/?project=ghost",
+            fetch(url) {
+              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
+              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "alpha", latest_event_seq: 5 }] }) });
+              return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 5, latest_event_seq: 5 }) });
+            },
+          });
+          await flush();
+          const fC = c.fetchCalls.find(x => x.url.startsWith("/api/messages"));
+          if (!fC || !fC.url.includes("project=ghost") || c.elements["feed"].children.length !== 0) { console.error("ghost isolation failed", fC); process.exit(10); }
+        })().catch(err => { console.error(err); process.exit(99); });
+        """
+    )
+    proc = subprocess.run(
+        ["node", "-e", script, str(STATIC / "viewer.js")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
