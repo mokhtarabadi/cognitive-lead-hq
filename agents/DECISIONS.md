@@ -27,6 +27,15 @@ Decision: Decouple the topologies cleanly: MODE: manual restores the human couri
 Consequences: External web Brains and local MCP agents can both operate without protocol collisions.
 Rollback: Revert to 9.75.0 prompt fragments.
 
+## Headless external Brain turns stay on the CLI
+
+Date: 2026-12-16
+Status: accepted
+Context: Manual mode cannot call MCP `brain_turn`. A live headless `agy` turn needs stream-json stdin and Brain Viewer `render_output`, but headless `agy` auto-denies MCP unless a permission flag or a global settings allow rule is present.
+Decision: Document the headless turn in `agents/cognitive-executor.md`. Pass `--dangerously-skip-permissions` only on `command agy --agent cognitive-brain` with the stream-json flags. Leave interactive `agy-brain`, `grok-brain`, `oc-brain`, `gemini-brain`, and `claude-brain` free of auto-approve flags. Do not edit global `settings.json` or add a second brain bridge.
+Consequences: Regenerated harness executor copies carry the same contract. Viewer output stays Markdown because Mermaid renders as escaped source.
+Rollback: Remove the headless section and regenerate the harnesses.
+
 # Architectural Decisions: agents
 
 ## Discovery-fed retries must ground with bodies, not prose

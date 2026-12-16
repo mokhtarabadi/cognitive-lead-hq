@@ -162,3 +162,10 @@
 - **Decision:** Author agents and skills only in `agents/*.md` and `skill-templates/`. Generate every harness under `harnesses/`. Install the runtime only into the global homes named in `docs/conventions.md`. Leave `.agents/plugins/` without a `plugin.json`. Do not emit a project `.cursor/` agent or rule copy. Gemini uses the extension link only.
 - **Consequences:** Opening this repo does not install a second agent. `agy plugin install harnesses/cognitive-lead-agy` updates `~/.gemini/config/plugins/cognitive-lead/`. Cursor and Grok keep reading `~/.cursor/` and `~/.grok/`.
 - **Rollback:** Move `harnesses/cognitive-lead-agy` back under `.agents/plugins/cognitive-lead`, restore the project `.cursor/` outputs in the builder, and reinstall the plugin from that path.
+
+## [2026-12-16] ADR-024: Headless agy-brain turn is a documented CLI path
+
+- **Context:** Manual mode cannot call MCP `brain_turn`. A non-interactive Brain turn still has to show its plan in the Brain Viewer, and headless `agy` auto-denies MCP unless the command passes a permission flag.
+- **Decision:** `docs/antigravity.md` records the stream-json stdin command, the resume flag, and the headless-only `--dangerously-skip-permissions` exception. Interactive brain launchers stay free of that flag. Global `settings.json` stays untouched. Viewer cards stay Markdown because Mermaid renders as escaped source.
+- **Consequences:** The same contract is generated into every harness executor copy from `agents/cognitive-executor.md`.
+- **Rollback:** Remove the subsection and regenerate the harnesses.

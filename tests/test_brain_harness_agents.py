@@ -268,3 +268,155 @@ def test_brain_launchers_dry_run_no_auto_approve_flags():
     for line in lines:
         for flag in forbidden:
             assert flag not in line, f"auto-approve flag leaked: {line}"
+
+
+def _executor_copies() -> list[Path]:
+    """Return the source executor and every generated Hands copy."""
+    copies = [ROOT / "agents" / "cognitive-executor.md"]
+    copies.extend(sorted((ROOT / "harnesses").glob("*/agents/cognitive-executor.md")))
+    copies.extend(
+        sorted((ROOT / "harnesses").glob("*/skills/cognitive-executor/SKILL.md"))
+    )
+    return copies
+
+
+def test_headless_external_brain_turn_contract_is_in_executor_and_harnesses():
+    """The headless manual-mode brain turn is documented once and copied everywhere.
+
+    Manual mode stays on the external CLI. Automatic mode keeps the existing
+    bridge. The agy permission exception stays on the headless command only.
+    """
+    required = (
+        "Headless External Brain Turns (Manual Mode CLI Path)",
+        "command agy",
+        "--agent cognitive-brain",
+        "--input-format stream-json",
+        "--output-format stream-json",
+        "--disable-slash-commands",
+        "--conversation",
+        '--conversation="$CONVERSATION_ID"',
+        '{"event": "user", "message": {"content":',
+        "128 KB",
+        "render_output",
+        'source="agy-brain"',
+        "final=true",
+        "--dangerously-skip-permissions",
+        "Never edit global `settings.json`",
+        "agy-brain",
+        "grok-brain",
+        "oc-brain",
+        "gemini-brain",
+        "claude-brain",
+        "escaped source",
+    )
+    copies = _executor_copies()
+    # Source executor + 5 harness agents + 3 harness executor skills = 9 copies.
+    expected_rel = [
+        "agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-agy/agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-cursor/agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-gemini/agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-grok/agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-opencode/agents/cognitive-executor.md",
+        "harnesses/cognitive-lead-cursor/skills/cognitive-executor/SKILL.md",
+        "harnesses/cognitive-lead-gemini/skills/cognitive-executor/SKILL.md",
+        "harnesses/cognitive-lead-grok/skills/cognitive-executor/SKILL.md",
+    ]
+    assert [str(path.relative_to(ROOT)) for path in copies] == expected_rel
+    for path in copies:
+        text = path.read_text(encoding="utf-8")
+        # The contract phrases must survive frontmatter and tool-mapping banners.
+        for phrase in required:
+            assert phrase in text, f"{path.relative_to(ROOT)} missing {phrase!r}"
+
+
+def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag():
+    """Interactive brain launchers and configs stay free of auto-approve flags.
+
+    The Hands agy() wrapper adds --dangerously-skip-permissions unconditionally
+    on non-subcommands and injects --agent cognitive-executor only when --agent
+    is absent, which is why headless Brain turns invoke `command agy` directly.
+    """
+    text = ALIASES.read_text(encoding="utf-8")
+    # Isolate each prompt-only function from the Hands wrappers above it.
+    start = text.index("agy-brain()")
+    brain_block = text[start:]
+    for name in ("agy-brain", "grok-brain", "gemini-brain", "oc-brain", "claude-brain"):
+        assert f"{name}()" in brain_block
+    forbidden_flags = (
+        "--dangerously-skip-permissions",
+        "--always-approve",
+        "--yolo",
+        "--approval-mode=yolo",
+        "--force",
+        "--approve-mcps",
+        "--permission-mode",
+    )
+    for flag in forbidden_flags:
+        assert flag not in brain_block, f"flag leaked into brain launchers: {flag}"
+
+    # Underlying harness brain scripts and configs must also stay free of auto-approve flags.
+    claude_launch = (builder.CLAUDE_PLUGIN / "scripts" / "launch-brain.sh").read_text(
+        encoding="utf-8"
+    )
+    for flag in forbidden_flags:
+        assert flag not in claude_launch, f"flag leaked into launch-brain.sh: {flag}"
+
+    gemini_settings_text = (builder.GEMINI_PLUGIN / "settings.brain.json").read_text(
+        encoding="utf-8"
+    )
+    for token in (
+        "--dangerously-skip-permissions",
+        "yolo",
+        "auto_edit",
+        "always-proceed",
+        "defaultApprovalMode",
+    ):
+        assert token not in gemini_settings_text, (
+            f"auto-approve token leaked into settings.brain.json: {token}"
+        )
+
+    opencode_brain_cfg = (
+        builder.OPENCODE_PLUGIN / "brain-profile" / "opencode.json"
+    ).read_text(encoding="utf-8")
+    for token in ("dangerously-skip-permissions", "always-proceed"):
+        assert token not in opencode_brain_cfg
+
+    for brain_agent in (
+        builder.PLUGIN / "agents" / "cognitive-brain.md",
+        builder.GROK_PLUGIN / "agents" / "cognitive-brain.md",
+    ):
+        frontmatter = brain_agent.read_text(encoding="utf-8").split("---\n")[1]
+        for token in ("dangerously-skip-permissions", "always-proceed"):
+            assert token not in frontmatter
+
+    # Hands agy() injects --dangerously-skip-permissions on non-subcommands and
+    # gates only --agent cognitive-executor on _cl_has_flag "--agent".
+    agy_fn = text.split("agy()", 1)[1].split("\nagent()", 1)[0]
+    assert '_cl_has_flag "--agent"' in agy_fn
+    assert "--agent cognitive-executor" in agy_fn
+    assert "--dangerously-skip-permissions" in agy_fn
+
+    # Dry-run proves why headless turns use `command agy` instead of the agy() wrapper.
+    probe = subprocess.run(
+        [
+            "bash",
+            "-c",
+            (
+                f"source {ALIASES}; "
+                "CL_DRY_RUN=1 agy --agent cognitive-brain --input-format stream-json; "
+                "CL_DRY_RUN=1 agy-brain --input-format stream-json"
+            ),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert probe.returncode == 0, probe.stderr
+    wrapper_line, brain_line = [
+        line for line in probe.stdout.splitlines() if line.strip()
+    ]
+    assert "--dangerously-skip-permissions" in wrapper_line
+    assert "--agent cognitive-executor" not in wrapper_line
+    assert "--dangerously-skip-permissions" not in brain_line
+    assert "agy --agent cognitive-brain --input-format stream-json" == brain_line

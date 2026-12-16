@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-16] ADR-012: Headless agy permission flag stays out of the brain launchers
+
+- **Context:** Headless `agy` auto-denies MCP, so a non-interactive Brain turn that must call `render_output` needs `--dangerously-skip-permissions`. Putting that flag inside `agy-brain()` would attach it to every interactive prompt-only session.
+- **Decision:** Leave `agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, and `claude-brain` free of auto-approve flags. The exception is only the Hands `command agy --agent cognitive-brain` stream-json invocation documented in `agents/cognitive-executor.md`.
+- **Consequences:** Interactive brain dry-runs stay free of the flag. A headless turn that forgets the flag cannot render a viewer card.
+- **Rollback:** Remove the executor section. The launcher functions do not need a revert.
+
 ## [2026-10-24] ADR-002: Prompt split covers `night_mode` and the trailing Markdown section
 
 - **Context:** `system-prompt.md` is a generated artifact, but `split_system_prompt.py` still knew 20 top-level tags. The prompt had since gained `<night_mode>` (tag 23) and a plain-Markdown language-policy section after the last tag, so rebuilding from fragments dropped both: the round-trip test in `tests/test_mcp_servers.py` failed with `<night_mode>` missing from the assembled output. Rebuilding also renumbered every fragment, renaming ~20 tracked files for no content change.
