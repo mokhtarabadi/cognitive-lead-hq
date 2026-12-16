@@ -85,3 +85,10 @@
 - **Decision:** `scripts/build_antigravity_plugin.py` emits `cognitive-brain-ui` only for OpenCode (`brain-ui-profile/`) and Grok (`agents/cognitive-brain-ui.md`). The body is the manual prompt, then `<workbench_openui_output_contract>`, then the stripped `skill-templates/openui/SKILL.md`. Existing `cognitive-brain` outputs stay on `_manual_prompt_body()` alone. Prettier skips the new generated Markdown paths the same way it skips `cognitive-brain.md`.
 - **Consequences:** Terminal `*-brain` aliases keep calling `cognitive-brain`. The workbench spawns `oc-brain` and `grok-brain` runners against the UI profile. A change to the OpenUI skill requires a generator rebuild.
 - **Rollback:** Remove `_workbench_prompt_body()`, the UI frontmatter, the `brain-ui-profile` outputs, and the Prettier exclusions.
+
+## [2026-12-16] ADR-013: Antigravity workbench agent is a separate file
+
+- **Context:** The workbench can launch `agy`, but old tmux chats use `cognitive-brain`. The UI prompt must not replace that agent file.
+- **Decision:** `expected_files()` also writes `harnesses/cognitive-lead-agy/agents/cognitive-brain-ui.md` from `AGY_BRAIN_UI_FRONTMATTER` and `_workbench_prompt_body()`. `cognitive-brain.md` stays on the manual prompt.
+- **Consequences:** `agy agents` does not list `cognitive-brain-ui` until the plugin is installed. The workbench falls back to `cognitive-brain` for fresh turns and always uses `cognitive-brain` when resuming a saved id.
+- **Rollback:** Stop emitting the Antigravity UI agent. The runner already falls back.

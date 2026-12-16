@@ -2,17 +2,19 @@
 
 ## Duties
 
-Loopback web UI for reviewing a prompt-only Brain. Login uses the planner user file. OpenCode and Grok run as `cognitive-brain-ui` with no tools. The page renders sanitized Markdown, OpenUI, Mermaid source, and Hands XML. The Manager copies XML out by hand.
+Loopback web UI for reviewing a prompt-only Brain. Login uses the planner user file. OpenCode and Grok run as `cognitive-brain-ui` with no tools. Antigravity resumes idle saved chats as `cognitive-brain`. The page is a chat layout: session list, transcript bubbles, and a fixed composer. Spacing, bubble shape, and the review drawer follow the Brain Review Workbench section in `DESIGN.md`. The Manager copies XML out by hand.
 
 ## Files
 
-- `server.py` — Starlette app on `127.0.0.1:8110`. Strict CSP, CSRF, SSE turns, and an explicit loopback bind guard.
+- `server.py` — Starlette app on `127.0.0.1:8110`. Strict CSP, CSRF, SSE turns, a resume websocket at `/api/ws`, and an explicit loopback bind guard. A dropped browser does not cancel the CLI.
 - `auth.py` — PBKDF2-HMAC-SHA256 check aligned with `mcp-planner-server/manage_users.py`, plus a sliding login lockout.
 - `allowlist.py` — Registered project directories. Symlinks and `..` never widen the set.
-- `storage.py` — SQLite sessions, turns, and review comments. Timestamps come from `clock.py`.
+- `storage.py` — SQLite sessions, turns, review comments, and per-runner model prefs. Timestamps come from `clock.py`. `title_custom`, `cli_agent`, `model`, and `variant` are added with `ALTER TABLE` when an older file lacks them. The first user message names a "New session". A custom rename is kept.
 - `parser.py` — Server twin of `static/segmenter.js` and `static/review-queue.js`.
-- `runners/` — `opencode run` with cwd set to `brain-ui-profile`, and `grok --prompt-file`. No `shell=True`. A fresh Grok turn passes `-s` with a new id.
-- `static/` — Zero-CDN shell. Bootstrap, theme, and `openui-preview.js` are served from `tools/prompt-composer/`.
+- `runners/` — `opencode run` with cwd set to `brain-ui-profile`, `grok --prompt-file`, and `agy --print`. No `shell=True`. A fresh Grok turn passes `-s` with a new id. `agy_runner.py` refuses a live or malformed conversation id before spawn.
+- `cli_history.py` — Read-only transcripts for agy SQLite, grok `chat_history.jsonl`, and OpenCode session export. It does not start a TUI.
+- `turn_hub.py` — In-memory turn log. Unsubscribe does not set cancel.
+- `static/` — Zero-CDN chat shell. Session list on the left, bubbles in the center, composer docked at the bottom. A chat opens on the latest 12 turns. Load 12 earlier turns reveals the rest. Markdown longer than 4000 characters, OpenUI, and Mermaid stay collapsed until expanded. Import saved chat lists agy, OpenCode, and grok conversations and continues only idle agy chats. The review drawer shows quota, model, and variant. The websocket resumes a turn after reconnect. One socket keeps one subscription, and a new resume replaces the previous chat. Closing the socket does not cancel the turn. Colors come from `--gd-*` in `tools/prompt-composer/theme.css`. Bootstrap, theme, and `openui-preview.js` are served from `tools/prompt-composer/`.
 - `README.md` — This contract.
 - `DECISIONS.md` — Architectural decisions for the slice.
 
@@ -22,7 +24,8 @@ Loopback web UI for reviewing a prompt-only Brain. Login uses the planner user f
 - Missing, disabled, or empty user files reject every login.
 - The process binds loopback unless `--allow-non-loopback` is passed. TLS is a reverse proxy in front.
 - HTML from the model is escaped before Markdown parsing. OpenUI HTML passes a repeated allowlist, and protocol-relative URLs are dropped. CSP is `script-src 'self'` with no `unsafe-inline` and no `element.style` writes. The selection bar is a fixed dock.
-- A disabled user, or `auth_enabled: false`, deletes the cookie session. Switching runners clears the CLI resume id. History sent to a runner excludes the turn that is still starting.
+- A disabled user, or `auth_enabled: false`, deletes the cookie session. Switching runners clears the CLI resume id. History sent to a runner excludes the turn that is still starting. A resumed CLI chat is not sent the hydrated transcript again.
+- Closing the page does not stop a running turn. Only Stop does. Agy history is opened with SQLite `mode=ro`.
 - A Brain subprocess starts only with a `project_id` that resolves inside the allowlist.
 
 ## Local startup

@@ -256,6 +256,20 @@ excludeDefaultComponents: true
 ---
 """
 
+AGY_BRAIN_UI_FRONTMATTER = """---
+name: cognitive-brain-ui
+description: Prompt-only Cognitive Lead Brain for Brain Review Workbench (no tools, manual prompt + OpenUI Lang 1.0).
+tools: []
+mainAgent: true
+subagent: false
+model: inherit
+inheritMcp: false
+inheritCustomizations: false
+commandExecutionPolicy: "off"
+excludeDefaultComponents: true
+---
+"""
+
 GROK_BRAIN_FRONTMATTER = """---
 name: cognitive-brain
 description: Prompt-only Cognitive Lead Brain (no tools, manual system prompt).
@@ -436,6 +450,9 @@ def expected_files() -> dict[Path, bytes]:
     ).encode("utf-8")
     out[PLUGIN / "agents" / "cognitive-brain.md"] = _raw_agent(
         AGY_BRAIN_FRONTMATTER, _manual_prompt_body()
+    ).encode("utf-8")
+    out[PLUGIN / "agents" / "cognitive-brain-ui.md"] = _raw_agent(
+        AGY_BRAIN_UI_FRONTMATTER, _workbench_prompt_body()
     ).encode("utf-8")
     for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
         if not (skill_dir / "SKILL.md").is_file():

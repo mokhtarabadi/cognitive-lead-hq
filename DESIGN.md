@@ -113,12 +113,24 @@ Both surfaces load `vendor/bootstrap.min.css` and `theme.css` from their own dir
 - **Status chip:** 11px/600 uppercase, 1px border, text color = state, background = 10% of state.
 - **Task modal:** radius 12px, `--surface`, max width 1000px, 92vh ceiling, overlay `rgba(4,7,12,0.72)`, sticky header with title 16px/600 and a mono id·lane meta line.
 
+### Brain Review Workbench (Chat Surface)
+
+The workbench is the same instrument panel used as a chat. Tokens stay `--bg`, `--surface`, `--surface-raised`, `--border`, `--text`, `--text-muted`, `--accent`, `--accent-ink`, and the four state colors. Mono is reserved for runner names, ids, and code.
+
+- **Three-zone shell:** 56px top bar on `--surface` with a 1px `--border`. Left session sidebar is 260px on `--surface` with a 1px divider. The center transcript is a fluid column with an 820px readable measure and a composer docked on `--bg`. The review drawer is 320px on `--surface` and collapses. Under 960px the shell becomes one column.
+- **Session rows:** at least 40px tall, 44px on a coarse pointer. The title is 13px `--text`. The runner badge is 11px mono `--text-muted`. Hover lifts the row to `--surface-raised`. The active row keeps that fill and adds a 2px `--accent` leading border. Rename is a ghost control, visible on hover and focus, and always reachable from the keyboard.
+- **User bubble:** right aligned, max 78% of the measure, `--surface-raised` fill, 1px `--border`, radius `12px 12px 4px 12px`, padding `12px 14px`. The header reads "You" in 11px uppercase `--text-muted`.
+- **Assistant bubble:** left aligned, full 820px measure, `--surface` fill, 1px `--border`, radius `12px 12px 12px 4px`, padding `14px 16px`. The header reads "Brain" plus a mono runner chip. Prose is 14px at 1.5 line height. OpenUI, Mermaid, and Hands XML cards sit on `--bg` with a 1px `--border` and a compact action row: Quote Block, Copy XML, View Source.
+- **Composer dock:** pinned to the bottom of the center column on `--bg`, 1px top `--border`. The box is `--surface`, radius 8px, and the focus ring is `--accent`. The textarea grows vertically. A quiet hint says Ctrl+Enter or Cmd+Enter. Send is the mint primary button. Stop Stream is a danger outline while a reply is streaming. Status is `aria-live="polite"`.
+- **Empty states and dialogs:** centered, 20px vertical padding, italic `--text-muted`. First-run copy is distinct from an open chat with no turns, and from an empty review queue. Rename and Import saved chat use `.gd-dialog`. Import picks agy, OpenCode, or Grok, then a sticky search field, a live match count, a `--success` Idle chip, and a `--warning` Active chip. Continue is disabled while a conversation is in use.
+- **Quota pane:** the review drawer leads with Model and quota. Native progress bars use `accent-color` from `--accent`. Model and variant selects sit above them. One button applies the choice to this chat. The other applies it to every chat on that runner. The pane states the token totals and says when a CLI did not report a context window.
+
 ## 5. Layout Principles
 
 ### Grid & Structure
 
 - 8px base grid; 4px allowed only for icon-to-text gaps.
-- Planner content width 1200px, Composer 960px, both centered with 24px page padding (16px under 640px).
+- Planner content width 1200px, Composer 960px, both centered with 24px page padding (16px under 640px). Brain Review Workbench keeps an 820px transcript measure inside the three-zone shell.
 - Lane grid: `repeat(auto-fit, minmax(240px, 1fr))`, gap 16px.
 - Sections separated by 24px, subsections by 12px. Dividers are 1px `--border`, never shadows.
 
@@ -138,7 +150,7 @@ Collapse lane grid to a single column under 720px; lane max-height becomes 60vh 
 
 ### Language to Use
 
-"Dark slate instrument panel, near-black background, flat surfaces separated by hairline borders, one mint accent used only for action and focus, mono type for identifiers and diffs, dense 32px rows, no shadows except the modal, no gradients, no rainbow chips."
+"Dark slate instrument panel, near-black background, flat surfaces separated by hairline borders, one mint accent used only for action and focus, mono type for identifiers and diffs, dense 32px rows, no shadows except the modal, no gradients, no rainbow chips. The Brain Review Workbench is that panel as a chat: 820px transcript, user and assistant bubbles, fixed composer, session sidebar, and a review drawer."
 
 ### Color References
 

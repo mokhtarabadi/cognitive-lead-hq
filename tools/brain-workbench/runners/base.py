@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import sys
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ class RunnerContext:
     project_root: Path
     cli_session_id: str | None
     history: list[dict]
+    cli_agent: str | None = None
+    model: str | None = None
+    variant: str | None = None
 
 
 class BrainRunner(Protocol):
@@ -79,6 +83,18 @@ async def terminate_process_group(proc: asyncio.subprocess.Process, grace_second
         await proc.wait()
 
 
+def _log(event: str, **fields: object) -> None:
+    """Send a runner line through logutil when the workbench package is loaded."""
+    module = sys.modules.get("brain_workbench.logutil")
+    if module is None:
+        ns = sys.modules.get("brain_workbench.ns")
+        if ns is not None:
+            module = ns.load("logutil")
+    if module is None:
+        return
+    module.log(event, **fields)
+
+
 async def stream_subprocess_lines(
     argv: list[str],
     cwd: Path,
@@ -90,15 +106,25 @@ async def stream_subprocess_lines(
     stdin_bytes: bytes | None = None,
 ) -> AsyncIterator[RunnerEvent]:
     """Read stdout line by line. The finally block always reaps the process group."""
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=str(cwd),
-        env=env,
-        stdin=asyncio.subprocess.PIPE if stdin_bytes is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=str(cwd),
+            env=env,
+            stdin=asyncio.subprocess.PIPE if stdin_bytes is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        _log("runner_missing", argv0=argv[0], cwd=str(cwd))
+        yield RunnerEvent(
+            kind="error",
+            text=f"{argv[0]} was not found on PATH",
+            exit_code=127,
+        )
+        return
+    _log("runner_start", argv0=argv[0], cwd=str(cwd), pid=proc.pid, argc=len(argv))
     total = 0
     deadline = time.monotonic() + wall_timeout_s
     terminated_early = False
@@ -156,11 +182,16 @@ async def stream_subprocess_lines(
                     err = await asyncio.wait_for(proc.stderr.read(), timeout=1)
                 except asyncio.TimeoutError:
                     err = b""
+            text = err.decode("utf-8", "replace")[-4000:]
+            _log("runner_done", argv0=argv[0], pid=proc.pid, exit_code=code, stderr=text[-500:])
             yield RunnerEvent(
                 kind="done",
-                text=err.decode("utf-8", "replace")[-4000:],
+                text=text,
                 exit_code=code,
             )
+    except Exception as exc:
+        _log("runner_exception", argv0=argv[0], error=f"{type(exc).__name__}: {exc}")
+        yield RunnerEvent(kind="error", text=f"{type(exc).__name__}: {exc}", exit_code=1)
     finally:
         await terminate_process_group(proc)
         if orphans:

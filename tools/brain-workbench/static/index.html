@@ -17,10 +17,12 @@
       <select id="runner-select">
         <option value="oc-brain">oc-brain</option>
         <option value="grok-brain">grok-brain</option>
+        <option value="agy-brain">agy-brain</option>
       </select>
-      <button type="button" id="logout-button" class="wb-hidden">Log out</button>
+      <button type="button" id="toggle-drawer" class="btn btn-sm btn-outline-secondary">Review queue <span id="pending-count">0</span></button>
+      <button type="button" id="logout-button" class="btn btn-sm btn-outline-secondary wb-hidden">Log out</button>
     </header>
-    <section id="login-view" class="wb-main">
+    <section id="login-view" class="wb-login">
       <form id="login-form" class="wb-card">
         <label for="username">Username</label>
         <input id="username" name="username" autocomplete="username" required>
@@ -31,42 +33,119 @@
       </form>
     </section>
     <div id="workspace-view" class="wb-shell wb-hidden">
+      <aside id="session-sidebar" class="wb-sidebar" aria-label="Sessions">
+        <button type="button" id="new-session" class="btn btn-primary">New Chat</button>
+        <button type="button" id="open-agy-import" class="btn btn-outline-secondary">Import saved chat</button>
+        <p class="wb-section-label">Sessions</p>
+        <p id="sidebar-empty" class="wb-empty-hint">No chats in this project yet.</p>
+        <div id="session-list" class="wb-session-list"></div>
+      </aside>
       <main class="wb-main" id="workspace-main">
-        <div id="session-list"></div>
-        <button type="button" id="new-session">New Session</button>
-        <p id="live-status" class="wb-status" aria-live="polite"></p>
-        <p id="error-banner" class="wb-error wb-hidden" role="alert"></p>
-        <div id="error-actions" class="wb-hidden">
-          <button type="button" id="retry-button">Retry</button>
-          <button type="button" id="switch-runner">Switch Runner</button>
-          <button type="button" id="restore-comments">Restore Comments to Queue</button>
+        <div class="wb-session-bar">
+          <h2 id="active-session-title" class="wb-session-heading">No session selected</h2>
+          <span id="active-session-runner" class="wb-session-meta"></span>
+          <span id="active-session-model" class="wb-session-meta"></span>
+          <button type="button" id="rename-active-session" class="btn btn-sm btn-outline-secondary wb-hidden">Rename</button>
         </div>
-        <div id="empty-state" class="wb-card">
-          <p>No sessions yet. Choose a project and start a new session.</p>
+        <div class="wb-transcript-scroll" id="transcript-scroll">
+          <div class="wb-transcript-inner">
+            <div id="empty-state" class="wb-empty-state">
+              <p>No sessions yet. Start a new chat or import an idle agy conversation.</p>
+            </div>
+            <div id="turns-container"></div>
+          </div>
         </div>
-        <div id="turns-container"></div>
-        <form id="composer-form">
-          <label for="composer-input">Message</label>
-          <textarea id="composer-input" rows="4"></textarea>
-          <button type="submit" id="send-button">Send</button>
-          <button type="button" id="stop-button" class="wb-hidden">Stop Stream</button>
-        </form>
+        <div class="wb-composer-dock">
+          <p id="live-status" class="wb-status" aria-live="polite"></p>
+          <p id="error-banner" class="wb-error wb-hidden" role="alert"></p>
+          <div id="error-actions" class="wb-hidden">
+            <button type="button" id="retry-button">Retry</button>
+            <button type="button" id="switch-runner">Switch Runner</button>
+            <button type="button" id="restore-comments">Restore Comments to Queue</button>
+          </div>
+          <form id="composer-form" class="wb-composer-box">
+            <label for="composer-input">Message</label>
+            <textarea id="composer-input" rows="3"></textarea>
+            <div class="wb-composer-footer">
+              <span class="wb-composer-hint">Ctrl+Enter to send</span>
+              <button type="submit" id="send-button" class="btn btn-primary">Send</button>
+              <button type="button" id="stop-button" class="btn btn-outline-danger wb-hidden">Stop Stream</button>
+            </div>
+          </form>
+        </div>
       </main>
       <aside id="review-drawer" class="wb-drawer" aria-label="Review queue">
-        <h2>Review queue <span id="pending-count">0</span></h2>
+        <section id="account-pane" aria-label="Model and quota">
+          <h2>Model and quota</h2>
+          <p id="account-status" class="wb-session-meta"></p>
+          <label for="model-select">Model</label>
+          <select id="model-select"></select>
+          <label for="variant-select">Variant</label>
+          <select id="variant-select"></select>
+          <button type="button" id="apply-model" class="btn btn-sm btn-primary">Use on this chat</button>
+          <button type="button" id="apply-model-all" class="btn btn-sm btn-outline-secondary">Use on every chat</button>
+          <div id="quota-list"></div>
+          <p id="context-note" class="wb-session-meta"></p>
+        </section>
+        <h2>Review queue</h2>
         <label for="intro-note">Intro note</label>
-        <input id="intro-note" type="text">
+        <input id="intro-note" class="form-control form-control-sm" type="text">
+        <p id="queue-empty" class="wb-empty-hint">Highlight Markdown text or click Quote Block on any OpenUI, diagram, or XML card.</p>
         <div id="comment-list"></div>
-        <button type="button" id="send-review">Send Review Batch</button>
+        <button type="button" id="send-review" class="btn btn-primary w-100">Send Review Batch</button>
       </aside>
     </div>
     <div id="selection-popover" class="wb-selection-popover wb-hidden" role="dialog" aria-label="Add review comment">
       <button type="button" id="add-selection-comment">Add Review Comment</button>
     </div>
+    <section id="debug-panel" class="wb-debug" aria-label="Workbench log">
+      <button type="button" id="copy-debug-log">Copy logs</button>
+      <button type="button" id="refresh-debug-log">Refresh server log</button>
+      <pre id="debug-log"></pre>
+    </section>
+    <dialog class="gd-dialog" id="rename-session-dialog">
+      <form id="rename-session-form">
+        <div class="wb-dialog-header"><h2>Rename session</h2></div>
+        <div class="wb-dialog-body">
+          <label for="rename-session-input">Session name</label>
+          <input id="rename-session-input" maxlength="120" required>
+        </div>
+        <div class="wb-dialog-footer">
+          <button type="submit" class="btn btn-primary">Save</button>
+          <button type="button" id="rename-session-cancel" class="btn btn-outline-secondary">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="gd-dialog wb-agy-dialog" id="agy-import-dialog">
+      <div class="wb-dialog-header"><h2>Import saved chat</h2></div>
+      <div class="wb-dialog-body">
+        <label for="import-runner">Agent</label>
+        <select id="import-runner">
+          <option value="agy-brain">agy</option>
+          <option value="oc-brain">opencode</option>
+          <option value="grok-brain">grok</option>
+        </select>
+        <label for="agy-search">Find a saved chat</label>
+        <input id="agy-search" type="search">
+        <p id="agy-count" class="wb-agy-meta"></p>
+        <p id="agy-import-status" aria-live="polite"></p>
+        <p id="agy-import-error" class="wb-error" role="alert"></p>
+        <div id="agy-conversation-list" class="wb-agy-list"></div>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" id="agy-import-refresh" class="btn btn-outline-secondary">Refresh</button>
+        <button type="button" id="agy-import-close" class="btn btn-outline-secondary">Close</button>
+      </div>
+    </dialog>
     <dialog class="gd-dialog" id="copy-fallback-dialog">
-      <p>Clipboard is blocked. Copy the text below.</p>
-      <textarea id="copy-fallback-text" rows="8"></textarea>
-      <button type="button" id="copy-fallback-close">Close</button>
+      <div class="wb-dialog-header"><h2>Copy manually</h2></div>
+      <div class="wb-dialog-body">
+        <p>Clipboard is blocked. Copy the text below.</p>
+        <textarea id="copy-fallback-text" rows="8"></textarea>
+      </div>
+      <div class="wb-dialog-footer">
+        <button type="button" id="copy-fallback-close" class="btn btn-outline-secondary">Close</button>
+      </div>
     </dialog>
     <script src="/composer/openui-preview.js" defer></script>
     <script src="/static/safe-markdown.js" defer></script>

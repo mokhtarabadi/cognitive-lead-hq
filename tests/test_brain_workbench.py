@@ -307,6 +307,75 @@ def test_static_shell_has_no_inline_handlers_or_hex():
     assert ".style." not in (STATIC / "app.js").read_text(encoding="utf-8")
 
 
+def test_design_md_chat_surface_matches_static_shell():
+    """DESIGN.md names the workbench chat and the YAML palette stays put."""
+    design = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
+    palette = "\n".join(
+        (
+            '  background: "#0B0E14"',
+            '  surface: "#141A23"',
+            '  surfaceRaised: "#1B2430"',
+            '  border: "#263141"',
+            '  text: "#E6EBF2"',
+            '  textMuted: "#8C99AB"',
+            '  accent: "#5EEAD4"',
+            '  accentInk: "#04211D"',
+            '  success: "#34D399"',
+            '  warning: "#FBBF24"',
+            '  danger: "#F87171"',
+            '  info: "#7DD3FC"',
+        )
+    )
+    assert palette in design
+    for phrase in (
+        "Brain Review Workbench",
+        "session sidebar",
+        "User bubble",
+        "Composer dock",
+        "review drawer",
+    ):
+        assert phrase in design
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    css = (STATIC / "workbench.css").read_text(encoding="utf-8")
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        "rename-session-dialog",
+        "agy-import-dialog",
+        "wb-composer-box",
+        "account-pane",
+        "import-runner",
+        "model-select",
+        "apply-model-all",
+        'value="oc-brain"',
+        'value="grok-brain"',
+        'value="agy-brain"',
+    ):
+        assert marker in html
+    for marker in (".wb-bubble-user", ".wb-bubble-assistant", ".wb-composer-box", ".wb-session-row"):
+        assert marker in css
+    assert "wb-bubble-user" in script and "wb-bubble-assistant" in script
+    assert ".style." not in script
+    assert "onclick=" not in html and "onchange=" not in html and "style=" not in html
+    assert "cdn." not in html.lower()
+    assert not __import__("re").search(r"#[0-9a-fA-F]{3,8}\b", css)
+
+
+def test_transcript_window_and_lazy_blocks():
+    """Large chats render a 12-turn window and do not draw OpenUI until expanded."""
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    css = (STATIC / "workbench.css").read_text(encoding="utf-8")
+    assert "const TURN_PAGE_SIZE = 12" in script
+    assert "const MARKDOWN_COLLAPSE_CHARS = 4000" in script
+    assert 'id = "load-earlier-turns"' in script
+    assert "wb-expand-markdown" in script
+    assert script.index("Expand OpenUI") < script.index("renderOpenUIHtml")
+    assert script.index("Expand Mermaid") < script.index("pre.textContent = segment.raw")
+    assert ".style." not in script
+    for marker in (".wb-load-earlier", ".wb-collapsed-preview", ".wb-lazy-placeholder"):
+        assert marker in css
+    assert not __import__("re").search(r"#[0-9a-fA-F]{3,8}\b", css)
+
+
 def test_loopback_guard_rejects_public_bind():
     """0.0.0.0 is refused unless the operator opts in."""
     *_, server, _, _ = _wb_modules()
@@ -331,6 +400,30 @@ def test_allowlist_rejects_escape_and_symlink(tmp_path):
     assert allow.resolve_project_id("missing", ["*"]) is None
     visible = allow.projects_for_user([str(outside)])
     assert visible == []
+
+
+def test_missing_runner_binary_returns_an_error_event():
+    """A missing executable becomes an SSE-ready error instead of a crashed stream."""
+    _, _, _, _, _, RunnerEvent, stream_lines = _wb_modules()
+
+    async def _run():
+        seen = []
+        async for event in stream_lines(
+            ["wb-missing-bin-xyz"],
+            Path("/tmp"),
+            os.environ.copy(),
+            asyncio.Event(),
+            wall_timeout_s=2,
+            idle_timeout_s=1,
+        ):
+            seen.append(event)
+        return seen
+
+    events = asyncio.run(_run())
+    assert len(events) == 1
+    assert events[0].kind == "error"
+    assert events[0].exit_code == 127
+    assert "wb-missing-bin-xyz" in events[0].text
 
 
 def test_subprocess_cancel_stops_the_process_group():
@@ -921,4 +1014,599 @@ def test_segmenters_keep_crlf_and_ignore_inner_opening_fences():
         text=True,
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
+    """Agy UI profile, migrated titles, idle resume, and the chat shell."""
+    builder = _load_builder()
+    files = builder.expected_files()
+    ui = files[builder.PLUGIN / "agents" / "cognitive-brain-ui.md"].decode("utf-8")
+    assert "name: cognitive-brain-ui" in ui.split("---", 2)[1]
+    assert "tools: []" in ui
+    assert "openui" in ui.lower()
+    for rel, digest in PRE_EDIT_SHA256.items():
+        raw = (ROOT / rel).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == digest
+
+    allowlist, auth, clock, _, server, RunnerEvent, _ = _wb_modules()
+    storage = _wb_ns().load("storage")
+    agy = _wb_ns().load("runners.agy_runner")
+    base = _wb_ns().load("runners.base")
+    assert storage.derive_session_title("> MANAGER REVIEW rename me please") == "rename me please"
+    long_title = storage.derive_session_title("word " * 40)
+    assert long_title.endswith("...")
+    assert len(long_title) <= 60
+
+    legacy = tmp_path / "legacy.sqlite"
+    import sqlite3
+
+    conn = sqlite3.connect(legacy)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            project_id TEXT NOT NULL,
+            runner TEXT NOT NULL,
+            title TEXT NOT NULL,
+            cli_session_id TEXT,
+            created_at_utc TEXT NOT NULL,
+            updated_at_utc TEXT NOT NULL,
+            updated_epoch_ms INTEGER NOT NULL
+        );
+        INSERT INTO sessions VALUES (
+            'old', 'manager', 'proj', 'oc-brain', 'Kept', NULL, 't', 't', 1
+        );
+        """
+    )
+    conn.commit()
+    conn.close()
+    fixed = clock.FixedClock(1_700_000_000_000)
+    migrated = storage.WorkbenchStore(legacy, fixed)
+    kept = migrated.get_session("old", "manager")
+    assert kept is not None
+    assert kept["title"] == "Kept"
+    assert kept["title_custom"] == 0
+    migrated.close()
+
+    sample = (
+        "ID SIZE MODIFIED STATUS TITLE\n"
+        "1b76c6d4-82bc-47db-97f6-fb5c6e3db269  1.0 MB  2026-12-15 19:51  idle  "
+        "Brain Review Workbench MVP Plan\n"
+    )
+    parsed = agy.parse_agy_conversations_output(sample)
+    assert parsed[0]["title"] == "Brain Review Workbench MVP Plan"
+    assert parsed[0]["agent"] == "cognitive-brain"
+    live = "0ce5b037-7ad5-4b98-b496-8d7d59caa055"
+    assert agy.is_conversation_active(
+        live,
+        denied_ids={live},
+        process_args=[f"/home/mohammad/.local/bin/agy --conversation {live}"],
+    )
+    idle = "1b76c6d4-82bc-47db-97f6-fb5c6e3db269"
+    assert agy.is_conversation_active(idle, denied_ids=set(), process_args=[]) is False
+
+    monkeypatch.setenv("WORKBENCH_AGY_DENY_CONVERSATIONS", live)
+    agy.is_conversation_active = lambda cid, denied_ids=None, process_args=None: cid == live
+    seen = {}
+
+    async def fake_stream(argv, cwd, env, cancel_event, stdin_bytes=None, **kwargs):
+        seen["argv"] = list(argv)
+        seen["stdin"] = stdin_bytes
+        yield RunnerEvent(kind="chunk", text='{"delta":{"text":"Hi"}}\n')
+        yield RunnerEvent(kind="chunk", text='{"type":"result","result":"Hi"}\n')
+        yield RunnerEvent(kind="chunk", text="[]\n")
+        yield RunnerEvent(kind="done", exit_code=0, text="")
+
+    agy.stream_subprocess_lines = fake_stream
+    runner = agy.AgyBrainRunner(executable="agy", ui_agent_available=False)
+    context = base.RunnerContext("s", "proj", tmp_path, idle, [], cli_agent=None)
+
+    async def _resume():
+        events = []
+        async for event in runner.stream_turn("next", context, asyncio.Event()):
+            events.append(event)
+        return events
+
+    resumed = asyncio.run(_resume())
+    assert "cognitive-brain" in seen["argv"]
+    assert seen["argv"][seen["argv"].index("--conversation") + 1] == idle
+    assert seen["stdin"] == b"next"
+    assert "".join(event.text for event in resumed if event.kind == "chunk") == "Hi"
+
+    async def _blocked():
+        return [
+            event
+            async for event in runner.stream_turn(
+                "nope",
+                base.RunnerContext("s", "proj", tmp_path, live, []),
+                asyncio.Event(),
+            )
+        ]
+
+    blocked = asyncio.run(_blocked())
+    assert blocked[0].exit_code == 16
+
+    project = tmp_path / "repo"
+    project.mkdir()
+    users_path = tmp_path / "users.json"
+    _write_users(users_path, "s3cret-pass", [str(project)])
+    store = storage.WorkbenchStore(tmp_path / "app.sqlite", fixed)
+
+    class _Recording:
+        async def stream_turn(self, prompt, context, cancel_event):
+            yield RunnerEvent(kind="chunk", text="ok")
+            yield RunnerEvent(kind="done", exit_code=0, text="")
+
+    rows = [
+        {
+            "conversation_id": idle,
+            "title": "Brain Review Workbench MVP Plan",
+            "updated_at": "2026-12-15 19:51",
+            "agent": "cognitive-brain",
+            "active": False,
+        },
+        {
+            "conversation_id": live,
+            "title": "live pane",
+            "updated_at": "2026-12-16 06:33",
+            "agent": "cognitive-brain",
+            "active": True,
+        },
+    ]
+
+    async def lister(_executable):
+        return list(rows)
+
+    app = server.create_app(
+        store,
+        auth.UserStore(users_path),
+        allowlist.ProjectAllowlist([project]),
+        {"oc-brain": _Recording(), "grok-brain": _Recording(), "agy-brain": runner},
+        fixed,
+        static_dir=STATIC,
+        agy_lister=lister,
+    )
+    server.is_conversation_active = lambda cid, denied_ids=None, process_args=None: cid == live
+
+    async def _http():
+        async with _client(app) as client:
+            token = (
+                await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+            ).json()["csrf_token"]
+            headers = {"X-CSRF-Token": token}
+            project_id = allowlist.ProjectAllowlist([project]).projects_for_user(["*"])[0].project_id
+            listed = await client.get("/api/runners/agy/conversations?q=MVP", headers=headers)
+            assert listed.status_code == 200
+            assert listed.json()["conversations"][0]["conversation_id"] == idle
+            created = await client.post(
+                "/api/sessions",
+                json={"project_id": project_id, "runner": "oc-brain"},
+                headers=headers,
+            )
+            session_id = created.json()["session"]["id"]
+            first = await client.post(
+                f"/api/sessions/{session_id}/turns",
+                json={"prompt": "Plan the agy picker"},
+                headers=headers,
+            )
+            assert first.status_code == 200
+            assert "Plan the agy picker" in first.text
+            named = store.get_session(session_id, "manager")
+            assert named["title"] == "Plan the agy picker"
+            assert named["title_custom"] == 0
+            second = await client.post(
+                f"/api/sessions/{session_id}/turns",
+                json={"prompt": "second message should not rename"},
+                headers=headers,
+            )
+            assert second.status_code == 200
+            assert store.get_session(session_id, "manager")["title"] == "Plan the agy picker"
+            renamed = await client.patch(
+                f"/api/sessions/{session_id}",
+                json={"title": "Custom name"},
+                headers=headers,
+            )
+            assert renamed.status_code == 200
+            bad = await client.patch(
+                f"/api/sessions/{session_id}",
+                json={"title": "x" * 121},
+                headers=headers,
+            )
+            assert bad.status_code == 400
+            third = await client.post(
+                f"/api/sessions/{session_id}/turns",
+                json={"prompt": "still custom"},
+                headers=headers,
+            )
+            assert third.status_code == 200
+            assert store.get_session(session_id, "manager")["title"] == "Custom name"
+            empty = await client.patch(
+                f"/api/sessions/{session_id}",
+                json={"title": ""},
+                headers=headers,
+            )
+            assert empty.status_code == 400
+            imported = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": idle},
+                headers=headers,
+            )
+            assert imported.status_code == 201
+            body = imported.json()["session"]
+            assert body["runner"] == "agy-brain"
+            assert body["cli_agent"] == "cognitive-brain"
+            again = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": idle},
+                headers=headers,
+            )
+            assert again.status_code == 200
+            assert again.json()["session"]["id"] == body["id"]
+            active = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": live},
+                headers=headers,
+            )
+            assert active.status_code == 409
+            unknown = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": "abcd1234-idle-only"},
+                headers=headers,
+            )
+            assert unknown.status_code == 404
+            malformed = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": "--flag"},
+                headers=headers,
+            )
+            assert malformed.status_code == 400
+            forbidden = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": "nope", "conversation_id": idle},
+                headers=headers,
+            )
+            assert forbidden.status_code == 403
+            no_csrf = await client.post(
+                "/api/sessions/import-agy",
+                json={"project_id": project_id, "conversation_id": idle},
+            )
+            assert no_csrf.status_code in {401, 403}
+
+    asyncio.run(_http())
+    store.close()
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    css = (STATIC / "workbench.css").read_text(encoding="utf-8")
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        "session-sidebar",
+        "turns-container",
+        "wb-composer-dock",
+        "rename-session-dialog",
+        "agy-import-dialog",
+        'value="agy-brain"',
+    ):
+        assert marker in html
+    assert "onclick=" not in html and "<script>" not in html and "style=" not in html
+    for marker in (".wb-bubble-user", ".wb-bubble-assistant", ".wb-sidebar", ".wb-composer-dock"):
+        assert marker in css
+    assert ".style." not in script
+
+
+def _proto_string(field: int, text: str) -> bytes:
+    """One length-delimited protobuf field, short enough for a single length byte."""
+    raw = text.encode("utf-8")
+    assert len(raw) < 128
+    return bytes([(field << 3) | 2, len(raw)]) + raw
+
+
+def test_cli_history_parses_agy_grok_and_opencode(tmp_path):
+    """Saved transcripts become bubbles without spawning a CLI."""
+    history = _wb_ns().load("cli_history")
+    steps = [
+        (14, _proto_string(1, "Hello from the manager")),
+        (132, _proto_string(1, "tool result that must stay hidden")),
+        (15, _proto_string(3, "Hello from the brain")),
+    ]
+    parsed = history.parse_agy_steps(steps)
+    assert [item["role"] for item in parsed["turns"]] == ["user", "assistant"]
+    assert parsed["turns"][0]["text"] == "Hello from the manager"
+    assert parsed["turns"][1]["text"] == "Hello from the brain"
+    grok = history.parse_grok_chat(
+        "\n".join(
+            [
+                json.dumps({"type": "system", "content": "skip me"}),
+                json.dumps({"type": "user", "content": "grok question"}),
+                json.dumps({"type": "assistant", "content": [{"type": "text", "text": "grok answer"}]}),
+            ]
+        )
+    )
+    assert grok == [
+        {"role": "user", "text": "grok question"},
+        {"role": "assistant", "text": "grok answer"},
+    ]
+    session_dir = tmp_path / "cwd" / "sess-12345678"
+    session_dir.mkdir(parents=True)
+    (session_dir / "chat_history.jsonl").write_text(
+        json.dumps({"type": "user", "content": "on disk"}) + "\n", encoding="utf-8"
+    )
+    (session_dir / "summary.json").write_text(
+        json.dumps({"current_model_id": "grok-4.7", "reasoning_effort": "medium"}),
+        encoding="utf-8",
+    )
+    (session_dir / "usage.json").write_text(
+        json.dumps({"session": {"inputTokens": 3, "outputTokens": 4, "totalTokens": 7}}),
+        encoding="utf-8",
+    )
+    found = history.find_grok_session_dir(tmp_path, "sess-12345678")
+    assert found == session_dir
+    loaded = history.read_grok_transcript(found)
+    assert loaded["model"] == "grok-4.7"
+    assert loaded["variant"] == "medium"
+    assert loaded["usage"]["total"] == 7
+    assert loaded["context_window"] is None
+    exported = history.parse_opencode_export(
+        {
+            "info": {
+                "model": {"id": "muse", "providerID": "opencode-go", "variant": "max"},
+                "tokens": {"input": 1, "output": 2, "reasoning": 0},
+            },
+            "messages": [
+                {"type": "user", "text": "oc question"},
+                {"type": "assistant", "text": "", "content": [{"type": "text", "text": "oc answer"}]},
+            ],
+        }
+    )
+    assert exported["model"] == "opencode-go/muse"
+    assert exported["variant"] == "max"
+    assert exported["turns"][1]["text"] == "oc answer"
+    table = history.parse_grok_session_table(
+        "01a27a7e-f479-7cf1-a810-759dee4a023b 2026-12-15 2026-12-16 local (no summary)\n"
+    )
+    assert table[0]["title"] == "Grok session"
+    assert table[0]["runner"] == "grok-brain"
+    listed = history.parse_opencode_session_list(
+        [{"id": "ses_d8603ba05ffe", "title": "Backlog", "updated": "2026-12-16"}]
+    )
+    assert listed[0]["conversation_id"] == "ses_d8603ba05ffe"
+    quota = history.parse_agy_usage(
+        {"command": {"data": {"groups": [{"name": "Gemini", "buckets": [{"name": "weekly", "remaining_fraction": 0.36, "window": "weekly", "reset_time": "later"}]}]}}}
+    )
+    assert quota[0]["remaining_percent"] == 36
+    assert history.allowed_variant("agy-brain", "high")
+    assert history.allowed_variant("grok-brain", "")
+    assert not history.allowed_variant("grok-brain", "xhigh")
+    assert not history.safe_cli_id("../escape")
+
+
+def test_turn_hub_resume_does_not_cancel():
+    """A dropped subscriber keeps the turn flag clear and can rebuild the text."""
+    hub = _wb_ns().load("turn_hub").TurnHub()
+    session_id = "sess"
+    first = hub.subscribe(session_id)
+    hub.publish(session_id, {"type": "meta", "turn_id": "t1"})
+    hub.publish(session_id, {"type": "chunk", "text": "hel"})
+    hub.publish(session_id, {"type": "chunk", "text": "lo"})
+    hub.unsubscribe(session_id, first)
+    assert not hub.cancel_event(session_id).is_set()
+    snap = hub.snapshot(session_id)
+    assert snap["text"] == "hello"
+    assert snap["status"] == "streaming"
+    second = hub.subscribe(session_id)
+    assert second.empty()
+    hub.publish(session_id, {"type": "done", "turn_id": "t1"})
+    assert hub.snapshot(session_id)["status"] == "done"
+    hub.request_cancel(session_id)
+    assert hub.cancel_event(session_id).is_set()
+    hub.clear_turn(session_id)
+    assert not hub.cancel_event("other").is_set()
+
+
+def test_saved_history_and_model_choice_round_trip(tmp_path):
+    """Import hydrates bubbles, a disconnect does not cancel, and model applies to one or all."""
+    allowlist, auth, clock, _, server, RunnerEvent, _ = _wb_modules()
+    project = tmp_path / "repo"
+    project.mkdir()
+    users_path = tmp_path / "users.json"
+    _write_users(users_path, "s3cret-pass", [str(project)])
+    fixed = clock.FixedClock(1_700_000_000_000)
+    store = _wb_ns().load("storage").WorkbenchStore(tmp_path / "wb.sqlite", fixed)
+    allow = allowlist.ProjectAllowlist([project])
+
+    def loader(runner, cli_session_id):
+        assert runner == "grok-brain"
+        assert cli_session_id == "sess-12345678"
+        return {
+            "turns": [
+                {"role": "user", "text": "old question"},
+                {"role": "assistant", "text": "old answer"},
+            ],
+            "model": "grok-4.7",
+            "variant": "medium",
+            "usage": {"input": 9, "output": 8, "total": 17},
+            "context_window": None,
+            "note": "",
+        }
+
+    class _SlowRunner:
+        name = "oc-brain"
+
+        def __init__(self):
+            self.saw_cancel = False
+            self.finished = asyncio.Event()
+
+        async def stream_turn(self, prompt, context, cancel_event):
+            yield RunnerEvent(kind="chunk", text="partial")
+            await asyncio.sleep(0.2)
+            self.saw_cancel = cancel_event.is_set()
+            yield RunnerEvent(kind="done", exit_code=0)
+            self.finished.set()
+
+    runner = _SlowRunner()
+    app = server.create_app(
+        store,
+        auth.UserStore(users_path),
+        allow,
+        {"oc-brain": runner, "grok-brain": runner, "agy-brain": runner},
+        fixed,
+        static_dir=STATIC,
+        composer_dir=ROOT / "tools" / "prompt-composer",
+        history_loader=loader,
+    )
+    assert any(getattr(route, "path", "") == "/api/ws" for route in app.routes)
+
+    async def _run():
+        async with _client(app) as client:
+            good = await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+            token = good.json()["csrf_token"]
+            headers = {"X-CSRF-Token": token}
+            project_id = allow.projects_for_user(["*"])[0].project_id
+            imported = await client.post(
+                "/api/sessions/import-cli",
+                json={
+                    "project_id": project_id,
+                    "runner": "grok-brain",
+                    "conversation_id": "sess-12345678",
+                    "title": "Saved grok",
+                },
+                headers=headers,
+            )
+            assert imported.status_code == 201
+            session_id = imported.json()["session"]["id"]
+            detail = await client.get(f"/api/sessions/{session_id}")
+            body = detail.json()
+            assert [turn["raw_text"] for turn in body["turns"]] == ["old question", "old answer"]
+            assert body["session"]["model"] == "grok-4.7"
+            assert body["session"]["variant"] == "medium"
+            assert body["cli_usage"]["total"] == 17
+            assert body["context_window"] is None
+            again = await client.get(f"/api/sessions/{session_id}")
+            assert len(again.json()["turns"]) == 2
+            applied = await client.post(
+                "/api/account/model",
+                json={"runner": "grok-brain", "session_id": session_id, "model": "grok-4.5", "variant": "high"},
+                headers=headers,
+            )
+            assert applied.status_code == 200
+            assert applied.json()["session"]["model"] == "grok-4.5"
+            bad_model = await client.post(
+                "/api/account/model",
+                json={"runner": "grok-brain", "session_id": session_id, "model": "has space", "variant": ""},
+                headers=headers,
+            )
+            assert bad_model.status_code == 400
+            created = await client.post(
+                "/api/sessions",
+                json={"project_id": project_id, "runner": "oc-brain"},
+                headers=headers,
+            )
+            fresh_id = created.json()["session"]["id"]
+            async with client.stream(
+                "POST",
+                f"/api/sessions/{fresh_id}/turns",
+                json={"prompt": "keep going"},
+                headers=headers,
+            ) as streamed:
+                assert streamed.status_code == 200
+                async for line in streamed.aiter_lines():
+                    if "partial" in line:
+                        break
+            await asyncio.wait_for(runner.finished.wait(), timeout=2)
+            assert runner.saw_cancel is False
+            every = await client.post(
+                "/api/account/model",
+                json={
+                    "runner": "oc-brain",
+                    "model": "opencode-go/grok-4.7",
+                    "variant": "max",
+                    "apply_all": True,
+                },
+                headers=headers,
+            )
+            assert every.status_code == 200
+            assert every.json()["updated"] >= 1
+            assert store.get_runner_pref("manager", "oc-brain")["variant"] == "max"
+
+    asyncio.run(_run())
+    store.close()
+
+
+def test_websocket_keeps_one_subscription(tmp_path):
+    """A second resume replaces the previous queue. One chunk is delivered once."""
+    import anyio
+    from starlette.testclient import TestClient
+
+    allowlist, auth, clock, _, server, _, _ = _wb_modules()
+    project = tmp_path / "repo"
+    project.mkdir()
+    users_path = tmp_path / "users.json"
+    _write_users(users_path, "s3cret-pass", [str(project)])
+    fixed = clock.FixedClock(1_700_000_000_000)
+    store = _wb_ns().load("storage").WorkbenchStore(tmp_path / "wb.sqlite", fixed)
+    allow = allowlist.ProjectAllowlist([project])
+    app = server.create_app(
+        store,
+        auth.UserStore(users_path),
+        allow,
+        {"oc-brain": _ScriptedRunner([])},
+        fixed,
+        static_dir=STATIC,
+        composer_dir=ROOT / "tools" / "prompt-composer",
+    )
+
+    def take(ws, seconds):
+        """Read one websocket text frame, or None when the socket stays quiet."""
+
+        async def _one():
+            with anyio.move_on_after(seconds):
+                return await ws._send_rx.receive()
+            return None
+
+        message = ws.portal.call(_one)
+        if message is None:
+            return None
+        if message["type"] == "websocket.close":
+            return {"type": "close"}
+        return json.loads(message["text"])
+
+    with TestClient(app) as client:
+        good = client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+        assert good.status_code == 200
+        project_id = allow.projects_for_user(["*"])[0].project_id
+        headers = {"X-CSRF-Token": good.json()["csrf_token"]}
+        created = []
+        for _ in range(2):
+            response = client.post(
+                "/api/sessions",
+                json={"project_id": project_id, "runner": "oc-brain"},
+                headers=headers,
+            )
+            assert response.status_code == 201
+            created.append(response.json()["session"]["id"])
+        session_a, session_b = created
+        hub = app.state.turn_hub
+        with client.websocket_connect("/api/ws") as ws:
+            ws.send_json({"type": "resume", "session_id": session_a})
+            assert ws.receive_json()["type"] == "snapshot"
+            ws.send_json({"type": "resume", "session_id": session_a})
+            assert ws.receive_json()["type"] == "snapshot"
+            assert hub.subscriber_count(session_a) == 1
+            hub.publish(session_a, {"type": "chunk", "text": "once"})
+            hub.publish(session_a, {"type": "done", "turn_id": "t1"})
+            frames = []
+            while True:
+                item = take(ws, 0.4)
+                if item is None:
+                    break
+                frames.append(item)
+            assert [item.get("text") for item in frames if item.get("type") == "chunk"] == ["once"]
+            assert [item.get("type") for item in frames if item.get("type") == "done"] == ["done"]
+            ws.send_json({"type": "resume", "session_id": session_b})
+            assert ws.receive_json()["type"] == "snapshot"
+            assert hub.subscriber_count(session_a) == 0
+            assert hub.subscriber_count(session_b) == 1
+            hub.publish(session_a, {"type": "chunk", "text": "from-a"})
+            quiet = take(ws, 0.3)
+            assert quiet is None or quiet.get("type") != "chunk"
+    store.close()
 

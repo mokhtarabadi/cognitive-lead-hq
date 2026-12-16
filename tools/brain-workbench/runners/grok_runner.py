@@ -87,6 +87,8 @@ class GrokBrainRunner:
         prompt_file: Path,
         cli_session_id: str | None,
         fresh_session_id: str | None = None,
+        model: str | None = None,
+        variant: str | None = None,
     ) -> list[str]:
         """Headless argv. A missing resume id gets a fresh session UUID."""
         argv = [
@@ -105,6 +107,10 @@ class GrokBrainRunner:
         else:
             argv.extend(["-s", fresh_session_id or str(uuid.uuid4())])
         argv.extend(["--prompt-file", str(prompt_file)])
+        if model:
+            argv.extend(["--model", model])
+        if variant:
+            argv.extend(["--reasoning-effort", variant])
         return argv
 
     async def stream_turn(
@@ -133,7 +139,13 @@ class GrokBrainRunner:
                 fresh_session_id = str(uuid.uuid4())
                 yield RunnerEvent(kind="session", cli_session_id=fresh_session_id)
             async for event in stream_subprocess_lines(
-                self.build_argv(tmp_path, argv_session, fresh_session_id=fresh_session_id),
+                self.build_argv(
+                    tmp_path,
+                    argv_session,
+                    fresh_session_id=fresh_session_id,
+                    model=context.model,
+                    variant=context.variant,
+                ),
                 context.project_root,
                 dict(os.environ),
                 cancel_event,

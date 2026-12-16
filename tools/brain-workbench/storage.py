@@ -10,6 +10,25 @@ from pathlib import Path
 
 from .clock import Clock
 
+def derive_session_title(prompt: str, max_len: int = 60) -> str:
+    """Collapse a first user message into a short session title."""
+    text = " ".join((prompt or "").split())
+    for marker in ("> MANAGER REVIEW", ">", "#"):
+        if text.startswith(marker):
+            text = text[len(marker) :].lstrip()
+    text = text.replace("`", "").strip()
+    if not text:
+        return "New session"
+    if len(text) <= max_len:
+        return text
+    room = max(1, max_len - 3)
+    cut = text[:room]
+    space = cut.rfind(" ")
+    if space >= 20:
+        cut = cut[:space]
+    return cut.rstrip() + "..."
+
+
 _SCHEMA = """
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -29,6 +48,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     runner TEXT NOT NULL,
     title TEXT NOT NULL,
     cli_session_id TEXT,
+    title_custom INTEGER NOT NULL DEFAULT 0,
+    cli_agent TEXT,
     created_at_utc TEXT NOT NULL,
     updated_at_utc TEXT NOT NULL,
     updated_epoch_ms INTEGER NOT NULL
@@ -43,6 +64,13 @@ CREATE TABLE IF NOT EXISTS turns (
     error_message TEXT,
     created_at_utc TEXT NOT NULL,
     created_epoch_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runner_prefs (
+    username TEXT NOT NULL,
+    runner TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (username, runner)
 );
 CREATE TABLE IF NOT EXISTS review_comments (
     id TEXT PRIMARY KEY,
@@ -72,11 +100,29 @@ class WorkbenchStore:
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(_SCHEMA)
+        self._migrate_sessions_table()
         self._conn.commit()
         try:
             self.db_path.chmod(0o600)
         except OSError:
             pass
+
+    def _migrate_sessions_table(self) -> None:
+        """Add title_custom and cli_agent on databases created before those columns."""
+        columns = {
+            row[1]
+            for row in self._conn.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        if "title_custom" not in columns:
+            self._conn.execute(
+                "ALTER TABLE sessions ADD COLUMN title_custom INTEGER NOT NULL DEFAULT 0"
+            )
+        if "cli_agent" not in columns:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN cli_agent TEXT")
+        if "model" not in columns:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+        if "variant" not in columns:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN variant TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         """Close the SQLite connection."""
@@ -134,16 +180,38 @@ class WorkbenchStore:
             self._conn.commit()
             return int(cur.rowcount)
 
-    def create_session(self, username: str, project_id: str, runner: str, title: str) -> dict:
+    def create_session(
+        self,
+        username: str,
+        project_id: str,
+        runner: str,
+        title: str,
+        cli_session_id: str | None = None,
+        cli_agent: str | None = None,
+        title_custom: bool = False,
+    ) -> dict:
         """Insert a Brain conversation owned by username."""
         session_id = uuid.uuid4().hex
         iso = self.clock.now_iso()
         epoch = self.clock.now_epoch_ms()
         self._write(
             """INSERT INTO sessions
-               (id, username, project_id, runner, title, cli_session_id, created_at_utc, updated_at_utc, updated_epoch_ms)
-               VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)""",
-            (session_id, username, project_id, runner, title, iso, iso, epoch),
+               (id, username, project_id, runner, title, cli_session_id, title_custom, cli_agent,
+                created_at_utc, updated_at_utc, updated_epoch_ms)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                session_id,
+                username,
+                project_id,
+                runner,
+                title,
+                cli_session_id,
+                1 if title_custom else 0,
+                cli_agent,
+                iso,
+                iso,
+                epoch,
+            ),
         )
         found = self.get_session(session_id, username)
         assert found is not None
@@ -179,18 +247,105 @@ class WorkbenchStore:
             ).fetchone()
         return row is not None
 
+    def find_session_by_cli_id(
+        self, username: str, project_id: str, runner: str, cli_session_id: str
+    ) -> dict | None:
+        """Return an existing import of the same CLI conversation, if one exists."""
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT * FROM sessions
+                   WHERE username = ? AND project_id = ? AND runner = ? AND cli_session_id = ?
+                   ORDER BY updated_epoch_ms DESC LIMIT 1""",
+                (username, project_id, runner, cli_session_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def rename_session(
+        self, session_id: str, username: str, title: str, custom: bool = True
+    ) -> dict | None:
+        """Rename a session the user owns. Returns None when the row does not match."""
+        iso = self.clock.now_iso()
+        epoch = self.clock.now_epoch_ms()
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE sessions
+                   SET title = ?, title_custom = ?, updated_at_utc = ?, updated_epoch_ms = ?
+                   WHERE id = ? AND username = ?""",
+                (title, 1 if custom else 0, iso, epoch, session_id, username),
+            )
+            if int(cur.rowcount) != 1:
+                self._conn.rollback()
+                return None
+            self._conn.commit()
+        return self.get_session(session_id, username)
+
     def update_session_runner(
-        self, session_id: str, runner: str, cli_session_id: str | None
+        self,
+        session_id: str,
+        runner: str,
+        cli_session_id: str | None,
+        cli_agent: str | None = None,
     ) -> None:
         """Switch the CLI adapter and clear the previous resume id."""
         iso = self.clock.now_iso()
         epoch = self.clock.now_epoch_ms()
         self._write(
             """UPDATE sessions
-               SET runner = ?, cli_session_id = ?, updated_at_utc = ?, updated_epoch_ms = ?
+               SET runner = ?, cli_session_id = ?, cli_agent = ?, updated_at_utc = ?, updated_epoch_ms = ?
                WHERE id = ?""",
-            (runner, cli_session_id, iso, epoch, session_id),
+            (runner, cli_session_id, cli_agent, iso, epoch, session_id),
         )
+
+    def set_session_model(self, session_id: str, username: str, model: str, variant: str) -> dict | None:
+        """Store the model and variant on one owned session."""
+        iso = self.clock.now_iso()
+        epoch = self.clock.now_epoch_ms()
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE sessions
+                   SET model = ?, variant = ?, updated_at_utc = ?, updated_epoch_ms = ?
+                   WHERE id = ? AND username = ?""",
+                (model, variant, iso, epoch, session_id, username),
+            )
+            if int(cur.rowcount) != 1:
+                self._conn.rollback()
+                return None
+            self._conn.commit()
+        return self.get_session(session_id, username)
+
+    def set_runner_pref(self, username: str, runner: str, model: str, variant: str) -> None:
+        """Remember the model choice for every future chat on this runner."""
+        self._write(
+            """INSERT INTO runner_prefs (username, runner, model, variant)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(username, runner) DO UPDATE SET model = excluded.model, variant = excluded.variant""",
+            (username, runner, model, variant),
+        )
+
+    def apply_model_to_runner(self, username: str, runner: str, model: str, variant: str) -> int:
+        """Write the same model onto every owned session for one runner."""
+        iso = self.clock.now_iso()
+        epoch = self.clock.now_epoch_ms()
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE sessions
+                   SET model = ?, variant = ?, updated_at_utc = ?, updated_epoch_ms = ?
+                   WHERE username = ? AND runner = ?""",
+                (model, variant, iso, epoch, username, runner),
+            )
+            self._conn.commit()
+            return int(cur.rowcount)
+
+    def get_runner_pref(self, username: str, runner: str) -> dict:
+        """Return the saved model choice, or blanks when none was saved."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT model, variant FROM runner_prefs WHERE username = ? AND runner = ?",
+                (username, runner),
+            ).fetchone()
+        if row is None:
+            return {"model": "", "variant": ""}
+        return {"model": str(row["model"] or ""), "variant": str(row["variant"] or "")}
 
     def update_cli_session_id(self, session_id: str, cli_session_id: str) -> None:
         """Remember the CLI resume id and bump updated_at from the clock."""

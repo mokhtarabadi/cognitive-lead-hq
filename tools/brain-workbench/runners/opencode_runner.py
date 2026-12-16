@@ -74,11 +74,20 @@ class OpenCodeBrainRunner:
             self.profile_dir = default_profile
         self.executable = executable
 
-    def build_argv(self, prompt_payload: str, cli_session_id: str | None) -> list[str]:
+    def build_argv(
+        self,
+        prompt_payload: str,
+        cli_session_id: str | None,
+        model: str | None = None,
+        variant: str | None = None,
+    ) -> list[str]:
         """Argv for one headless OpenCode turn. The prompt is a single argument after --."""
         argv = [self.executable, "run", "--standalone", "--format", "json", "--archived"]
         if cli_session_id:
             argv.extend(["--session", cli_session_id])
+        if model:
+            spec = f"{model}#{variant}" if variant else model
+            argv.extend(["--model", spec])
         argv.extend(["--", prompt_payload])
         return argv
 
@@ -96,7 +105,7 @@ class OpenCodeBrainRunner:
         }
         exit_code = 0
         async for event in stream_subprocess_lines(
-            self.build_argv(payload, context.cli_session_id),
+            self.build_argv(payload, context.cli_session_id, context.model, context.variant),
             self.profile_dir,
             env,
             cancel_event,
