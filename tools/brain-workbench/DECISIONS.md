@@ -62,3 +62,10 @@
 - **Decision:** Before every resume, the socket drops its previous queue. Snapshot and subscribe stay synchronous. Closing the socket still only unsubscribes. It does not cancel the CLI.
 - **Consequences:** One connection follows one chat. A turn that lost its browser keeps running until Stop.
 - **Rollback:** Append every resume again. Duplicate frames return.
+
+## [2026-12-16] ADR-010: Real transport, real agy shape, and HSTS on HTTPS
+
+- **Context:** The live resume socket never connected: the launch environment carried uvicorn without a websocket implementation, so every upgrade was rejected and the browser retried forever. The test client transport hid this. Fresh agy-brain turns also finished empty: the runner put `--print` before its flags with the prompt on stdin, which the real CLI rejects, and the parser did not read the real stream-json shape (`event`, `step_update.text_delta`, `result.response`). HTTPS responses also lacked HSTS.
+- **Decision:** Every launch environment (user unit, operator guide, slice README) adds `wsproto`, the maintained uvicorn websocket implementation. The agy runner sends flags first and the prompt as `--print=<prompt>`, rejects prompts over the single-argv ceiling before spawning, and the parser reads the verified stream-json shape while keeping the older delta shapes. Responses gain HSTS only when the effective scheme is HTTPS, direct or forwarded.
+- **Consequences:** `/api/ws` upgrades succeed under a real uvicorn server, and a transport test fails when neither websocket implementation is installed. Agy replies stream and store as text. An oversized agy prompt gets an explicit error instead of an empty done turn.
+- **Rollback:** Drop `wsproto` from the launch environments and the transport test, restore the stdin agy argv and parser, and remove the HSTS middleware. The broken resume socket and empty agy turns return.

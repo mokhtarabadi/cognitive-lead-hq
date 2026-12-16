@@ -23,6 +23,8 @@ from .base import (
 
 # Flag-like, empty, and path-like ids are rejected before they reach argv.
 CONVERSATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$")
+# Linux caps one argv string at 128 KiB; stay below it with margin.
+_MAX_ARGV_PROMPT_BYTES = 100_000
 _LIST_ROW = re.compile(
     r"^(?P<conversation_id>[A-Za-z0-9][A-Za-z0-9._-]{7,127})\s+"
     r"(?P<size>\d+(?:\.\d+)?\s*[KMGT]?B)\s+"
@@ -100,7 +102,9 @@ def _row_from_mapping(item: dict) -> dict | None:
     if not validate_conversation_id(conversation_id):
         return None
     title = str(item.get("title") or item.get("name") or conversation_id)
-    updated = str(item.get("updated_at") or item.get("modified") or item.get("updated") or "")
+    updated = str(
+        item.get("updated_at") or item.get("modified") or item.get("updated") or ""
+    )
     agent = str(item.get("agent") or _LEGACY_AGENT)
     return {
         "conversation_id": conversation_id,
@@ -202,13 +206,29 @@ class AgyEventParser:
             or obj.get("session_id")
             or obj.get("sessionId")
         )
+        # Fall back to nested stream-json objects when top-level id is absent or empty.
+        if not (isinstance(session_id, str) and session_id):
+            session_id = None
+            for key in ("step_update", "result", "init"):
+                nested = obj.get(key)
+                if isinstance(nested, dict):
+                    candidate = nested.get("conversation_id")
+                    if isinstance(candidate, str) and candidate:
+                        session_id = candidate
+                        break
         if isinstance(session_id, str) and session_id:
             events.append(RunnerEvent(kind="session", cli_session_id=session_id))
         texts = _extract_texts(obj)
-        kind = str(obj.get("type") or "")
+        kind = str(obj.get("type") or obj.get("event") or "")
+        # Suppress final summary echoes already delivered via streamed deltas,
+        # including trailing-newline differences between step_update and result.response.
         if self.saw_delta and kind in {"result", "assistant", "message"}:
             joined = "".join(texts)
-            if joined and joined == self.accumulated:
+            if (
+                not joined
+                or joined == self.accumulated
+                or joined.strip() == self.accumulated.strip()
+            ):
                 return events
             if kind == "result":
                 return events
@@ -230,6 +250,12 @@ def _extract_texts(obj: dict) -> list[str]:
     part = obj.get("part")
     if isinstance(part, dict) and isinstance(part.get("text"), str):
         found.append(part["text"])
+    step = obj.get("step_update")
+    if isinstance(step, dict):
+        # Ignore empty proto3 string defaults on status-only step_update frames.
+        text_delta = step.get("text_delta")
+        if isinstance(text_delta, str) and text_delta:
+            found.append(text_delta)
     content = obj.get("content")
     if isinstance(content, list):
         for item in content:
@@ -240,8 +266,13 @@ def _extract_texts(obj: dict) -> list[str]:
         found.extend(_extract_texts(message))
     if isinstance(obj.get("text"), str) and not found:
         found.append(obj["text"])
-    if isinstance(obj.get("result"), str) and not found:
-        found.append(obj["result"])
+    result = obj.get("result")
+    if isinstance(result, dict) and not found:
+        response_text = result.get("response")
+        if isinstance(response_text, str) and response_text:
+            found.append(response_text)
+    elif isinstance(result, str) and result and not found:
+        found.append(result)
     return found
 
 
@@ -253,7 +284,9 @@ def parse_agy_line(line: str, parser: AgyEventParser) -> list[RunnerEvent]:
     try:
         obj = json.loads(stripped)
     except json.JSONDecodeError:
-        return [RunnerEvent(kind="chunk", text=line if line.endswith("\n") else line + "\n")]
+        return [
+            RunnerEvent(kind="chunk", text=line if line.endswith("\n") else line + "\n")
+        ]
     if isinstance(obj, list):
         return []
     if not isinstance(obj, dict):
@@ -302,11 +335,10 @@ class AgyBrainRunner:
             return _UI_AGENT
         return _LEGACY_AGENT
 
-    def build_argv(self, context: RunnerContext) -> list[str]:
-        """Headless argv. The prompt is stdin, never an argv token."""
+    def build_argv(self, context: RunnerContext, prompt: str = "") -> list[str]:
+        """Headless argv. The real CLI takes its prompt from --print=<prompt>."""
         argv = [
             self.executable,
-            "--print",
             "--output-format",
             "stream-json",
             "--agent",
@@ -318,6 +350,7 @@ class AgyBrainRunner:
             argv.extend(["--model", context.model])
         if context.variant:
             argv.extend(["--effort", context.variant])
+        argv.append(f"--print={prompt}")
         return argv
 
     async def stream_turn(
@@ -325,9 +358,9 @@ class AgyBrainRunner:
     ) -> AsyncIterator[RunnerEvent]:
         """Refuse a live or malformed resume id, then stream parsed events."""
         if context.cli_session_id:
-            if not validate_conversation_id(context.cli_session_id) or is_conversation_active(
+            if not validate_conversation_id(
                 context.cli_session_id
-            ):
+            ) or is_conversation_active(context.cli_session_id):
                 yield RunnerEvent(
                     kind="error",
                     text="conversation is active or invalid; resume only idle conversations",
@@ -337,13 +370,27 @@ class AgyBrainRunner:
         payload = prompt
         if not context.cli_session_id and context.history:
             payload = build_bounded_transcript_prompt(context.history, prompt)
+        # POSIX argv entries are NUL-terminated C strings; fail cleanly before execve.
+        if "\x00" in payload:
+            yield RunnerEvent(
+                kind="error",
+                text="prompt contains a NUL byte and cannot be passed to agy",
+                exit_code=22,
+            )
+            return
+        if len(payload.encode("utf-8")) > _MAX_ARGV_PROMPT_BYTES:
+            yield RunnerEvent(
+                kind="error",
+                text="prompt exceeds the agy argv limit; shorten the message and retry",
+                exit_code=22,
+            )
+            return
         parser = AgyEventParser()
         async for event in stream_subprocess_lines(
-            self.build_argv(context),
+            self.build_argv(context, payload),
             Path(tempfile.gettempdir()),
             dict(os.environ),
             cancel_event,
-            stdin_bytes=payload.encode("utf-8"),
         ):
             if event.kind != "chunk":
                 yield event

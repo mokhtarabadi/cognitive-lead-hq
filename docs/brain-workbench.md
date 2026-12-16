@@ -19,7 +19,7 @@ python3 mcp-planner-server/manage_users.py add --username manager --role admin -
 From the repo root:
 
 ```bash
-uv run --with 'mcp[cli]>=1.0,<2.0' python tools/brain-workbench/server.py --projects /path/to/repo --secure-cookies
+uv run --with 'mcp[cli]>=1.0,<2.0' --with wsproto python tools/brain-workbench/server.py --projects /path/to/repo --secure-cookies
 ```
 
 Defaults: `--host 127.0.0.1`, `--port 8110`. `--host 0.0.0.0` exits unless you also pass `--allow-non-loopback`.

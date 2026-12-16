@@ -23,7 +23,9 @@ PRE_EDIT_SHA256 = {
 
 def _load_builder():
     """Load the harness generator as a module without installing it."""
-    spec = importlib.util.spec_from_file_location("build_antigravity_plugin_wb", BUILDER_PATH)
+    spec = importlib.util.spec_from_file_location(
+        "build_antigravity_plugin_wb", BUILDER_PATH
+    )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -46,9 +48,16 @@ def test_opencode_expected_files_emit_brain_ui_profile():
     files = builder.expected_opencode_files()
     keys = [
         builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain-ui.md",
-        builder.OPENCODE_PLUGIN / "brain-ui-profile" / "agents" / "cognitive-brain-ui.md",
+        builder.OPENCODE_PLUGIN
+        / "brain-ui-profile"
+        / "agents"
+        / "cognitive-brain-ui.md",
         builder.OPENCODE_PLUGIN / "brain-ui-profile" / "opencode.json",
-        builder.OPENCODE_PLUGIN / "brain-ui-profile" / ".opencode" / "agents" / "cognitive-brain-ui.md",
+        builder.OPENCODE_PLUGIN
+        / "brain-ui-profile"
+        / ".opencode"
+        / "agents"
+        / "cognitive-brain-ui.md",
         builder.OPENCODE_PLUGIN / "brain-ui-profile" / ".opencode" / "opencode.json",
     ]
     for key in keys:
@@ -59,7 +68,9 @@ def test_grok_expected_file_uses_ui_frontmatter():
     """Grok cognitive-brain-ui.md carries the workbench frontmatter."""
     builder = _load_builder()
     files = builder.expected_grok_files()
-    raw = files[builder.GROK_PLUGIN / "agents" / "cognitive-brain-ui.md"].decode("utf-8")
+    raw = files[builder.GROK_PLUGIN / "agents" / "cognitive-brain-ui.md"].decode(
+        "utf-8"
+    )
     head = raw.split("---\n", 2)[1]
     assert "name: cognitive-brain-ui" in head
     assert "promptMode: full" in head
@@ -74,8 +85,12 @@ def test_workbench_body_appends_contract_and_openui_skill():
     body = builder._workbench_prompt_body()
     assert body.startswith(manual.rstrip("\n"))
     assert "<workbench_openui_output_contract>" in body
-    skill_text = (ROOT / "skill-templates" / "openui" / "SKILL.md").read_text(encoding="utf-8")
-    _, skill_body = builder._split_frontmatter(skill_text, ROOT / "skill-templates" / "openui" / "SKILL.md")
+    skill_text = (ROOT / "skill-templates" / "openui" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    _, skill_body = builder._split_frontmatter(
+        skill_text, ROOT / "skill-templates" / "openui" / "SKILL.md"
+    )
     assert skill_body.lstrip() in body
     assert "${{" not in body
     assert "<!--MODE:" not in body
@@ -93,9 +108,11 @@ def test_existing_brain_profiles_stay_byte_identical():
         assert hashlib.sha256(data).hexdigest() == digest
         assert b"<workbench_openui_output_contract>" not in data
     manual = (ROOT / "system-prompt.manual.md").read_bytes()
-    assert hashlib.sha256(builder._manual_prompt_body().encode("utf-8")) == hashlib.sha256(
-        manual.lstrip(b"\n")
-    ) or manual.decode("utf-8").lstrip("\n") == builder._manual_prompt_body()
+    assert (
+        hashlib.sha256(builder._manual_prompt_body().encode("utf-8"))
+        == hashlib.sha256(manual.lstrip(b"\n"))
+        or manual.decode("utf-8").lstrip("\n") == builder._manual_prompt_body()
+    )
 
 
 def test_opencode_stale_roots_include_brain_ui_profile():
@@ -138,7 +155,15 @@ def _wb_modules():
     wb_parser = ns.load("parser")
     server = ns.load("server")
     base = ns.load("runners.base")
-    return allowlist, auth, clock, wb_parser, server, base.RunnerEvent, base.stream_subprocess_lines
+    return (
+        allowlist,
+        auth,
+        clock,
+        wb_parser,
+        server,
+        base.RunnerEvent,
+        base.stream_subprocess_lines,
+    )
 
 
 def _users_mod():
@@ -150,7 +175,9 @@ def _users_mod():
     return mod
 
 
-def _write_users(path: Path, password: str, projects: list[str], enabled: bool = True) -> None:
+def _write_users(
+    path: Path, password: str, projects: list[str], enabled: bool = True
+) -> None:
     users = _users_mod()
     salt, digest = users._hash_password(password)
     payload = {
@@ -172,7 +199,9 @@ def _write_users(path: Path, password: str, projects: list[str], enabled: bool =
 def _client(app):
     import httpx
 
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://wb")
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://wb"
+    )
 
 
 def test_parser_and_node_segmenter_agree(tmp_path):
@@ -218,7 +247,9 @@ def test_parser_and_node_segmenter_agree(tmp_path):
         text=True,
     )
     js_segments = json.loads(proc.stdout)
-    assert [item["type"] for item in py_segments] == [item["type"] for item in js_segments]
+    assert [item["type"] for item in py_segments] == [
+        item["type"] for item in js_segments
+    ]
     py_xml = [item["raw"] for item in py_segments if item["type"] == "hands_xml"]
     js_xml = [item["raw"] for item in js_segments if item["type"] == "hands_xml"]
     assert py_xml == js_xml
@@ -229,10 +260,30 @@ def test_review_batch_matches_node():
     """The Python and browser review serializers emit the same message."""
     _, _, _, wb_parser, _, _, _ = _wb_modules()
     comments = [
-        {"target_type": "text_quote", "block_index": 0, "quote_text": "alpha\nbeta", "comment_text": "fix this"},
-        {"target_type": "openui_block", "block_index": 1, "quote_text": "root = Stack([])", "comment_text": "add a card"},
-        {"target_type": "mermaid_block", "block_index": 2, "quote_text": "graph TD", "comment_text": "rename"},
-        {"target_type": "xml_block", "block_index": 3, "quote_text": "<hands_implementation_task>", "comment_text": "ship it"},
+        {
+            "target_type": "text_quote",
+            "block_index": 0,
+            "quote_text": "alpha\nbeta",
+            "comment_text": "fix this",
+        },
+        {
+            "target_type": "openui_block",
+            "block_index": 1,
+            "quote_text": "root = Stack([])",
+            "comment_text": "add a card",
+        },
+        {
+            "target_type": "mermaid_block",
+            "block_index": 2,
+            "quote_text": "graph TD",
+            "comment_text": "rename",
+        },
+        {
+            "target_type": "xml_block",
+            "block_index": 3,
+            "quote_text": "<hands_implementation_task>",
+            "comment_text": "ship it",
+        },
     ]
     py_text = wb_parser.format_review_batch(comments, "please revise")
     script = textwrap.dedent(
@@ -243,7 +294,14 @@ def test_review_batch_matches_node():
         """
     )
     proc = __import__("subprocess").run(
-        ["node", "-e", script, str(STATIC / "review-queue.js"), json.dumps(comments), "please revise"],
+        [
+            "node",
+            "-e",
+            script,
+            str(STATIC / "review-queue.js"),
+            json.dumps(comments),
+            "please revise",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -288,7 +346,13 @@ def test_safe_markdown_neutralizes_xss():
         """
     )
     proc = __import__("subprocess").run(
-        ["node", "-e", script, str(STATIC / "safe-markdown.js"), str(ROOT / "tools" / "prompt-composer" / "openui-preview.js")],
+        [
+            "node",
+            "-e",
+            script,
+            str(STATIC / "safe-markdown.js"),
+            str(ROOT / "tools" / "prompt-composer" / "openui-preview.js"),
+        ],
         capture_output=True,
         text=True,
     )
@@ -351,7 +415,12 @@ def test_design_md_chat_surface_matches_static_shell():
         'value="agy-brain"',
     ):
         assert marker in html
-    for marker in (".wb-bubble-user", ".wb-bubble-assistant", ".wb-composer-box", ".wb-session-row"):
+    for marker in (
+        ".wb-bubble-user",
+        ".wb-bubble-assistant",
+        ".wb-composer-box",
+        ".wb-session-row",
+    ):
         assert marker in css
     assert "wb-bubble-user" in script and "wb-bubble-assistant" in script
     assert ".style." not in script
@@ -369,7 +438,9 @@ def test_transcript_window_and_lazy_blocks():
     assert 'id = "load-earlier-turns"' in script
     assert "wb-expand-markdown" in script
     assert script.index("Expand OpenUI") < script.index("renderOpenUIHtml")
-    assert script.index("Expand Mermaid") < script.index("pre.textContent = segment.raw")
+    assert script.index("Expand Mermaid") < script.index(
+        "pre.textContent = segment.raw"
+    )
     assert ".style." not in script
     for marker in (".wb-load-earlier", ".wb-collapsed-preview", ".wb-lazy-placeholder"):
         assert marker in css
@@ -505,18 +576,29 @@ def test_auth_csrf_headers_and_sse(tmp_path):
             me = await client.get("/api/auth/me")
             assert me.status_code == 401
             assert me.headers["cache-control"] == "no-store"
-            bad = await client.post("/api/auth/login", json={"username": "manager", "password": "nope"})
+            bad = await client.post(
+                "/api/auth/login", json={"username": "manager", "password": "nope"}
+            )
             assert bad.status_code == 401
             for _ in range(4):
-                await client.post("/api/auth/login", json={"username": "manager", "password": "nope"})
-            locked = await client.post("/api/auth/login", json={"username": "manager", "password": "nope"})
+                await client.post(
+                    "/api/auth/login", json={"username": "manager", "password": "nope"}
+                )
+            locked = await client.post(
+                "/api/auth/login", json={"username": "manager", "password": "nope"}
+            )
             assert locked.status_code == 429
             assert locked.headers.get("retry-after")
             fixed.advance(301)
-            good = await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+            good = await client.post(
+                "/api/auth/login",
+                json={"username": "manager", "password": "s3cret-pass"},
+            )
             assert good.status_code == 200
             token = good.json()["csrf_token"]
-            denied = await client.post("/api/sessions", json={"project_id": "x", "runner": "oc-brain"})
+            denied = await client.post(
+                "/api/sessions", json={"project_id": "x", "runner": "oc-brain"}
+            )
             assert denied.status_code == 403
             project_id = allow.projects_for_user(["*"])[0].project_id
             forged = await client.post(
@@ -548,7 +630,10 @@ def test_auth_csrf_headers_and_sse(tmp_path):
             detail = await client.get(f"/api/sessions/{session_id}")
             body = detail.json()
             assert body["session"]["cli_session_id"] == "cli-9"
-            assert any(turn["role"] == "assistant" and "hello world" in turn["raw_text"] for turn in body["turns"])
+            assert any(
+                turn["role"] == "assistant" and "hello world" in turn["raw_text"]
+                for turn in body["turns"]
+            )
             comment = await client.post(
                 f"/api/sessions/{session_id}/comments",
                 json={
@@ -569,7 +654,9 @@ def test_auth_csrf_headers_and_sse(tmp_path):
             )
             assert batched.status_code == 200
             detail = await client.get(f"/api/sessions/{session_id}")
-            sent = [item for item in detail.json()["comments"] if item["id"] == comment_id][0]
+            sent = [
+                item for item in detail.json()["comments"] if item["id"] == comment_id
+            ][0]
             assert sent["status"] == "sent"
 
     asyncio.run(_run())
@@ -592,7 +679,9 @@ def test_missing_user_file_is_fail_closed(tmp_path):
 
     async def _run():
         async with _client(app) as client:
-            response = await client.post("/api/auth/login", json={"username": "manager", "password": "x"})
+            response = await client.post(
+                "/api/auth/login", json={"username": "manager", "password": "x"}
+            )
             assert response.status_code == 401
 
     asyncio.run(_run())
@@ -626,7 +715,9 @@ def test_subprocess_timeouts_and_pre_output_cancel_do_not_deadlock():
 
     async def _collect(argv, cancel, **kwargs):
         events = []
-        async for event in stream_lines(argv, Path("/tmp"), os.environ.copy(), cancel, **kwargs):
+        async for event in stream_lines(
+            argv, Path("/tmp"), os.environ.copy(), cancel, **kwargs
+        ):
             events.append(event)
             if event.kind == "error":
                 break
@@ -645,7 +736,11 @@ def test_subprocess_timeouts_and_pre_output_cancel_do_not_deadlock():
         assert idle[-1].exit_code == 124
         capped = await asyncio.wait_for(
             _collect(
-                ["python3", "-c", "print('x' * 200, flush=True); import time; time.sleep(30)"],
+                [
+                    "python3",
+                    "-c",
+                    "print('x' * 200, flush=True); import time; time.sleep(30)",
+                ],
                 asyncio.Event(),
                 wall_timeout_s=10,
                 idle_timeout_s=5,
@@ -658,7 +753,11 @@ def test_subprocess_timeouts_and_pre_output_cancel_do_not_deadlock():
         started = asyncio.get_running_loop().time()
         task = asyncio.create_task(
             _collect(
-                ["python3", "-c", "import time; time.sleep(30); print('late', flush=True)"],
+                [
+                    "python3",
+                    "-c",
+                    "import time; time.sleep(30); print('late', flush=True)",
+                ],
                 cancel,
                 wall_timeout_s=30,
                 idle_timeout_s=30,
@@ -701,12 +800,24 @@ def test_runners_drop_metadata_and_keep_opencode_inside_the_profile(tmp_path):
         profile = tmp_path / "profile"
         profile.mkdir()
         oc_runner = oc.OpenCodeBrainRunner(profile_dir=profile, executable="opencode")
-        grok_runner = grok.GrokBrainRunner(agent_file=tmp_path / "agent.md", executable="grok")
+        grok_runner = grok.GrokBrainRunner(
+            agent_file=tmp_path / "agent.md", executable="grok"
+        )
         context = base.RunnerContext("s", "name", tmp_path, None, [])
 
         async def _run():
-            oc_events = [item async for item in oc_runner.stream_turn("prompt", context, asyncio.Event())]
-            grok_events = [item async for item in grok_runner.stream_turn("prompt", context, asyncio.Event())]
+            oc_events = [
+                item
+                async for item in oc_runner.stream_turn(
+                    "prompt", context, asyncio.Event()
+                )
+            ]
+            grok_events = [
+                item
+                async for item in grok_runner.stream_turn(
+                    "prompt", context, asyncio.Event()
+                )
+            ]
             return oc_events, grok_events
 
         oc_events, grok_events = asyncio.run(_run())
@@ -719,7 +830,9 @@ def test_runners_drop_metadata_and_keep_opencode_inside_the_profile(tmp_path):
     chunks = [item.text for item in grok_events if item.kind == "chunk"]
     assert chunks == ["hi"]
     assert not any(item.text.startswith("{") for item in grok_events)
-    session_ids = [item.cli_session_id for item in grok_events if item.kind == "session"]
+    session_ids = [
+        item.cli_session_id for item in grok_events if item.kind == "session"
+    ]
     assert session_ids and session_ids[0]
     assert "-s" in seen["grok_argv"]
     assert session_ids[0] in seen["grok_argv"]
@@ -737,7 +850,11 @@ def test_comment_turn_and_auth_revocation_reject_bad_input(tmp_path):
 
     class _Quiet:
         async def stream_turn(self, prompt, context, cancel_event):
-            yield _wb_ns().load("runners.base").RunnerEvent(kind="done", exit_code=0, text="")
+            yield (
+                _wb_ns()
+                .load("runners.base")
+                .RunnerEvent(kind="done", exit_code=0, text="")
+            )
 
     app = server.create_app(
         store,
@@ -751,10 +868,17 @@ def test_comment_turn_and_auth_revocation_reject_bad_input(tmp_path):
 
     async def _run():
         async with _client(app) as client:
-            good = await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+            good = await client.post(
+                "/api/auth/login",
+                json={"username": "manager", "password": "s3cret-pass"},
+            )
             token = good.json()["csrf_token"]
             headers = {"X-CSRF-Token": token}
-            project_id = allowlist.ProjectAllowlist([project]).projects_for_user(["*"])[0].project_id
+            project_id = (
+                allowlist.ProjectAllowlist([project])
+                .projects_for_user(["*"])[0]
+                .project_id
+            )
             created = await client.post(
                 "/api/sessions",
                 json={"project_id": project_id, "runner": "oc-brain"},
@@ -780,10 +904,18 @@ def test_comment_turn_and_auth_revocation_reject_bad_input(tmp_path):
                 headers=headers,
             )
             detail = await client.get(f"/api/sessions/{session_id}")
-            turn_id = [item["id"] for item in detail.json()["turns"] if item["role"] == "assistant"][0]
+            turn_id = [
+                item["id"]
+                for item in detail.json()["turns"]
+                if item["role"] == "assistant"
+            ][0]
             missing = await client.post(
                 f"/api/sessions/{session_id}/comments",
-                json={"target_type": "text_quote", "comment_text": "x", "block_index": 0},
+                json={
+                    "target_type": "text_quote",
+                    "comment_text": "x",
+                    "block_index": 0,
+                },
                 headers=headers,
             )
             assert missing.status_code == 400
@@ -850,7 +982,8 @@ def test_comment_turn_and_auth_revocation_reject_bad_input(tmp_path):
             payload["users"][0]["enabled"] = True
             users_path.write_text(json.dumps(payload), encoding="utf-8")
             relog = await client.post(
-                "/api/auth/login", json={"username": "manager", "password": "s3cret-pass"}
+                "/api/auth/login",
+                json={"username": "manager", "password": "s3cret-pass"},
             )
             assert relog.status_code == 200
             payload["auth_enabled"] = False
@@ -890,7 +1023,10 @@ def test_turn_stream_history_switch_and_conflict(tmp_path):
                 yield event
 
     oc = _Recording(
-        [RunnerEvent(kind="session", cli_session_id="cli-oc"), RunnerEvent(kind="done", exit_code=0, text="")]
+        [
+            RunnerEvent(kind="session", cli_session_id="cli-oc"),
+            RunnerEvent(kind="done", exit_code=0, text=""),
+        ]
     )
     grok = _Recording([RunnerEvent(kind="done", exit_code=0, text="")])
     failing = _Recording([RunnerEvent(kind="done", exit_code=3, text="boom")])
@@ -908,10 +1044,17 @@ def test_turn_stream_history_switch_and_conflict(tmp_path):
     async def _run():
         async with _client(app) as client:
             token = (
-                await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+                await client.post(
+                    "/api/auth/login",
+                    json={"username": "manager", "password": "s3cret-pass"},
+                )
             ).json()["csrf_token"]
             headers = {"X-CSRF-Token": token}
-            project_id = allowlist.ProjectAllowlist([project]).projects_for_user(["*"])[0].project_id
+            project_id = (
+                allowlist.ProjectAllowlist([project])
+                .projects_for_user(["*"])[0]
+                .project_id
+            )
             session_id = (
                 await client.post(
                     "/api/sessions",
@@ -933,8 +1076,12 @@ def test_turn_stream_history_switch_and_conflict(tmp_path):
             )
             assert switched.status_code == 200
             assert grok.contexts[0].cli_session_id is None
-            assert all(item.get("raw_text") != "switch-me" for item in grok.contexts[0].history)
-            assert all(item.get("status") != "streaming" for item in grok.contexts[0].history)
+            assert all(
+                item.get("raw_text") != "switch-me" for item in grok.contexts[0].history
+            )
+            assert all(
+                item.get("status") != "streaming" for item in grok.contexts[0].history
+            )
         hold_app = server.create_app(
             store,
             auth.UserStore(users_path),
@@ -945,10 +1092,16 @@ def test_turn_stream_history_switch_and_conflict(tmp_path):
         )
         async with _client(hold_app) as client2, _client(hold_app) as client3:
             token2 = (
-                await client2.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+                await client2.post(
+                    "/api/auth/login",
+                    json={"username": "manager", "password": "s3cret-pass"},
+                )
             ).json()["csrf_token"]
             token3 = (
-                await client3.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+                await client3.post(
+                    "/api/auth/login",
+                    json={"username": "manager", "password": "s3cret-pass"},
+                )
             ).json()["csrf_token"]
             headers2 = {"X-CSRF-Token": token2}
             headers3 = {"X-CSRF-Token": token3}
@@ -1032,7 +1185,10 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
     storage = _wb_ns().load("storage")
     agy = _wb_ns().load("runners.agy_runner")
     base = _wb_ns().load("runners.base")
-    assert storage.derive_session_title("> MANAGER REVIEW rename me please") == "rename me please"
+    assert (
+        storage.derive_session_title("> MANAGER REVIEW rename me please")
+        == "rename me please"
+    )
     long_title = storage.derive_session_title("word " * 40)
     assert long_title.endswith("...")
     assert len(long_title) <= 60
@@ -1087,7 +1243,9 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
     assert agy.is_conversation_active(idle, denied_ids=set(), process_args=[]) is False
 
     monkeypatch.setenv("WORKBENCH_AGY_DENY_CONVERSATIONS", live)
-    agy.is_conversation_active = lambda cid, denied_ids=None, process_args=None: cid == live
+    agy.is_conversation_active = lambda cid, denied_ids=None, process_args=None: (
+        cid == live
+    )
     seen = {}
 
     async def fake_stream(argv, cwd, env, cancel_event, stdin_bytes=None, **kwargs):
@@ -1111,7 +1269,9 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
     resumed = asyncio.run(_resume())
     assert "cognitive-brain" in seen["argv"]
     assert seen["argv"][seen["argv"].index("--conversation") + 1] == idle
-    assert seen["stdin"] == b"next"
+    assert "--print" not in seen["argv"]
+    assert seen["argv"][-1] == "--print=next"
+    assert seen["stdin"] is None
     assert "".join(event.text for event in resumed if event.kind == "chunk") == "Hi"
 
     async def _blocked():
@@ -1167,16 +1327,27 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
         static_dir=STATIC,
         agy_lister=lister,
     )
-    server.is_conversation_active = lambda cid, denied_ids=None, process_args=None: cid == live
+    server.is_conversation_active = lambda cid, denied_ids=None, process_args=None: (
+        cid == live
+    )
 
     async def _http():
         async with _client(app) as client:
             token = (
-                await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+                await client.post(
+                    "/api/auth/login",
+                    json={"username": "manager", "password": "s3cret-pass"},
+                )
             ).json()["csrf_token"]
             headers = {"X-CSRF-Token": token}
-            project_id = allowlist.ProjectAllowlist([project]).projects_for_user(["*"])[0].project_id
-            listed = await client.get("/api/runners/agy/conversations?q=MVP", headers=headers)
+            project_id = (
+                allowlist.ProjectAllowlist([project])
+                .projects_for_user(["*"])[0]
+                .project_id
+            )
+            listed = await client.get(
+                "/api/runners/agy/conversations?q=MVP", headers=headers
+            )
             assert listed.status_code == 200
             assert listed.json()["conversations"][0]["conversation_id"] == idle
             created = await client.post(
@@ -1201,7 +1372,10 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
                 headers=headers,
             )
             assert second.status_code == 200
-            assert store.get_session(session_id, "manager")["title"] == "Plan the agy picker"
+            assert (
+                store.get_session(session_id, "manager")["title"]
+                == "Plan the agy picker"
+            )
             renamed = await client.patch(
                 f"/api/sessions/{session_id}",
                 json={"title": "Custom name"},
@@ -1251,7 +1425,10 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
             assert active.status_code == 409
             unknown = await client.post(
                 "/api/sessions/import-agy",
-                json={"project_id": project_id, "conversation_id": "abcd1234-idle-only"},
+                json={
+                    "project_id": project_id,
+                    "conversation_id": "abcd1234-idle-only",
+                },
                 headers=headers,
             )
             assert unknown.status_code == 404
@@ -1288,7 +1465,12 @@ def test_agy_ui_profile_sessions_and_idle_import(tmp_path, monkeypatch):
     ):
         assert marker in html
     assert "onclick=" not in html and "<script>" not in html and "style=" not in html
-    for marker in (".wb-bubble-user", ".wb-bubble-assistant", ".wb-sidebar", ".wb-composer-dock"):
+    for marker in (
+        ".wb-bubble-user",
+        ".wb-bubble-assistant",
+        ".wb-sidebar",
+        ".wb-composer-dock",
+    ):
         assert marker in css
     assert ".style." not in script
 
@@ -1317,7 +1499,12 @@ def test_cli_history_parses_agy_grok_and_opencode(tmp_path):
             [
                 json.dumps({"type": "system", "content": "skip me"}),
                 json.dumps({"type": "user", "content": "grok question"}),
-                json.dumps({"type": "assistant", "content": [{"type": "text", "text": "grok answer"}]}),
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "content": [{"type": "text", "text": "grok answer"}],
+                    }
+                ),
             ]
         )
     )
@@ -1335,7 +1522,9 @@ def test_cli_history_parses_agy_grok_and_opencode(tmp_path):
         encoding="utf-8",
     )
     (session_dir / "usage.json").write_text(
-        json.dumps({"session": {"inputTokens": 3, "outputTokens": 4, "totalTokens": 7}}),
+        json.dumps(
+            {"session": {"inputTokens": 3, "outputTokens": 4, "totalTokens": 7}}
+        ),
         encoding="utf-8",
     )
     found = history.find_grok_session_dir(tmp_path, "sess-12345678")
@@ -1353,7 +1542,11 @@ def test_cli_history_parses_agy_grok_and_opencode(tmp_path):
             },
             "messages": [
                 {"type": "user", "text": "oc question"},
-                {"type": "assistant", "text": "", "content": [{"type": "text", "text": "oc answer"}]},
+                {
+                    "type": "assistant",
+                    "text": "",
+                    "content": [{"type": "text", "text": "oc answer"}],
+                },
             ],
         }
     )
@@ -1370,7 +1563,25 @@ def test_cli_history_parses_agy_grok_and_opencode(tmp_path):
     )
     assert listed[0]["conversation_id"] == "ses_d8603ba05ffe"
     quota = history.parse_agy_usage(
-        {"command": {"data": {"groups": [{"name": "Gemini", "buckets": [{"name": "weekly", "remaining_fraction": 0.36, "window": "weekly", "reset_time": "later"}]}]}}}
+        {
+            "command": {
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini",
+                            "buckets": [
+                                {
+                                    "name": "weekly",
+                                    "remaining_fraction": 0.36,
+                                    "window": "weekly",
+                                    "reset_time": "later",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        }
     )
     assert quota[0]["remaining_percent"] == 36
     assert history.allowed_variant("agy-brain", "high")
@@ -1457,7 +1668,10 @@ def test_saved_history_and_model_choice_round_trip(tmp_path):
 
     async def _run():
         async with _client(app) as client:
-            good = await client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+            good = await client.post(
+                "/api/auth/login",
+                json={"username": "manager", "password": "s3cret-pass"},
+            )
             token = good.json()["csrf_token"]
             headers = {"X-CSRF-Token": token}
             project_id = allow.projects_for_user(["*"])[0].project_id
@@ -1475,7 +1689,10 @@ def test_saved_history_and_model_choice_round_trip(tmp_path):
             session_id = imported.json()["session"]["id"]
             detail = await client.get(f"/api/sessions/{session_id}")
             body = detail.json()
-            assert [turn["raw_text"] for turn in body["turns"]] == ["old question", "old answer"]
+            assert [turn["raw_text"] for turn in body["turns"]] == [
+                "old question",
+                "old answer",
+            ]
             assert body["session"]["model"] == "grok-4.7"
             assert body["session"]["variant"] == "medium"
             assert body["cli_usage"]["total"] == 17
@@ -1484,14 +1701,24 @@ def test_saved_history_and_model_choice_round_trip(tmp_path):
             assert len(again.json()["turns"]) == 2
             applied = await client.post(
                 "/api/account/model",
-                json={"runner": "grok-brain", "session_id": session_id, "model": "grok-4.5", "variant": "high"},
+                json={
+                    "runner": "grok-brain",
+                    "session_id": session_id,
+                    "model": "grok-4.5",
+                    "variant": "high",
+                },
                 headers=headers,
             )
             assert applied.status_code == 200
             assert applied.json()["session"]["model"] == "grok-4.5"
             bad_model = await client.post(
                 "/api/account/model",
-                json={"runner": "grok-brain", "session_id": session_id, "model": "has space", "variant": ""},
+                json={
+                    "runner": "grok-brain",
+                    "session_id": session_id,
+                    "model": "has space",
+                    "variant": "",
+                },
                 headers=headers,
             )
             assert bad_model.status_code == 400
@@ -1570,7 +1797,9 @@ def test_websocket_keeps_one_subscription(tmp_path):
         return json.loads(message["text"])
 
     with TestClient(app) as client:
-        good = client.post("/api/auth/login", json={"username": "manager", "password": "s3cret-pass"})
+        good = client.post(
+            "/api/auth/login", json={"username": "manager", "password": "s3cret-pass"}
+        )
         assert good.status_code == 200
         project_id = allow.projects_for_user(["*"])[0].project_id
         headers = {"X-CSRF-Token": good.json()["csrf_token"]}
@@ -1599,8 +1828,12 @@ def test_websocket_keeps_one_subscription(tmp_path):
                 if item is None:
                     break
                 frames.append(item)
-            assert [item.get("text") for item in frames if item.get("type") == "chunk"] == ["once"]
-            assert [item.get("type") for item in frames if item.get("type") == "done"] == ["done"]
+            assert [
+                item.get("text") for item in frames if item.get("type") == "chunk"
+            ] == ["once"]
+            assert [
+                item.get("type") for item in frames if item.get("type") == "done"
+            ] == ["done"]
             ws.send_json({"type": "resume", "session_id": session_b})
             assert ws.receive_json()["type"] == "snapshot"
             assert hub.subscriber_count(session_a) == 0
@@ -1610,3 +1843,347 @@ def test_websocket_keeps_one_subscription(tmp_path):
             assert quiet is None or quiet.get("type") != "chunk"
     store.close()
 
+
+def test_agy_parser_extracts_real_stream_json_shape():
+    """Real agy stream-json uses event, step_update.text_delta, and result.response."""
+    agy = _wb_ns().load("runners.agy_runner")
+    parser = agy.AgyEventParser()
+    cid = "2ba57591-1cf2-43bd-a355-957b2a863074"
+    objs = [
+        {"event": "init", "conversation_id": cid, "init": {"cwd": "/tmp"}},
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": cid,
+                "state": "ACTIVE",
+                "text_delta": "pong",
+            },
+        },
+        {
+            "event": "step_update",
+            "step_update": {"state": "DONE", "text_delta": "\n"},
+        },
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": cid,
+                "status": "SUCCESS",
+                "response": "pong\n",
+            },
+        },
+    ]
+    events = []
+    for obj in objs:
+        events.extend(agy.parse_agy_line(json.dumps(obj), parser))
+    assert any(
+        event.kind == "session" and event.cli_session_id == cid for event in events
+    )
+    assert "".join(event.text for event in events if event.kind == "chunk") == "pong\n"
+
+
+def test_agy_stream_turn_attaches_prompt_to_print_flag(tmp_path, monkeypatch):
+    """The prompt rides --print=<prompt>; stdin stays unused."""
+    agy = _wb_ns().load("runners.agy_runner")
+    base = _wb_ns().load("runners.base")
+    seen = {}
+
+    async def fake_stream(argv, cwd, env, cancel_event, stdin_bytes=None, **kwargs):
+        """Capture argv and emit one real-shape text delta."""
+        seen["argv"] = list(argv)
+        seen["stdin"] = stdin_bytes
+        line = {"event": "step_update", "step_update": {"text_delta": "pong"}}
+        yield base.RunnerEvent(kind="chunk", text=json.dumps(line) + "\n")
+        yield base.RunnerEvent(kind="done", exit_code=0, text="")
+
+    monkeypatch.setattr(agy, "stream_subprocess_lines", fake_stream)
+    runner = agy.AgyBrainRunner(executable="agy", ui_agent_available=False)
+    context = base.RunnerContext("s", "proj", tmp_path, None, [])
+
+    async def _run():
+        """Collect one fake agy turn."""
+        return [
+            event
+            async for event in runner.stream_turn("next", context, asyncio.Event())
+        ]
+
+    events = asyncio.run(_run())
+    argv = seen["argv"]
+    assert "--print" not in argv
+    assert argv[-1] == "--print=next"
+    assert argv.index("--output-format") < argv.index("--print=next")
+    assert seen["stdin"] is None
+    assert "".join(event.text for event in events if event.kind == "chunk") == "pong"
+
+
+def test_agy_stream_turn_rejects_oversized_argv_prompt(tmp_path, monkeypatch):
+    """A prompt over the argv ceiling errors before any spawn."""
+    agy = _wb_ns().load("runners.agy_runner")
+    base = _wb_ns().load("runners.base")
+    called = []
+
+    async def fake_stream(argv, cwd, env, cancel_event, stdin_bytes=None, **kwargs):
+        """Record spawns so the guard can be proven to fire first."""
+        called.append(list(argv))
+        yield base.RunnerEvent(kind="done", exit_code=0, text="")
+
+    monkeypatch.setattr(agy, "stream_subprocess_lines", fake_stream)
+    runner = agy.AgyBrainRunner(executable="agy", ui_agent_available=False)
+    context = base.RunnerContext("s", "proj", tmp_path, None, [])
+
+    async def _run():
+        """Collect the oversized-prompt turn."""
+        return [
+            event
+            async for event in runner.stream_turn(
+                "x" * 100_001, context, asyncio.Event()
+            )
+        ]
+
+    events = asyncio.run(_run())
+    assert called == []
+    assert len(events) == 1
+    assert events[0].kind == "error"
+    assert events[0].exit_code == 22
+
+
+def _wb_test_app(tmp_path, runner_events):
+    """Build a sync-client app with a scripted runner."""
+    allowlist, auth, clock, _, server, RunnerEvent, _ = _wb_modules()
+    project = tmp_path / "repo"
+    project.mkdir(exist_ok=True)
+    users_path = tmp_path / "users.json"
+    _write_users(users_path, "s3cret-pass", [str(project)])
+    fixed = clock.FixedClock(1_700_000_000_000)
+    store = _wb_ns().load("storage").WorkbenchStore(tmp_path / "wb.sqlite", fixed)
+    allow = allowlist.ProjectAllowlist([project])
+    runner = _ScriptedRunner(
+        [RunnerEvent(kind=kind, **fields) for kind, fields in runner_events]
+    )
+    app = server.create_app(
+        store,
+        auth.UserStore(users_path),
+        allow,
+        {"oc-brain": runner},
+        fixed,
+        static_dir=STATIC,
+        composer_dir=ROOT / "tools" / "prompt-composer",
+    )
+    return app, allow, store
+
+
+def test_https_responses_carry_hsts(tmp_path):
+    """Direct HTTPS and HTTPS-first proxy chains get HSTS; HTTP-first chains do not."""
+    from starlette.testclient import TestClient
+
+    app, _allow, store = _wb_test_app(tmp_path, [])
+    with TestClient(app) as client:
+        for proto in ("https", "HTTPS", "https, http", "https, https"):
+            res = client.get("/", headers={"x-forwarded-proto": proto})
+            assert res.status_code == 200
+            assert res.headers.get("strict-transport-security", "").startswith(
+                "max-age="
+            )
+        err = client.get("/api/auth/me", headers={"x-forwarded-proto": "https, http"})
+        assert err.status_code == 401
+        assert err.headers.get("strict-transport-security", "").startswith("max-age=")
+        for headers in (
+            {},
+            {"x-forwarded-proto": "http"},
+            {"x-forwarded-proto": "http, https"},
+        ):
+            plain = client.get("/", headers=headers)
+            assert "strict-transport-security" not in plain.headers
+    with TestClient(app, base_url="https://testserver") as direct_https:
+        direct = direct_https.get("/")
+        assert direct.status_code == 200
+        assert direct.headers.get("strict-transport-security", "").startswith(
+            "max-age="
+        )
+    store.close()
+
+
+def test_turn_finish_log_counts_characters_and_chunks(tmp_path, monkeypatch):
+    """turn_finish records true character and chunk counts."""
+    from starlette.testclient import TestClient
+
+    monkeypatch.setenv("WORKBENCH_LOG", str(tmp_path / "wb.log"))
+    app, allow, store = _wb_test_app(
+        tmp_path,
+        [
+            ("chunk", {"text": "hello "}),
+            ("chunk", {"text": "world"}),
+            ("done", {"exit_code": 0}),
+        ],
+    )
+    with TestClient(app) as client:
+        good = client.post(
+            "/api/auth/login", json={"username": "manager", "password": "s3cret-pass"}
+        )
+        assert good.status_code == 200
+        headers = {"X-CSRF-Token": good.json()["csrf_token"]}
+        project_id = allow.projects_for_user(["*"])[0].project_id
+        created = client.post(
+            "/api/sessions",
+            json={"project_id": project_id, "runner": "oc-brain"},
+            headers=headers,
+        )
+        assert created.status_code == 201
+        session_id = created.json()["session"]["id"]
+        streamed = client.post(
+            f"/api/sessions/{session_id}/turns",
+            json={"prompt": "hi"},
+            headers=headers,
+        )
+        assert streamed.status_code == 200
+    store.close()
+    entries = [
+        json.loads(line)
+        for line in (tmp_path / "wb.log").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    finish = [entry for entry in entries if entry.get("event") == "turn_finish"]
+    assert finish
+    assert finish[-1]["chars"] == 11
+    assert finish[-1]["chunks"] == 2
+
+
+def test_uvicorn_websocket_transport_available():
+    """Uvicorn ws='auto' resolves a real protocol class backed by wsproto."""
+    import importlib
+
+    import uvicorn
+
+    importlib.import_module("uvicorn.protocols.websockets.wsproto_impl")
+    config = uvicorn.Config(app=lambda *args: None, ws="auto")
+    config.load()
+    assert config.ws_protocol_class is not None, (
+        "no uvicorn websocket implementation resolved; install wsproto"
+    )
+
+
+def test_agy_parser_nested_ids_result_only_and_whitespace_dedup():
+    """Nested ids survive empty top-level fields, empty deltas do not pollute, and whitespace-variant results dedup."""
+    agy = _wb_ns().load("runners.agy_runner")
+    cid = "2ba57591-1cf2-43bd-a355-957b2a863074"
+
+    # Nested-only conversation_id with empty top-level sessionId and empty earlier nested id.
+    parser_nested = agy.AgyEventParser()
+    nested_events = agy.parse_agy_line(
+        json.dumps(
+            {
+                "event": "result",
+                "sessionId": "",
+                "step_update": {"conversation_id": "", "text_delta": ""},
+                "result": {
+                    "conversation_id": cid,
+                    "status": "SUCCESS",
+                    "response": "only-result",
+                },
+            }
+        ),
+        parser_nested,
+    )
+    assert any(
+        ev.kind == "session" and ev.cli_session_id == cid for ev in nested_events
+    )
+    assert [ev.text for ev in nested_events if ev.kind == "chunk"] == ["only-result"]
+
+    # Empty step_update.text_delta emits zero chunks and does not block fallback text.
+    parser_empty = agy.AgyEventParser()
+    empty_events = agy.parse_agy_line(
+        json.dumps(
+            {
+                "event": "step_update",
+                "step_update": {"state": "DONE", "text_delta": ""},
+            }
+        ),
+        parser_empty,
+    )
+    assert [ev for ev in empty_events if ev.kind == "chunk"] == []
+
+    # Whitespace difference between streamed deltas and result.response does not duplicate text.
+    for delta_text, result_text in (("pong", "pong\n"), ("pong\n", "pong")):
+        parser_dup = agy.AgyEventParser()
+        evs = []
+        evs.extend(
+            agy.parse_agy_line(
+                json.dumps(
+                    {
+                        "event": "step_update",
+                        "step_update": {"state": "ACTIVE", "text_delta": delta_text},
+                    }
+                ),
+                parser_dup,
+            )
+        )
+        evs.extend(
+            agy.parse_agy_line(
+                json.dumps(
+                    {
+                        "event": "result",
+                        "result": {"status": "SUCCESS", "response": result_text},
+                    }
+                ),
+                parser_dup,
+            )
+        )
+        assert "".join(ev.text for ev in evs if ev.kind == "chunk") == delta_text
+
+
+def test_agy_stream_turn_argv_boundaries_and_nul_rejection(tmp_path, monkeypatch):
+    """Exact 100_000-byte and flag-like prompts pass; NUL bytes and UTF-8 byte overflows fail before spawn; history rebuilds stay capped at 32_000 chars."""
+    agy = _wb_ns().load("runners.agy_runner")
+    base = _wb_ns().load("runners.base")
+    spawned = []
+
+    async def fake_stream(argv, cwd, env, cancel_event, stdin_bytes=None, **kwargs):
+        """Record argv and emit a clean done event."""
+        spawned.append(list(argv))
+        yield base.RunnerEvent(kind="done", exit_code=0, text="")
+
+    monkeypatch.setattr(agy, "stream_subprocess_lines", fake_stream)
+    runner = agy.AgyBrainRunner(executable="agy", ui_agent_available=False)
+
+    async def _collect(prompt_text, history=None):
+        """Run one turn and return collected RunnerEvent instances."""
+        ctx = base.RunnerContext("s", "proj", tmp_path, None, history or [])
+        return [
+            ev async for ev in runner.stream_turn(prompt_text, ctx, asyncio.Event())
+        ]
+
+    # NUL byte rejected before spawn.
+    nul_events = asyncio.run(_collect("hi\x00there"))
+    assert spawned == []
+    assert len(nul_events) == 1
+    assert nul_events[0].kind == "error" and nul_events[0].exit_code == 22
+
+    # Multi-byte UTF-8: 50,001 chars == 100,002 bytes > 100,000 byte limit.
+    utf8_events = asyncio.run(_collect("آ" * 50_001))
+    assert spawned == []
+    assert len(utf8_events) == 1
+    assert utf8_events[0].kind == "error" and utf8_events[0].exit_code == 22
+
+    # History + prompt: build_bounded_transcript_prompt caps the rebuilt
+    # payload at its last 32_000 chars, so this spawns truncated, never oversized.
+    hist_events = asyncio.run(
+        _collect(
+            "p" * 99_950,
+            history=[{"role": "user", "raw_text": "prior context " * 10}],
+        )
+    )
+    assert len(spawned) == 1
+    assert spawned[-1][-1] == "--print=" + ("p" * 32_000)
+    assert hist_events[-1].kind == "done"
+    spawned.clear()
+
+    # Exact 100,000-byte boundary succeeds.
+    exact_events = asyncio.run(_collect("x" * 100_000))
+    assert len(spawned) == 1
+    assert spawned[-1][-1] == "--print=" + ("x" * 100_000)
+    assert exact_events[-1].kind == "done"
+
+    # Flag-like prompt remains bound to --print=<prompt>.
+    flag_events = asyncio.run(_collect("--help"))
+    assert len(spawned) == 2
+    assert spawned[-1][-1] == "--print=--help"
+    assert flag_events[-1].kind == "done"

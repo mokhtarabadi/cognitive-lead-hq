@@ -155,6 +155,58 @@ def _security(response: Response, path: str) -> Response:
     return response
 
 
+def _is_effective_https(scope: dict) -> bool:
+    """Return True when the direct ASGI scheme or leftmost X-Forwarded-Proto hop is HTTPS."""
+    # Direct TLS termination populates ASGI scope["scheme"] == "https".
+    if str(scope.get("scheme") or "").strip().lower() == "https":
+        return True
+    # Behind chained proxies (Cloudflare -> Caddy -> uvicorn), the leftmost
+    # non-empty X-Forwarded-Proto value identifies the client-facing hop.
+    for raw_key, raw_value in scope.get("headers") or []:
+        if raw_key.lower() == b"x-forwarded-proto":
+            first_hop = raw_value.split(b",", 1)[0].strip().lower()
+            if first_hop:
+                return first_hop == b"https"
+    return False
+
+
+class _HstsMiddleware:
+    """Add HSTS only when the effective scheme is HTTPS, direct or forwarded."""
+
+    def __init__(self, app) -> None:
+        """Wrap one ASGI app."""
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        """Pass the request through, adding HSTS to HTTPS responses."""
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        if not _is_effective_https(scope):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_hsts(message) -> None:
+            """Append HSTS to the response start message."""
+            if message.get("type") == "http.response.start":
+                kept = [
+                    (key, value)
+                    for key, value in message.get("headers", [])
+                    if key.lower() != b"strict-transport-security"
+                ]
+                kept.append(
+                    (
+                        b"strict-transport-security",
+                        b"max-age=31536000; includeSubDomains",
+                    )
+                )
+                message = dict(message)
+                message["headers"] = kept
+            await send(message)
+
+        await self.app(scope, receive, send_with_hsts)
+
+
 def _json(payload: dict, status: int = 200, path: str = "/api/") -> JSONResponse:
     return _security(JSONResponse(payload, status_code=status), path)
 
@@ -202,7 +254,9 @@ async def _body(request: Request) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def _require(request: Request, state: WorkbenchState, mutate: bool) -> tuple[dict | None, JSONResponse | None]:
+def _require(
+    request: Request, state: WorkbenchState, mutate: bool
+) -> tuple[dict | None, JSONResponse | None]:
     """Return the profile, or a 401/403 response."""
     row = _auth_row(request, state)
     if row is None:
@@ -211,7 +265,9 @@ def _require(request: Request, state: WorkbenchState, mutate: bool) -> tuple[dic
     if profile is None:
         state.store.delete_auth_session(row["token_hash"])
         return None, _json({"error": "unauthenticated"}, 401)
-    if mutate and not verify_csrf(row["csrf_token"], request.headers.get("x-csrf-token")):
+    if mutate and not verify_csrf(
+        row["csrf_token"], request.headers.get("x-csrf-token")
+    ):
         return None, _json({"error": "csrf"}, 403)
     return profile, None
 
@@ -275,10 +331,16 @@ def load_saved_history(runner: str, cli_session_id: str) -> dict:
     home = Path.home()
     if runner == "agy-brain":
         return _history.read_agy_transcript(
-            home / ".gemini" / "antigravity-cli" / "conversations" / f"{cli_session_id}.db"
+            home
+            / ".gemini"
+            / "antigravity-cli"
+            / "conversations"
+            / f"{cli_session_id}.db"
         )
     if runner == "grok-brain":
-        found = _history.find_grok_session_dir(home / ".grok" / "sessions", cli_session_id)
+        found = _history.find_grok_session_dir(
+            home / ".grok" / "sessions", cli_session_id
+        )
         if found is None:
             empty["note"] = "conversation file is missing"
             return empty
@@ -351,7 +413,9 @@ def _probe_account() -> dict:
 
     def run(argv: list[str], timeout: int) -> str:
         try:
-            proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+            proc = subprocess.run(
+                argv, capture_output=True, text=True, timeout=timeout, check=False
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"error: {exc}"
         if proc.returncode != 0:
@@ -369,7 +433,11 @@ def _probe_account() -> dict:
         if line.strip().startswith(("*", "-")) and "grok-" in line
     ]
     oc_text = run(["opencode", "models"], 25)
-    oc_models = [line.strip() for line in oc_text.splitlines() if "/" in line and " " not in line.strip()]
+    oc_models = [
+        line.strip()
+        for line in oc_text.splitlines()
+        if "/" in line and " " not in line.strip()
+    ]
     quota: list[dict] = []
     quota_note = ""
     usage_text = run(["agy", "usage", "--json"], 20)
@@ -386,9 +454,18 @@ def _probe_account() -> dict:
         "quota_note": quota_note,
         "context_note": window_note,
         "runners": {
-            "agy-brain": {"models": agy_models, "variants": ["", "low", "medium", "high", "xhigh", "max"]},
-            "grok-brain": {"models": grok_models, "variants": ["", "low", "medium", "high"]},
-            "oc-brain": {"models": oc_models, "variants": ["", "low", "medium", "high", "max"]},
+            "agy-brain": {
+                "models": agy_models,
+                "variants": ["", "low", "medium", "high", "xhigh", "max"],
+            },
+            "grok-brain": {
+                "models": grok_models,
+                "variants": ["", "low", "medium", "high"],
+            },
+            "oc-brain": {
+                "models": oc_models,
+                "variants": ["", "low", "medium", "high", "max"],
+            },
         },
     }
 
@@ -456,9 +533,15 @@ def create_app(
             csrf,
         )
         response = _json(
-            {"username": username, "role": user.get("role") or "viewer", "csrf_token": csrf}
+            {
+                "username": username,
+                "role": user.get("role") or "viewer",
+                "csrf_token": csrf,
+            }
         )
-        secure = state.secure_cookies or request.headers.get("x-forwarded-proto") == "https"
+        secure = (
+            state.secure_cookies or request.headers.get("x-forwarded-proto") == "https"
+        )
         response.set_cookie(
             "wb_session",
             raw,
@@ -499,7 +582,12 @@ def create_app(
             return error or _json({"error": "unauthenticated"}, 401)
         visible = state.allowlist.projects_for_user(profile["allowed_projects"])
         return _json(
-            {"projects": [{"project_id": item.project_id, "name": item.name} for item in visible]}
+            {
+                "projects": [
+                    {"project_id": item.project_id, "name": item.name}
+                    for item in visible
+                ]
+            }
         )
 
     async def sessions_collection(request: Request) -> JSONResponse:
@@ -512,7 +600,10 @@ def create_app(
         if error is not None or profile is None:
             return error or _json({"error": "unauthenticated"}, 401)
         project_id = request.query_params.get("project_id") or ""
-        if state.allowlist.resolve_project_id(project_id, profile["allowed_projects"]) is None:
+        if (
+            state.allowlist.resolve_project_id(project_id, profile["allowed_projects"])
+            is None
+        ):
             return _json({"error": "forbidden_project"}, 403)
         rows = state.store.list_sessions(profile["username"], project_id)
         return _json({"sessions": rows})
@@ -524,12 +615,17 @@ def create_app(
         body = await _body(request)
         project_id = str(body.get("project_id") or "")
         runner = str(body.get("runner") or "")
-        if state.allowlist.resolve_project_id(project_id, profile["allowed_projects"]) is None:
+        if (
+            state.allowlist.resolve_project_id(project_id, profile["allowed_projects"])
+            is None
+        ):
             return _json({"error": "forbidden_project"}, 403)
         if runner not in state.runners:
             return _json({"error": "unknown_runner"}, 400)
         title = str(body.get("title") or "New session")
-        created = state.store.create_session(profile["username"], project_id, runner, title)
+        created = state.store.create_session(
+            profile["username"], project_id, runner, title
+        )
         pref = state.store.get_runner_pref(profile["username"], runner)
         if pref["model"] or pref["variant"]:
             updated = state.store.set_session_model(
@@ -537,14 +633,27 @@ def create_app(
             )
             if updated is not None:
                 created = updated
-        _log.log("session_created", username=profile["username"], session_id=created["id"], runner=runner, project_id=project_id)
+        _log.log(
+            "session_created",
+            username=profile["username"],
+            session_id=created["id"],
+            runner=runner,
+            project_id=project_id,
+        )
         return _json({"session": created}, 201)
 
-    def _owned(profile: dict, session_id: str) -> tuple[dict | None, JSONResponse | None]:
+    def _owned(
+        profile: dict, session_id: str
+    ) -> tuple[dict | None, JSONResponse | None]:
         row = state.store.get_session(session_id, profile["username"])
         if row is None:
             return None, _json({"error": "not_found"}, 404)
-        if state.allowlist.resolve_project_id(row["project_id"], profile["allowed_projects"]) is None:
+        if (
+            state.allowlist.resolve_project_id(
+                row["project_id"], profile["allowed_projects"]
+            )
+            is None
+        ):
             return None, _json({"error": "forbidden_project"}, 403)
         return row, None
 
@@ -565,7 +674,9 @@ def create_app(
         title = str(body.get("title") or "").strip()
         if not title or len(title) > 120:
             return _json({"error": "invalid_title"}, 400)
-        updated = state.store.rename_session(session["id"], profile["username"], title, custom=True)
+        updated = state.store.rename_session(
+            session["id"], profile["username"], title, custom=True
+        )
         if updated is None:
             return _json({"error": "not_found"}, 404)
         return _json({"session": updated})
@@ -600,7 +711,10 @@ def create_app(
         body = await _body(request)
         project_id = str(body.get("project_id") or "")
         conversation_id = str(body.get("conversation_id") or "").strip()
-        if state.allowlist.resolve_project_id(project_id, profile["allowed_projects"]) is None:
+        if (
+            state.allowlist.resolve_project_id(project_id, profile["allowed_projects"])
+            is None
+        ):
             return _json({"error": "forbidden_project"}, 403)
         if not validate_conversation_id(conversation_id):
             return _json({"error": "invalid_conversation"}, 400)
@@ -612,7 +726,10 @@ def create_app(
             rows = await state.agy_lister(executable)
         except Exception:
             return _json({"error": "agy_unavailable"}, 503)
-        match = next((item for item in rows if item.get("conversation_id") == conversation_id), None)
+        match = next(
+            (item for item in rows if item.get("conversation_id") == conversation_id),
+            None,
+        )
         if match is None:
             return _json({"error": "conversation_not_found"}, 404)
         if match.get("active"):
@@ -622,7 +739,10 @@ def create_app(
         )
         if existing is not None:
             return _json({"session": existing})
-        title = str(body.get("title") or match.get("title") or "New session").strip() or "New session"
+        title = (
+            str(body.get("title") or match.get("title") or "New session").strip()
+            or "New session"
+        )
         if len(title) > 120:
             title = title[:117].rstrip() + "..."
         created = state.store.create_session(
@@ -654,21 +774,30 @@ def create_app(
         if not state.store.list_turns(session["id"]) and session.get("cli_session_id"):
             try:
                 loaded = await asyncio.to_thread(
-                    state.history_loader, session["runner"], str(session["cli_session_id"])
+                    state.history_loader,
+                    session["runner"],
+                    str(session["cli_session_id"]),
                 )
             except Exception as exc:
-                loaded = {"turns": [], "note": f"history load failed: {type(exc).__name__}"}
+                loaded = {
+                    "turns": [],
+                    "note": f"history load failed: {type(exc).__name__}",
+                }
             if not isinstance(loaded, dict):
                 loaded = {"turns": [], "note": "history load failed"}
             history_note = str(loaded.get("note") or "")
-            cli_usage = loaded.get("usage") if isinstance(loaded.get("usage"), dict) else {}
+            cli_usage = (
+                loaded.get("usage") if isinstance(loaded.get("usage"), dict) else {}
+            )
             for item in loaded.get("turns") or []:
                 role = str(item.get("role") or "")
                 text = str(item.get("text") or "")
                 if role in {"user", "assistant"} and text:
                     state.store.add_turn(session["id"], role, text, "done")
             if cli_usage or history_note:
-                state.usage_notes[(session["runner"], str(session["cli_session_id"]))] = (
+                state.usage_notes[
+                    (session["runner"], str(session["cli_session_id"]))
+                ] = (
                     history_note,
                     cli_usage,
                 )
@@ -681,7 +810,9 @@ def create_app(
                 )
                 if refreshed is not None:
                     session = refreshed
-        remembered = state.usage_notes.get((session["runner"], str(session.get("cli_session_id") or "")))
+        remembered = state.usage_notes.get(
+            (session["runner"], str(session.get("cli_session_id") or ""))
+        )
         if remembered and not cli_usage:
             history_note, cli_usage = remembered
         turns = []
@@ -712,7 +843,9 @@ def create_app(
         runner_name = str(body.get("runner") or session["runner"])
         if runner_name not in state.runners:
             return _json({"error": "unknown_runner"}, 400)
-        project = state.allowlist.resolve_project_id(session["project_id"], profile["allowed_projects"])
+        project = state.allowlist.resolve_project_id(
+            session["project_id"], profile["allowed_projects"]
+        )
         if project is None:
             return _json({"error": "forbidden_project"}, 403)
         comment_ids = body.get("comment_ids") or []
@@ -733,7 +866,9 @@ def create_app(
             _log.log("turn_rejected", session_id=session["id"], error="empty_prompt")
             return _json({"error": "empty_prompt"}, 400)
         if session["id"] in state.active:
-            _log.log("turn_rejected", session_id=session["id"], error="already_streaming")
+            _log.log(
+                "turn_rejected", session_id=session["id"], error="already_streaming"
+            )
             return _json({"error": "already_streaming"}, 409)
         prior_history = state.store.list_turns(session["id"])
         if runner_name != session["runner"]:
@@ -748,7 +883,9 @@ def create_app(
             and effective_cli_session_id
             and is_conversation_active(str(effective_cli_session_id))
         ):
-            _log.log("turn_rejected", session_id=session["id"], error="conversation_active")
+            _log.log(
+                "turn_rejected", session_id=session["id"], error="conversation_active"
+            )
             return _json({"error": "conversation_active"}, 409)
         current_title = str(session.get("title") or "")
         if (
@@ -765,7 +902,9 @@ def create_app(
         state.active.add(session["id"])
         user_turn = state.store.add_turn(session["id"], "user", prompt, "done")
         if comment_ids:
-            state.store.mark_comments_sent(session["id"], [str(item) for item in comment_ids], user_turn["id"])
+            state.store.mark_comments_sent(
+                session["id"], [str(item) for item in comment_ids], user_turn["id"]
+            )
         assistant = state.store.add_turn(session["id"], "assistant", "", "streaming")
 
         queue = state.turn_hub.subscribe(session["id"])
@@ -808,43 +947,79 @@ def create_app(
                         history=len(prior_history),
                     )
                     try:
-                        async for event in state.runners[runner_name].stream_turn(prompt, context, cancel_event):
+                        async for event in state.runners[runner_name].stream_turn(
+                            prompt, context, cancel_event
+                        ):
                             if cancel_event.is_set():
                                 status = "cancelled"
                                 break
                             if event.kind == "session" and event.cli_session_id:
-                                state.store.update_cli_session_id(session["id"], event.cli_session_id)
+                                state.store.update_cli_session_id(
+                                    session["id"], event.cli_session_id
+                                )
                             elif event.kind == "chunk":
                                 chunks.append(event.text)
                                 if len(chunks) % 12 == 0:
                                     state.store.update_turn_result(
-                                        assistant["id"], "".join(chunks), "streaming", None, None
+                                        assistant["id"],
+                                        "".join(chunks),
+                                        "streaming",
+                                        None,
+                                        None,
                                     )
-                                state.turn_hub.publish(session["id"], {"type": "chunk", "text": event.text})
+                                state.turn_hub.publish(
+                                    session["id"], {"type": "chunk", "text": event.text}
+                                )
                             elif event.kind == "error":
-                                status = "cancelled" if event.exit_code == 130 else "error"
+                                status = (
+                                    "cancelled" if event.exit_code == 130 else "error"
+                                )
                                 exit_code = event.exit_code or 1
                                 error_message = event.text
-                                _log.log("turn_error", session_id=session["id"], exit_code=exit_code, message=event.text)
+                                _log.log(
+                                    "turn_error",
+                                    session_id=session["id"],
+                                    exit_code=exit_code,
+                                    message=event.text,
+                                )
                                 state.turn_hub.publish(
                                     session["id"],
-                                    {"type": "error", "message": event.text, "exit_code": exit_code},
+                                    {
+                                        "type": "error",
+                                        "message": event.text,
+                                        "exit_code": exit_code,
+                                    },
                                 )
                                 break
                             elif event.kind == "done":
-                                exit_code = event.exit_code if event.exit_code is not None else 0
+                                exit_code = (
+                                    event.exit_code
+                                    if event.exit_code is not None
+                                    else 0
+                                )
                                 if exit_code not in (0, None):
                                     status = "error"
-                                    error_message = event.text or f"runner exited with code {exit_code}"
+                                    error_message = (
+                                        event.text
+                                        or f"runner exited with code {exit_code}"
+                                    )
                                     state.turn_hub.publish(
                                         session["id"],
-                                        {"type": "error", "message": error_message, "exit_code": exit_code},
+                                        {
+                                            "type": "error",
+                                            "message": error_message,
+                                            "exit_code": exit_code,
+                                        },
                                     )
                     except Exception as exc:
                         status = "error"
                         exit_code = 1
                         error_message = f"{type(exc).__name__}: {exc}"
-                        _log.log("turn_exception", session_id=session["id"], message=error_message)
+                        _log.log(
+                            "turn_exception",
+                            session_id=session["id"],
+                            message=error_message,
+                        )
                         state.turn_hub.publish(
                             session["id"],
                             {"type": "error", "message": error_message, "exit_code": 1},
@@ -854,19 +1029,28 @@ def create_app(
                         session_id=session["id"],
                         status=status,
                         exit_code=exit_code,
-                        chars=len(chunks),
+                        chars=sum(len(chunk) for chunk in chunks),
+                        chunks=len(chunks),
                     )
                     if status == "error" and comment_ids:
                         state.store.restore_comments_pending(
                             session["id"], [str(item) for item in comment_ids]
                         )
                     state.store.update_turn_result(
-                        assistant["id"], "".join(chunks), status, exit_code, error_message
+                        assistant["id"],
+                        "".join(chunks),
+                        status,
+                        exit_code,
+                        error_message,
                     )
                     if status == "done":
                         state.turn_hub.publish(
                             session["id"],
-                            {"type": "done", "turn_id": assistant["id"], "exit_code": exit_code},
+                            {
+                                "type": "done",
+                                "turn_id": assistant["id"],
+                                "exit_code": exit_code,
+                            },
                         )
                     elif status == "cancelled":
                         state.turn_hub.publish(
@@ -957,7 +1141,9 @@ def create_app(
         session, owned_error = _owned(profile, request.path_params["session_id"])
         if owned_error is not None or session is None:
             return owned_error or _json({"error": "not_found"}, 404)
-        removed = state.store.delete_comment(session["id"], request.path_params["comment_id"])
+        removed = state.store.delete_comment(
+            session["id"], request.path_params["comment_id"]
+        )
         if not removed:
             return _json({"error": "not_found"}, 404)
         return _json({"ok": True})
@@ -1025,7 +1211,10 @@ def create_app(
         project_id = str(body.get("project_id") or "")
         runner = str(body.get("runner") or "")
         conversation_id = str(body.get("conversation_id") or "").strip()
-        if state.allowlist.resolve_project_id(project_id, profile["allowed_projects"]) is None:
+        if (
+            state.allowlist.resolve_project_id(project_id, profile["allowed_projects"])
+            is None
+        ):
             return _json({"error": "forbidden_project"}, 403)
         if runner not in state.runners:
             return _json({"error": "unknown_runner"}, 400)
@@ -1070,7 +1259,9 @@ def create_app(
         query = (request.query_params.get("q") or "").strip().lower()
         try:
             if runner == "agy-brain":
-                rows = await state.agy_lister(getattr(state.runners.get("agy-brain"), "executable", "agy"))
+                rows = await state.agy_lister(
+                    getattr(state.runners.get("agy-brain"), "executable", "agy")
+                )
             else:
                 rows = await asyncio.to_thread(_list_cli_rows, runner)
         except Exception:
@@ -1098,7 +1289,8 @@ def create_app(
             state.account_cache = (now, payload)
             payload = dict(payload)
         prefs = {
-            name: state.store.get_runner_pref(profile["username"], name) for name in state.runners
+            name: state.store.get_runner_pref(profile["username"], name)
+            for name in state.runners
         }
         payload["preferences"] = prefs
         return _json(payload)
@@ -1120,12 +1312,16 @@ def create_app(
             return _json({"error": "invalid_variant"}, 400)
         if body.get("apply_all"):
             state.store.set_runner_pref(profile["username"], runner, model, variant)
-            count = state.store.apply_model_to_runner(profile["username"], runner, model, variant)
+            count = state.store.apply_model_to_runner(
+                profile["username"], runner, model, variant
+            )
             return _json({"ok": True, "updated": count})
         session, owned_error = _owned(profile, str(body.get("session_id") or ""))
         if owned_error is not None or session is None:
             return owned_error or _json({"error": "not_found"}, 404)
-        updated = state.store.set_session_model(session["id"], profile["username"], model, variant)
+        updated = state.store.set_session_model(
+            session["id"], profile["username"], model, variant
+        )
         return _json({"session": updated})
 
     async def live_socket(websocket: WebSocket) -> None:
@@ -1175,7 +1371,13 @@ def create_app(
                 if kind == "resume" and session_id:
                     session, _owned_error = _owned(profile, session_id)
                     if session is None:
-                        await send({"type": "error", "message": "not_found", "session_id": session_id})
+                        await send(
+                            {
+                                "type": "error",
+                                "message": "not_found",
+                                "session_id": session_id,
+                            }
+                        )
                         continue
                     # One socket holds one queue. A later resume drops the previous chat.
                     # Closing the socket still only unsubscribes. It does not cancel the CLI.
@@ -1187,7 +1389,9 @@ def create_app(
                     queues.append((session_id, queue))
                     await send(snap)
                 elif kind == "cancel" and session_id:
-                    if not verify_csrf(profile["csrf_token"], str(message.get("csrf") or "")):
+                    if not verify_csrf(
+                        profile["csrf_token"], str(message.get("csrf") or "")
+                    ):
                         await send({"type": "error", "message": "bad_csrf"})
                         continue
                     session, _owned_error = _owned(profile, session_id)
@@ -1232,9 +1436,14 @@ def create_app(
             comment_item,
             methods=["PATCH", "DELETE"],
         ),
-        Route("/api/sessions/{session_id}/comments/restore", restore_comments, methods=["POST"]),
+        Route(
+            "/api/sessions/{session_id}/comments/restore",
+            restore_comments,
+            methods=["POST"],
+        ),
     ]
     app = Starlette(routes=routes)
+    app.add_middleware(_HstsMiddleware)
     app.state.turn_hub = state.turn_hub
     return app
 
@@ -1258,9 +1467,17 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     user_store = UserStore(Path(args.users_config))
-    db_path = Path(args.db_path) if args.db_path else Path.home() / ".local" / "state" / "brain-workbench" / "workbench.sqlite"
+    db_path = (
+        Path(args.db_path)
+        if args.db_path
+        else Path.home() / ".local" / "state" / "brain-workbench" / "workbench.sqlite"
+    )
     store = WorkbenchStore(db_path, SystemClock())
-    env_value = os.pathsep.join(args.projects) if args.projects else os.environ.get("WORKBENCH_PROJECTS")
+    env_value = (
+        os.pathsep.join(args.projects)
+        if args.projects
+        else os.environ.get("WORKBENCH_PROJECTS")
+    )
     roots: list[str] = []
     for user in user_store.load().get("users") or []:
         if isinstance(user, dict):

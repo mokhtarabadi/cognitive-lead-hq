@@ -34,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Task 480 — Brain Workbench live transport and agy runner fixes (2026-12-16):** the launch environment now carries `wsproto`, so `/api/ws` resume upgrades succeed under a real uvicorn server instead of retrying a 404 forever. The agy runner sends flags first with `--print=<prompt>`, parses the real stream-json shape (`step_update.text_delta`, `result.response`), and rejects prompts over the argv ceiling before spawning. HTTPS responses carry HSTS, and `turn_finish` logs true character and chunk counts.
+
 - **Task 479 — One websocket subscription (2026-12-16):** resuming a chat on the same socket replaces the previous queue. A live chunk is delivered once, and switching chats stops the old chat's frames. Closing the socket still does not cancel the CLI.
 
 - **Task 478 QA hotfix — workbench XSS, runner isolation, comment integrity, and SSE completion (2026-12-15):** repeated the HTML allowlist until stable and rejected protocol-relative URLs; reaped timed-out and cancelled CLI children before joining their readers; kept OpenCode inside `brain-ui-profile` and dropped metadata JSON from both runners; rejected foreign turns, bad block indexes, and edits to sent comments; omitted the live user turn from runner history, surfaced non-zero exits as SSE errors, and cleared the CLI session id on a runner switch; revoked cookies when a user is disabled or auth is turned off; docked the selection bar without inline styles; and treated CRLF plus inner opening fences as body text.
