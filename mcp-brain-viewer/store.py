@@ -12,6 +12,8 @@ from typing import Any
 
 from clock import Clock, SystemClock
 
+MAX_SQLITE_INT = (1 << 63) - 1
+
 _SCHEMA = """
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
@@ -290,6 +292,113 @@ class ViewerStore:
                 (session_id,),
             ).fetchall()
         return [self._row_to_message(r) for r in rows]
+
+    def list_messages_page(
+        self,
+        session_id: str,
+        *,
+        limit: int = 20,
+        before_seq: int | None = None,
+        after_seq: int | None = None,
+    ) -> dict[str, Any]:
+        """Return a bounded chronological message page and pagination metadata.
+
+        Uses the composite index (session_id, created_seq) so initial loads, older-page
+        fetches, and delta reconnect reconciles avoid scanning the full session history.
+
+        Args:
+            session_id: Target chat session identifier.
+            limit: Page size in [1, 200].
+            before_seq: Optional exclusive upper cursor (created_seq < before_seq).
+            after_seq: Optional exclusive lower cursor (created_seq > after_seq).
+
+        Returns:
+            Dict containing chronological `messages`, `has_more`, `oldest_seq`, and `total_messages`.
+
+        Raises:
+            ValueError: Invalid bounds or both `before_seq` and `after_seq` supplied together.
+        """
+        if before_seq is not None and after_seq is not None:
+            raise ValueError("before_seq and after_seq cannot be combined")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 200:
+            raise ValueError("limit must be between 1 and 200")
+        if before_seq is not None and (
+            isinstance(before_seq, bool) or not isinstance(before_seq, int) or before_seq < 1 or before_seq > MAX_SQLITE_INT
+        ):
+            raise ValueError("before_seq must be between 1 and 2^63-1")
+        if after_seq is not None and (
+            isinstance(after_seq, bool) or not isinstance(after_seq, int) or after_seq < 0 or after_seq > MAX_SQLITE_INT
+        ):
+            raise ValueError("after_seq must be between 0 and 2^63-1")
+
+        with self._lock:
+            total = int(
+                self._conn.execute(
+                    "SELECT COUNT(*) FROM chat_messages WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()[0]
+            )
+            if after_seq is not None:
+                # Delta fetch for reconnect/visibility reconciliation in ascending order.
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM chat_messages
+                    WHERE session_id = ? AND created_seq > ?
+                    ORDER BY created_seq ASC
+                    LIMIT ?
+                    """,
+                    (session_id, after_seq, limit + 1),
+                ).fetchall()
+                has_more_after = len(rows) > limit
+                messages = [self._row_to_message(r) for r in rows[:limit]]
+                has_older = (
+                    bool(
+                        self._conn.execute(
+                            "SELECT 1 FROM chat_messages WHERE session_id = ? AND created_seq <= ? LIMIT 1",
+                            (session_id, after_seq),
+                        ).fetchone()
+                    )
+                    if after_seq > 0
+                    else False
+                )
+                return {
+                    "messages": messages,
+                    "has_more": has_older,
+                    "has_more_after": has_more_after,
+                    "oldest_seq": messages[0]["created_seq"] if messages else None,
+                    "total_messages": total,
+                }
+
+            # Fetch limit + 1 newest rows to determine has_more without a second range scan.
+            if before_seq is not None:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM chat_messages
+                    WHERE session_id = ? AND created_seq < ?
+                    ORDER BY created_seq DESC
+                    LIMIT ?
+                    """,
+                    (session_id, before_seq, limit + 1),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM chat_messages
+                    WHERE session_id = ?
+                    ORDER BY created_seq DESC
+                    LIMIT ?
+                    """,
+                    (session_id, limit + 1),
+                ).fetchall()
+
+            has_more = len(rows) > limit
+            messages = [self._row_to_message(r) for r in reversed(rows[:limit])]
+            return {
+                "messages": messages,
+                "has_more": has_more,
+                "oldest_seq": messages[0]["created_seq"] if messages else None,
+                "total_messages": total,
+            }
 
     def create_session(self, token_hash: str, username: str, ttl_seconds: int) -> None:
         now = self._clock.now_epoch_ms()

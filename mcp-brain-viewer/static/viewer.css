@@ -420,6 +420,8 @@ a:focus-visible {
   background: var(--gd-surface, #141a23);
   border: 1px solid var(--gd-border, #263141);
   border-radius: 0.5rem;
+  contain-intrinsic-size: auto 180px;
+  content-visibility: auto;
   padding: 0.9rem 1rem;
 }
 
@@ -866,4 +868,38 @@ a:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.load-older-bar {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0 auto 0.75rem;
+  max-width: 880px;
+}
+
+.load-older-btn {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 999px;
+  color: var(--gd-text, #e6ebf2);
+  font-size: 0.8rem;
+  min-height: 32px;
+  padding: 0.25rem 0.9rem;
+}
+
+.load-older-btn:disabled {
+  color: var(--gd-muted, #8c99ab);
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.load-older-status {
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.78rem;
+}
+
+.load-older-status.is-error {
+  color: var(--gd-danger, #f87171);
 }

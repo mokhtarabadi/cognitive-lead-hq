@@ -6,7 +6,7 @@
   var PASTE_THRESHOLD_BYTES = 4096;
   var FETCH_TIMEOUT_MS = 25000;
   var MAX_DRAFT_BYTES = 262144;
-  var STREAM_PLAIN_THRESHOLD = 24576;
+  var MESSAGE_PAGE_SIZE = 20;
   var STREAM_THOUGHT_TAIL_CHARS = 8192;
   var THOUGHT_STORAGE_KEY = "bv_show_thoughts";
   var ACTIVE_SESSION_KEY = "bv_active_session";
@@ -45,6 +45,9 @@
   var feedErrorTextEl = document.getElementById("feed-error-text");
   var btnRetryLoadEl = document.getElementById("btn-retry-load");
   var waitingEl = document.getElementById("waiting-state");
+  var loadOlderBarEl = document.getElementById("load-older-bar");
+  var btnLoadOlderEl = document.getElementById("btn-load-older");
+  var loadOlderStatusEl = document.getElementById("load-older-status");
   var feedEl = document.getElementById("feed");
   var jumpLatestEl = document.getElementById("jump-latest");
 
@@ -99,6 +102,13 @@
   var slashSelectedIndex = -1;
   var confirmDeleteId = null;
   var confirmDeleteTimer = null;
+  var oldestLoadedSeq = null;
+  var latestLoadedSeq = null;
+  var hasMoreOlder = false;
+  var totalMessages = 0;
+  var loadingOlder = false;
+  var olderLoadError = "";
+  var lastScrollTop = 0;
 
   function safeGet(key) {
     try {
@@ -276,6 +286,55 @@
     }
   }
 
+  function renderLoadOlderBar() {
+    if (!loadOlderBarEl) return;
+    if (!authenticated || !activeSessionId || (!hasMoreOlder && !olderLoadError)) {
+      loadOlderBarEl.hidden = true;
+      return;
+    }
+    loadOlderBarEl.hidden = false;
+    if (btnLoadOlderEl) {
+      btnLoadOlderEl.disabled = loadingOlder;
+      btnLoadOlderEl.setAttribute("aria-busy", loadingOlder ? "true" : "false");
+      if (olderLoadError) {
+        btnLoadOlderEl.textContent = "Retry loading older messages";
+      } else if (loadingOlder) {
+        btnLoadOlderEl.textContent = "Loading older messages...";
+      } else {
+        btnLoadOlderEl.textContent = "Load older messages";
+      }
+    }
+    if (loadOlderStatusEl) {
+      if (olderLoadError) {
+        loadOlderStatusEl.textContent = olderLoadError;
+        loadOlderStatusEl.classList.add("is-error");
+        loadOlderStatusEl.hidden = false;
+      } else {
+        loadOlderStatusEl.textContent = "";
+        loadOlderStatusEl.classList.remove("is-error");
+        loadOlderStatusEl.hidden = true;
+      }
+    }
+  }
+
+  function resetHistoryWindow() {
+    oldestLoadedSeq = null;
+    latestLoadedSeq = null;
+    hasMoreOlder = false;
+    totalMessages = 0;
+    loadingOlder = false;
+    olderLoadError = "";
+    lastScrollTop = 0;
+    renderLoadOlderBar();
+  }
+
+  function recordMessageSeq(msg) {
+    if (!msg || typeof msg.created_seq !== "number") return;
+    var seq = msg.created_seq;
+    if (oldestLoadedSeq === null || seq < oldestLoadedSeq) oldestLoadedSeq = seq;
+    if (latestLoadedSeq === null || seq > latestLoadedSeq) latestLoadedSeq = seq;
+  }
+
   function applyTheme(theme) {
     currentTheme = theme === "light" ? "light" : "dark";
     if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
@@ -288,7 +347,14 @@
       var diagrams = feedEl.querySelectorAll(".mermaid-body");
       diagrams.forEach(function (host) {
         var raw = host.dataset && host.dataset.rawMermaid;
-        if (raw) renderMermaidIntoHost(host, raw);
+        if (!raw) return;
+        var details = typeof host.closest === "function" ? host.closest("details.fence-block") : null;
+        if (!details || details.open) {
+          renderMermaidIntoHost(host, raw);
+        } else {
+          // Mark closed diagrams stale so they re-render with the new theme on next expand.
+          host.dataset.renderedTheme = "";
+        }
       });
     }
   }
@@ -301,6 +367,12 @@
     };
     if (btnAttachMediaEl) {
       btnAttachMediaEl.hidden = !(promptCapabilities.image || promptCapabilities.audio);
+    }
+    if (mediaInputEl) {
+      var accepts = [];
+      if (promptCapabilities.image) accepts.push("image/*");
+      if (promptCapabilities.audio) accepts.push("audio/*");
+      mediaInputEl.accept = accepts.join(",");
     }
   }
 
@@ -409,6 +481,7 @@
     closeSse();
     setBusy(false);
     resetStreamingState();
+    resetHistoryWindow();
     lastRenderedConfigJson = "";
     inFlightSessions = Object.create(null);
     pendingPastes = [];
@@ -520,6 +593,7 @@
       details.appendChild(pre);
     }
     parent.appendChild(details);
+    return details;
   }
 
   function appendSourceBlock(parent, raw, label) {
@@ -546,9 +620,11 @@
     host.replaceChildren();
     if (!host.dataset) host.dataset = {};
     host.dataset.rawMermaid = raw;
+    host.dataset.renderedTheme = currentTheme;
     var token = String(++renderToken);
     host.dataset.token = token;
     if (!ensureMermaid()) {
+      host.dataset.renderedTheme = "";
       appendSourceBlock(host, raw, "Copy Mermaid");
       return;
     }
@@ -557,6 +633,7 @@
     try {
       pending = window.mermaid.render(id, raw);
     } catch (err) {
+      host.dataset.renderedTheme = "";
       appendSourceBlock(host, raw, "Copy Mermaid");
       return;
     }
@@ -565,6 +642,7 @@
         if (!host.isConnected || host.dataset.token !== token) return;
         var svg = result && result.svg ? String(result.svg) : "";
         if (!svg) {
+          host.dataset.renderedTheme = "";
           appendSourceBlock(host, raw, "Copy Mermaid");
           return;
         }
@@ -572,15 +650,9 @@
       })
       .catch(function () {
         if (!host.isConnected || host.dataset.token !== token) return;
+        host.dataset.renderedTheme = "";
         appendSourceBlock(host, raw, "Copy Mermaid");
       });
-  }
-
-  function renderMermaid(seg, bodyEl) {
-    var host = document.createElement("div");
-    host.className = "mermaid-body";
-    bodyEl.appendChild(host);
-    renderMermaidIntoHost(host, seg.raw);
   }
 
   function renderSegmentList(content, bodyEl, deferMermaid) {
@@ -625,8 +697,17 @@
         } else {
           var mbox = document.createElement("div");
           mbox.className = "mermaid-body";
-          buildFenceBlock(bodyEl, seg.raw, "Copy Mermaid", "mermaid", mbox);
-          renderMermaidIntoHost(mbox, seg.raw);
+          mbox.dataset.rawMermaid = seg.raw;
+          mbox.dataset.renderedTheme = "";
+          var mDetails = buildFenceBlock(bodyEl, seg.raw, "Copy Mermaid", "mermaid", mbox);
+          // Defer Mermaid SVG rendering until the collapsed <details> block is opened.
+          if (mDetails && typeof mDetails.addEventListener === "function") {
+            mDetails.addEventListener("toggle", function () {
+              if (mDetails.open && mbox.dataset.renderedTheme !== currentTheme) {
+                renderMermaidIntoHost(mbox, seg.raw);
+              }
+            });
+          }
         }
       } else if (seg.type === "code") {
         var langLabel = seg.lang || "text";
@@ -639,24 +720,6 @@
 
   function renderSegments(content, bodyEl) {
     renderSegmentList(content, bodyEl, false);
-  }
-
-  function renderStreamingBody(content, bodyEl) {
-    var raw = String(content || "");
-    // Prevent main-thread "Page Unresponsive" freezes by avoiding full O(N) Markdown/OpenUI
-    // re-parsing on large streaming replies until the final `done` frame arrives.
-    if (raw.length > STREAM_PLAIN_THRESHOLD) {
-      var pre = bodyEl.firstElementChild;
-      if (!pre || !pre.classList || !pre.classList.contains("streaming-plain")) {
-        bodyEl.replaceChildren();
-        pre = document.createElement("pre");
-        pre.className = "streaming-plain";
-        bodyEl.appendChild(pre);
-      }
-      pre.textContent = raw;
-      return;
-    }
-    renderSegmentList(raw, bodyEl, true);
   }
 
   function scheduleStreamRender() {
@@ -726,6 +789,7 @@
     var card = document.createElement("article");
     card.className = "msg-card " + (msg.role === "user" ? "msg-user" : "msg-assistant");
     if (msg.message_id) card.dataset.messageId = msg.message_id;
+    if (typeof msg.created_seq === "number") card.dataset.createdSeq = String(msg.created_seq);
 
     var meta = document.createElement("div");
     meta.className = "msg-meta";
@@ -1043,6 +1107,7 @@
           closeSse();
           clearStreamTimer();
           resetStreamingState();
+          resetHistoryWindow();
           lastRenderedConfigJson = "";
           setBusy(false);
           feedEl.replaceChildren();
@@ -1352,11 +1417,17 @@
     feedEl.replaceChildren();
     clearStreamTimer();
     resetStreamingState();
+    resetHistoryWindow();
     var msgs = data.messages || [];
+    hasMoreOlder = Boolean(data.has_more);
+    if (typeof data.oldest_seq === "number") oldestLoadedSeq = data.oldest_seq;
+    totalMessages = typeof data.total_messages === "number" ? data.total_messages : msgs.length;
     waitingEl.hidden = msgs.length > 0 || Boolean(data.in_flight);
     msgs.forEach(function (m) {
+      recordMessageSeq(m);
       feedEl.appendChild(buildMessageCard(m));
     });
+    renderLoadOlderBar();
     if (data.in_flight) {
       var pending = data.pending || {};
       mountStreamingCard(pending.reply || "", pending.thoughts || "", pending.status || "");
@@ -1364,9 +1435,75 @@
       setBusy(false);
     }
     maybeScrollToBottom(true);
+    if (feedViewportEl) lastScrollTop = feedViewportEl.scrollTop || 0;
   }
 
-  function reconcileSessionState(data) {
+  function loadOlderMessages() {
+    if (!authenticated || !activeSessionId || !hasMoreOlder || loadingOlder || oldestLoadedSeq === null) {
+      return Promise.resolve();
+    }
+    var targetSid = activeSessionId;
+    var reqSeq = selectSeq;
+    var cursor = oldestLoadedSeq;
+    loadingOlder = true;
+    olderLoadError = "";
+    renderLoadOlderBar();
+    var url =
+      "/api/sessions/" +
+      encodeURIComponent(targetSid) +
+      "/messages?before_seq=" +
+      encodeURIComponent(cursor) +
+      "&limit=" +
+      MESSAGE_PAGE_SIZE;
+    return fetchWithTimeout(url, { credentials: "same-origin" })
+      .then(parseJsonResponse)
+      .then(function (res) {
+        if (reqSeq !== selectSeq || activeSessionId !== targetSid) return;
+        loadingOlder = false;
+        if (!res || !res.ok || !res.data || !Array.isArray(res.data.messages)) {
+          olderLoadError = (res && res.data && res.data.error) || "Could not load older messages.";
+          renderLoadOlderBar();
+          return;
+        }
+        var older = res.data.messages;
+        var prevHeight = feedViewportEl ? feedViewportEl.scrollHeight : 0;
+        var prevTop = feedViewportEl ? feedViewportEl.scrollTop : 0;
+        var anchor = feedEl.firstChild || (feedEl.children && feedEl.children[0]) || null;
+        older.forEach(function (m) {
+          recordMessageSeq(m);
+          var existing = m.message_id
+            ? feedEl.querySelector('article.msg-card[data-message-id="' + m.message_id + '"]')
+            : null;
+          if (!existing) {
+            feedEl.insertBefore(buildMessageCard(m), anchor);
+          }
+        });
+        if (feedViewportEl) {
+          var heightDelta = feedViewportEl.scrollHeight - prevHeight;
+          if (heightDelta > 0) {
+            feedViewportEl.scrollTop = prevTop + heightDelta;
+            lastScrollTop = feedViewportEl.scrollTop;
+          }
+        }
+        hasMoreOlder = Boolean(res.data.has_more);
+        if (typeof res.data.oldest_seq === "number") {
+          oldestLoadedSeq = res.data.oldest_seq;
+        }
+        if (typeof res.data.total_messages === "number") {
+          totalMessages = res.data.total_messages;
+        }
+        olderLoadError = "";
+        renderLoadOlderBar();
+      })
+      .catch(function () {
+        if (reqSeq !== selectSeq || activeSessionId !== targetSid) return;
+        loadingOlder = false;
+        olderLoadError = "Network error loading older messages.";
+        renderLoadOlderBar();
+      });
+  }
+
+  function reconcileSessionState(data, isDelta) {
     var sid = data.session.session_id;
     var prevInFlight = Boolean(inFlightSessions[sid]);
     var nextInFlight = Boolean(data.in_flight);
@@ -1392,34 +1529,65 @@
     renderSessionMeta(data.session.meta);
 
     var msgs = data.messages || [];
-    var mounted = Array.from(feedEl.querySelectorAll("article.msg-card[data-message-id]"));
-    if (mounted.length > msgs.length) {
-      renderSessionState(data);
-      return;
+    if (typeof data.total_messages === "number") {
+      totalMessages = data.total_messages;
     }
-    for (var i = 0; i < mounted.length; i++) {
-      if (mounted[i].dataset.messageId !== msgs[i].message_id) {
+    if (isDelta) {
+      // Delta reconciliation (?after_seq=...) appends only new messages and never wipes loaded history.
+      waitingEl.hidden = msgs.length > 0 || nextInFlight || feedEl.children.length > 0;
+      if (msgs.length) {
+        var wasNearDelta = isNearBottom();
+        msgs.forEach(function (m, idx) {
+          recordMessageSeq(m);
+          var existing = m.message_id
+            ? feedEl.querySelector('article.msg-card[data-message-id="' + m.message_id + '"]')
+            : null;
+          if (existing) return;
+          var card = buildMessageCard(m);
+          if (!nextInFlight && m.role === "assistant" && idx === msgs.length - 1 && streamingCard && streamingCard.parentNode === feedEl) {
+            feedEl.replaceChild(card, streamingCard);
+            streamingCard = null;
+          } else if (streamingCard && streamingCard.parentNode === feedEl) {
+            feedEl.insertBefore(card, streamingCard);
+          } else {
+            feedEl.appendChild(card);
+          }
+        });
+        maybeScrollToBottom(wasNearDelta);
+      }
+      renderLoadOlderBar();
+    } else {
+      var mounted = Array.from(feedEl.querySelectorAll("article.msg-card[data-message-id]"));
+      if (mounted.length > msgs.length) {
         renderSessionState(data);
         return;
       }
-    }
-
-    waitingEl.hidden = msgs.length > 0 || nextInFlight;
-    if (msgs.length > mounted.length) {
-      var wasNear = isNearBottom();
-      for (var j = mounted.length; j < msgs.length; j++) {
-        var m = msgs[j];
-        var card = buildMessageCard(m);
-        if (!nextInFlight && m.role === "assistant" && j === msgs.length - 1 && streamingCard && streamingCard.parentNode === feedEl) {
-          feedEl.replaceChild(card, streamingCard);
-          streamingCard = null;
-        } else if (streamingCard && streamingCard.parentNode === feedEl) {
-          feedEl.insertBefore(card, streamingCard);
-        } else {
-          feedEl.appendChild(card);
+      for (var i = 0; i < mounted.length; i++) {
+        if (mounted[i].dataset.messageId !== msgs[i].message_id) {
+          renderSessionState(data);
+          return;
         }
       }
-      maybeScrollToBottom(wasNear);
+
+      waitingEl.hidden = msgs.length > 0 || nextInFlight;
+      if (msgs.length > mounted.length) {
+        var wasNear = isNearBottom();
+        for (var j = mounted.length; j < msgs.length; j++) {
+          var m = msgs[j];
+          recordMessageSeq(m);
+          var card = buildMessageCard(m);
+          if (!nextInFlight && m.role === "assistant" && j === msgs.length - 1 && streamingCard && streamingCard.parentNode === feedEl) {
+            feedEl.replaceChild(card, streamingCard);
+            streamingCard = null;
+          } else if (streamingCard && streamingCard.parentNode === feedEl) {
+            feedEl.insertBefore(card, streamingCard);
+          } else {
+            feedEl.appendChild(card);
+          }
+        }
+        maybeScrollToBottom(wasNear);
+      }
+      renderLoadOlderBar();
     }
 
     if (nextInFlight) {
@@ -1467,12 +1635,17 @@
 
   function reconcileActiveSession(sessionId) {
     var reqSeq = selectSeq;
-    return fetchWithTimeout("/api/sessions/" + encodeURIComponent(sessionId), { credentials: "same-origin" })
+    var isDelta = latestLoadedSeq !== null;
+    var url =
+      "/api/sessions/" +
+      encodeURIComponent(sessionId) +
+      (isDelta ? "?after_seq=" + encodeURIComponent(latestLoadedSeq) + "&limit=200" : "");
+    return fetchWithTimeout(url, { credentials: "same-origin" })
       .then(parseJsonResponse)
       .then(function (res) {
         if (!res || reqSeq !== selectSeq || activeSessionId !== sessionId) return;
         if (!res.ok || !res.data.session) return;
-        reconcileSessionState(res.data);
+        reconcileSessionState(res.data, isDelta);
       })
       .catch(function () {});
   }
@@ -1562,6 +1735,8 @@
       setBusy(false);
       inFlightSessions[activeSessionId] = false;
       if (data.message) {
+        recordMessageSeq(data.message);
+        totalMessages = Math.max(totalMessages + 1, feedEl.children.length);
         var finalCard = buildMessageCard(data.message);
         if (streamingCard && streamingCard.parentNode === feedEl) {
           feedEl.replaceChild(finalCard, streamingCard);
@@ -1571,6 +1746,7 @@
             : null;
           if (!exists) feedEl.appendChild(finalCard);
         }
+        renderLoadOlderBar();
       }
       resetStreamingState();
       if (data.session) {
@@ -1624,6 +1800,7 @@
     clearStreamTimer();
     stopReconnectPoll();
     resetStreamingState();
+    resetHistoryWindow();
     lastRenderedConfigJson = "";
     setBusy(false);
     renderTabs();
@@ -1756,6 +1933,7 @@
         closeSse();
         clearStreamTimer();
         resetStreamingState();
+        resetHistoryWindow();
         lastRenderedConfigJson = "";
         setBusy(false);
         feedEl.replaceChildren();
@@ -1817,7 +1995,7 @@
       renderTabs();
       if (userCard.parentNode === feedEl) feedEl.removeChild(userCard);
       if (streamingCard && streamingCard.parentNode === feedEl) feedEl.removeChild(streamingCard);
-      streamingCard = null;
+      resetStreamingState();
       if (!chatInputEl.value && !pendingPastes.length && !pendingAttachments.length) {
         chatInputEl.value = originalDraft;
         pendingPastes = originalPastes.slice();
@@ -1845,8 +2023,16 @@
         }
         // Only clear saved draft after the server accepts the prompt (202 Accepted).
         clearDraft(targetSessionId);
-        if (res.data.user_message && res.data.user_message.message_id) {
-          userCard.dataset.messageId = res.data.user_message.message_id;
+        if (res.data.user_message) {
+          recordMessageSeq(res.data.user_message);
+          totalMessages = Math.max(totalMessages + 1, feedEl.children.length);
+          if (res.data.user_message.message_id) {
+            userCard.dataset.messageId = res.data.user_message.message_id;
+          }
+          if (typeof res.data.user_message.created_seq === "number") {
+            userCard.dataset.createdSeq = String(res.data.user_message.created_seq);
+          }
+          renderLoadOlderBar();
         }
         if (res.data.session) {
           sessions = sessions.map(function (s) {
@@ -1871,14 +2057,36 @@
     }
   });
 
+  function showMediaError(msg) {
+    if (!feedErrorEl || !feedErrorTextEl) return;
+    feedErrorEl.hidden = false;
+    feedErrorTextEl.textContent = msg;
+  }
+
   function queueMediaFile(file) {
     if (!file || typeof FileReader === "undefined") return;
     var mime = String(file.type || "");
     var kind = mime.indexOf("image/") === 0 ? "image" : (mime.indexOf("audio/") === 0 ? "audio" : "");
-    if (!kind) return;
-    if (kind === "image" && !promptCapabilities.image) return;
-    if (kind === "audio" && !promptCapabilities.audio) return;
-    if (pendingAttachments.length >= 4 || file.size > 10 * 1024 * 1024) return;
+    if (!kind) {
+      showMediaError("Unsupported file type; select an image or audio file.");
+      return;
+    }
+    if (kind === "image" && !promptCapabilities.image) {
+      showMediaError("Active ACP model does not support image attachments.");
+      return;
+    }
+    if (kind === "audio" && !promptCapabilities.audio) {
+      showMediaError("Active ACP model does not support audio attachments.");
+      return;
+    }
+    if (pendingAttachments.length >= 4) {
+      showMediaError("Maximum of 4 media attachments per prompt.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showMediaError("Media attachment exceeds the 10 MB size limit.");
+      return;
+    }
     var reader = new FileReader();
     reader.onload = function () {
       var res = String(reader.result || "");
@@ -2038,12 +2246,23 @@
     }
   });
 
+  if (btnLoadOlderEl) {
+    btnLoadOlderEl.addEventListener("click", function () {
+      loadOlderMessages();
+    });
+  }
+
   if (feedViewportEl) {
     feedViewportEl.addEventListener("scroll", function () {
+      var curTop = feedViewportEl.scrollTop || 0;
       userPinnedToBottom = isNearBottom();
       if (userPinnedToBottom && jumpLatestEl) {
         jumpLatestEl.hidden = true;
       }
+      if (curTop < lastScrollTop && curTop <= 80 && hasMoreOlder && !loadingOlder && !olderLoadError) {
+        loadOlderMessages();
+      }
+      lastScrollTop = curTop;
     }, { passive: true });
   }
 

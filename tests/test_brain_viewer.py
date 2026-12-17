@@ -2032,3 +2032,383 @@ def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediat
                 await it.aclose()
 
     asyncio.run(_run())
+
+
+def test_windowed_message_pagination_store_and_http_matrix(tmp_path):
+    """Verify ViewerStore.list_messages_page and GET /api/sessions/{id}[/messages] pagination & bounds."""
+    from server import create_app
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "paged.sqlite"
+    app = create_app(db_path=db_file, users_path=users_file)
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                # Unauthenticated /messages -> 401
+                assert (await client.get("/api/sessions/s-any/messages")).status_code == 401
+
+                assert (await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})).status_code == 200
+                sess = app.state.store.create_chat_session("agy", "Paged Chat")
+                sid = sess["session_id"]
+                for i in range(1, 56):
+                    app.state.store.append_message(sid, "user" if i % 2 else "assistant", f"msg-{i}")
+
+                # Unknown session -> 404
+                assert (await client.get("/api/sessions/missing/messages")).status_code == 404
+
+                # Initial GET /api/sessions/{sid} returns latest 20 (36..55)
+                s_resp = await client.get(f"/api/sessions/{sid}")
+                assert s_resp.status_code == 200
+                s_data = s_resp.json()
+                assert [m["created_seq"] for m in s_data["messages"]] == list(range(36, 56))
+                assert s_data["has_more"] is True
+                assert s_data["oldest_seq"] == 36
+                assert s_data["total_messages"] == 55
+
+                # Older page 1: before_seq=36 -> 16..35
+                p1 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=36&limit=20")).json()
+                assert [m["created_seq"] for m in p1["messages"]] == list(range(16, 36))
+                assert p1["has_more"] is True
+                assert p1["oldest_seq"] == 16
+
+                # Older page 2: before_seq=16 -> 1..15
+                p2 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=16&limit=20")).json()
+                assert [m["created_seq"] for m in p2["messages"]] == list(range(1, 16))
+                assert p2["has_more"] is False
+                assert p2["oldest_seq"] == 1
+
+                # Older page 3: before_seq=1 -> []
+                p3 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=1&limit=20")).json()
+                assert p3["messages"] == []
+                assert p3["has_more"] is False
+                assert p3["oldest_seq"] is None
+
+                # Delta after_seq=53 -> [54, 55]; after_seq=55 -> []
+                d1 = (await client.get(f"/api/sessions/{sid}?after_seq=53&limit=200")).json()
+                assert [m["created_seq"] for m in d1["messages"]] == [54, 55]
+                assert d1["total_messages"] == 55
+                d2 = (await client.get(f"/api/sessions/{sid}/messages?after_seq=53")).json()
+                assert [m["created_seq"] for m in d2["messages"]] == [54, 55]
+                d3 = (await client.get(f"/api/sessions/{sid}/messages?after_seq=55")).json()
+                assert d3["messages"] == []
+
+                # Negative/boundary validation -> 400 (including 64-bit overflow, huge ints, and underscores)
+                for bad_q in (
+                    "limit=0",
+                    "limit=201",
+                    "limit=abc",
+                    "limit=1_0",
+                    "before_seq=0",
+                    "after_seq=-1",
+                    "before_seq=10&after_seq=5",
+                    "before_seq=9223372036854775808",
+                    "after_seq=9223372036854775808",
+                    "before_seq=999999999999999999999999999999",
+                ):
+                    assert (await client.get(f"/api/sessions/{sid}/messages?{bad_q}")).status_code == 400
+                    assert (await client.get(f"/api/sessions/{sid}?{bad_q}")).status_code == 400
+
+                with pytest.raises(ValueError):
+                    app.state.store.list_messages_page(sid, before_seq=1 << 63)
+                with pytest.raises(ValueError):
+                    app.state.store.list_messages_page(sid, after_seq=1 << 63)
+
+    asyncio.run(_run())
+
+
+def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup():
+    """Verify windowed history, scroll-anchored prepend, lazy Mermaid, and dead-code removal in viewer.js."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+
+    script = r"""
+    const assert = require("assert");
+    const fs = require("fs");
+    const vm = require("vm");
+
+    const viewerSrc = fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8");
+    assert(!viewerSrc.includes("STREAM_PLAIN_THRESHOLD"), "STREAM_PLAIN_THRESHOLD must be removed");
+    assert(!viewerSrc.includes("function renderStreamingBody"), "renderStreamingBody must be removed");
+    assert(!viewerSrc.includes("function renderMermaid("), "renderMermaid must be removed");
+
+    function makeEl(tag, id) {
+      const el = {
+        tagName: tag.toUpperCase(),
+        id: id || "",
+        className: "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        open: false,
+        value: "",
+        accept: "",
+        _textContent: "",
+        _innerHTML: "",
+        children: [],
+        dataset: {},
+        style: {},
+        listeners: {},
+        parentNode: null,
+        scrollTop: 0,
+        clientHeight: 400,
+        classList: {
+          _set: new Set(),
+          add(c) { this._set.add(c); },
+          remove(c) { this._set.delete(c); },
+          toggle(c, force) {
+            if (force === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); }
+            else if (force) this._set.add(c); else this._set.delete(c);
+          },
+          contains(c) { return this._set.has(c); },
+        },
+        setAttribute(k, v) { if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        click() { (this.listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {}, target: this })); },
+        dispatchToggle(nextOpen) {
+          this.open = Boolean(nextOpen);
+          (this.listeners.toggle || []).forEach(fn => fn({ target: this }));
+        },
+        appendChild(ch) { ch.parentNode = this; this.children.push(ch); return ch; },
+        insertBefore(ch, ref) {
+          ch.parentNode = this;
+          const idx = ref ? this.children.indexOf(ref) : -1;
+          if (idx >= 0) this.children.splice(idx, 0, ch);
+          else this.children.push(ch);
+          return ch;
+        },
+        removeChild(ch) { this.children = this.children.filter(x => x !== ch); ch.parentNode = null; },
+        replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) { this.children[i] = n; n.parentNode = this; } },
+        replaceChildren(...args) { this.children = []; args.forEach(a => this.appendChild(a)); },
+        contains(target) { return target === this || this.children.some(c => c.contains && c.contains(target)); },
+        closest(sel) {
+          let cur = this;
+          while (cur) {
+            if (sel === "details.fence-block" && cur.tagName === "DETAILS" && cur.className.includes("fence-block")) return cur;
+            cur = cur.parentNode;
+          }
+          return null;
+        },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = node => {
+            if (!node || !node.children) return;
+            for (const c of node.children) {
+              if (!c.tagName) continue;
+              let match = false;
+              if (sel === ".mermaid-body" && c.className.includes("mermaid-body")) match = true;
+              if (sel === "details.fence-block" && c.tagName === "DETAILS" && c.className.includes("fence-block")) match = true;
+              if (sel === "article.msg-card[data-message-id]" && c.tagName === "ARTICLE" && c.dataset.messageId) match = true;
+              const idMatch = /^article\.msg-card\[data-message-id="([^"]+)"\]$/.exec(sel);
+              if (idMatch && c.tagName === "ARTICLE" && c.dataset.messageId === idMatch[1]) match = true;
+              if (sel === '.stream-status[data-role="status"]' && c.dataset.role === "status") match = true;
+              if (sel === '.thought-block[data-role="thoughts"]' && c.dataset.role === "thoughts") match = true;
+              if (sel === ".msg-body" && c.className.includes("msg-body")) match = true;
+              if (match) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+        focus() {},
+      };
+      Object.defineProperty(el, "firstChild", { get() { return el.children[0] || null; } });
+      Object.defineProperty(el, "isConnected", { get() { return true; } });
+      Object.defineProperty(el, "scrollHeight", {
+        get() {
+          if (el.id === "feed-viewport") return elements["feed"].children.length * 100;
+          return el.children.length * 100;
+        },
+      });
+      Object.defineProperty(el, "textContent", {
+        get() { return el._textContent; },
+        set(v) { el._textContent = String(v); },
+      });
+      Object.defineProperty(el, "innerHTML", {
+        get() { return el._innerHTML; },
+        set(v) { el._innerHTML = String(v); },
+      });
+      return el;
+    }
+
+    const ids = [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","chat-input","composer-size",
+      "btn-attach-media","btn-slash-cmds","btn-send","btn-cancel"
+    ];
+    const elements = {};
+    ids.forEach(id => { elements[id] = makeEl("div", id); });
+    const storage = {};
+    const fetchLog = [];
+    const esList = [];
+    let mermaidRenderCalls = 0;
+    let resolveOlderFetch = null;
+    let failOlderOnce = true;
+
+    class FakeFileReader {
+      readAsDataURL() {
+        this.result = "data:image/png;base64,AA==";
+        if (this.onload) this.onload();
+      }
+    }
+
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; esList.push(this); }
+      addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+      emit(ev, data) { (this.listeners[ev] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+      close() { this.readyState = 2; }
+    }
+
+    const makeMsg = i => ({
+      message_id: "m" + i,
+      created_seq: i,
+      role: i % 2 ? "user" : "assistant",
+      content: i === 40 ? '```mermaid\ngraph TD\nA-->B\n```' : "msg " + i,
+      thoughts: "",
+    });
+    const s1 = { session_id: "s1", harness: "agy", title: "S1", updated_at: "2026-12-17T00:00:02Z", config_options: [], meta: { prompt_capabilities: { image: true, audio: false } }, pinned: false, archived: false };
+    const s2 = { session_id: "s2", harness: "agy", title: "S2", updated_at: "2026-12-17T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false };
+
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      isFinite, encodeURIComponent, AbortController: class { constructor(){ this.signal={}; } abort(){} },
+      EventSource: FakeEventSource,
+      setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+      localStorage: { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); }, removeItem: k => { delete storage[k]; } },
+      addEventListener() {},
+      navigator: {},
+      document: {
+        hidden: false,
+        documentElement: { setAttribute() {} },
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: t => ({ isTextNode: true, data: String(t || ""), appendData(s) { this.data += s; } }),
+        addEventListener() {},
+      },
+      mermaid: {
+        initialize() {},
+        render() { mermaidRenderCalls++; return Promise.resolve({ svg: "<svg></svg>" }); },
+      },
+      FileReader: FakeFileReader,
+      OpenUIPreview: require("./tools/prompt-composer/openui-preview.js"),
+      BrainViewerSegmenter: require("./mcp-brain-viewer/static/segmenter.js"),
+      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      fetch(url) {
+        fetchLog.push(url);
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: [s1, s2] })) });
+        if (url === "/api/sessions/s1") {
+          const msgs = Array.from({ length: 20 }, (_, idx) => makeMsg(21 + idx));
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: s1, commands: [], messages: msgs, has_more: true, oldest_seq: 21, total_messages: 40, in_flight: false, pending: null })) });
+        }
+        if (url === "/api/sessions/s1/messages?before_seq=21&limit=20") {
+          if (failOlderOnce) {
+            failOlderOnce = false;
+            return Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({ error: "db busy" })) });
+          }
+          const older = Array.from({ length: 20 }, (_, idx) => makeMsg(1 + idx));
+          return new Promise(resolve => {
+            resolveOlderFetch = () => resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ messages: older, has_more: false, oldest_seq: 1, total_messages: 40 })) });
+            if (!sandbox.__holdOlder) resolveOlderFetch();
+          });
+        }
+        if (url === "/api/sessions/s1?after_seq=40&limit=200") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: s1, commands: [], messages: [makeMsg(40), makeMsg(41)], has_more: false, oldest_seq: 1, total_messages: 41, in_flight: false, pending: null })) });
+        }
+        if (url === "/api/sessions/s2") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: s2, commands: [], messages: [makeMsg(101)], has_more: false, oldest_seq: 101, total_messages: 1, in_flight: false, pending: null })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(viewerSrc, sandbox);
+
+    (async () => {
+      await new Promise(r => setImmediate(r));
+      // (a) Initial render: 20 cards, load-older-bar visible, lazy Mermaid (0 calls while collapsed), mediaInputEl.accept="image/*".
+      assert.strictEqual(elements["feed"].children.length, 20);
+      assert.strictEqual(elements["load-older-bar"].hidden, false);
+      assert.strictEqual(mermaidRenderCalls, 0);
+      assert.strictEqual(elements["media-file-input"].accept, "image/*");
+
+      // (b) Expand Mermaid <details> -> 1; theme -> light -> 2; close & theme -> dark -> stays 2; reopen -> 3.
+      const mDetails = elements["feed"].children[19].querySelector("details.fence-block");
+      mDetails.dispatchToggle(true);
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(mermaidRenderCalls, 1);
+      elements["btn-theme-toggle"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(mermaidRenderCalls, 2);
+      mDetails.dispatchToggle(false);
+      elements["btn-theme-toggle"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(mermaidRenderCalls, 2);
+      mDetails.dispatchToggle(true);
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(mermaidRenderCalls, 3);
+
+      // (c) Older-page HTTP 500 error & Retry -> then load older messages -> prepends 1..20, preserves scroll anchor, hides bar, delta dedup appends only m41.
+      elements["feed-viewport"].scrollTop = 120;
+      elements["btn-load-older"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed"].children.length, 20, "500 keeps mounted cards");
+      assert.strictEqual(elements["load-older-status"].hidden, false);
+      assert.strictEqual(elements["load-older-status"].classList.contains("is-error"), true);
+      assert(elements["btn-load-older"].textContent.includes("Retry"), "button offers Retry on error");
+
+      elements["btn-load-older"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["load-older-status"].hidden, true);
+      assert.strictEqual(elements["feed"].children.length, 40);
+      assert.strictEqual(elements["feed"].children[0].dataset.messageId, "m1");
+      assert.strictEqual(elements["feed"].children[19].dataset.messageId, "m20");
+      assert.strictEqual(elements["feed"].children[20].dataset.messageId, "m21");
+      assert.strictEqual(elements["feed-viewport"].scrollTop, 120 + 2000);
+      assert.strictEqual(elements["load-older-bar"].hidden, true);
+
+      if (esList[0].onerror) esList[0].onerror();
+      if (esList[0].onopen) esList[0].onopen();
+      await new Promise(r => setImmediate(r));
+      assert(fetchLog.includes("/api/sessions/s1?after_seq=40&limit=200"), "delta reconcile used after_seq=40");
+      assert.strictEqual(elements["feed"].children.length, 41, "delta dedup skips duplicate m40 and appends only m41");
+
+      // (d) Real cross-tab race guard: start unresolved older fetch on s1, switch to s2, then resolve s1 fetch -> s2 stays intact.
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed"].children.length, 20);
+      sandbox.__holdOlder = true;
+      resolveOlderFetch = null;
+      elements["btn-load-older"].click();
+      assert.strictEqual(typeof resolveOlderFetch, "function", "s1 older fetch is in-flight");
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed"].children.length, 1);
+      assert.strictEqual(elements["feed"].children[0].dataset.messageId, "m101");
+      resolveOlderFetch();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed"].children.length, 1, "stale s1 older response discarded after tab switch");
+      assert.strictEqual(elements["feed"].children[0].dataset.messageId, "m101");
+
+      // (e) AC5: queueMediaFile surfaces inline error when audio is unsupported on s1.
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      elements["media-file-input"].files = [{ name: "clip.wav", type: "audio/wav", size: 100 }];
+      (elements["media-file-input"].listeners.change || []).forEach(fn => fn());
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert(elements["feed-error-text"].textContent.toLowerCase().includes("audio"));
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout

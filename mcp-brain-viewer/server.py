@@ -45,6 +45,9 @@ MAX_ATTACHMENTS = 4
 MAX_ATTACHMENT_B64_CHARS = 14_000_000
 SSE_COALESCE_WINDOW_S = 0.05
 SSE_COALESCE_MAX_CHARS = 4096
+DEFAULT_MESSAGE_PAGE_SIZE = 20
+MAX_MESSAGE_PAGE_SIZE = 200
+MAX_SQLITE_INT = (1 << 63) - 1
 _STATIC_ALLOWLIST = {"viewer.js", "viewer.css", "safe-markdown.js", "segmenter.js"}
 _COMPOSER_ALLOWLIST = {"theme.css", "openui-preview.js", "vendor/bootstrap.min.css"}
 _CSP = (
@@ -108,6 +111,27 @@ def _validate_pastes(raw_pastes: object) -> list[dict] | None:
             }
         )
     return out
+
+
+def _parse_int_query(
+    raw: str | None,
+    *,
+    name: str,
+    min_val: int,
+    max_val: int | None = None,
+) -> tuple[int | None, str | None]:
+    """Parse an optional strictly-integer query parameter and enforce bounds."""
+    if raw is None or raw == "":
+        return None, None
+    if any(ch == "_" or ch.isspace() for ch in raw):
+        return None, f"invalid {name}"
+    try:
+        val = int(raw)
+    except ValueError:
+        return None, f"invalid {name}"
+    if val < min_val or (max_val is not None and val > max_val):
+        return None, f"invalid {name}"
+    return val, None
 
 
 def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | None:
@@ -367,6 +391,38 @@ def create_app(
         sess = store.get_chat_session(sid)
         if sess is None:
             return JSONResponse({"error": "not found"}, status_code=404)
+        limit, err = _parse_int_query(
+            request.query_params.get("limit"),
+            name="limit",
+            min_val=1,
+            max_val=MAX_MESSAGE_PAGE_SIZE,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        before_seq, err = _parse_int_query(
+            request.query_params.get("before_seq"),
+            name="before_seq",
+            min_val=1,
+            max_val=MAX_SQLITE_INT,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        after_seq, err = _parse_int_query(
+            request.query_params.get("after_seq"),
+            name="after_seq",
+            min_val=0,
+            max_val=MAX_SQLITE_INT,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        if before_seq is not None and after_seq is not None:
+            return JSONResponse({"error": "before_seq and after_seq cannot be combined"}, status_code=400)
+        page = store.list_messages_page(
+            sid,
+            limit=limit if limit is not None else DEFAULT_MESSAGE_PAGE_SIZE,
+            before_seq=before_seq,
+            after_seq=after_seq,
+        )
         live_meta = acp_bridge.get_session_meta(sid)
         live_cmds = acp_bridge.get_available_commands(sid)
         if live_meta or live_cmds:
@@ -380,12 +436,56 @@ def create_app(
         return JSONResponse(
             {
                 "session": sess,
-                "messages": store.list_messages(sid),
+                "messages": page["messages"],
+                "has_more": page["has_more"],
+                "oldest_seq": page["oldest_seq"],
+                "total_messages": page["total_messages"],
                 "commands": commands,
                 "in_flight": in_flight,
                 "pending": pending,
             }
         )
+
+    async def list_session_messages(request: Request) -> JSONResponse:
+        """Serve paginated historical or delta messages for one authenticated session."""
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        limit, err = _parse_int_query(
+            request.query_params.get("limit"),
+            name="limit",
+            min_val=1,
+            max_val=MAX_MESSAGE_PAGE_SIZE,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        before_seq, err = _parse_int_query(
+            request.query_params.get("before_seq"),
+            name="before_seq",
+            min_val=1,
+            max_val=MAX_SQLITE_INT,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        after_seq, err = _parse_int_query(
+            request.query_params.get("after_seq"),
+            name="after_seq",
+            min_val=0,
+            max_val=MAX_SQLITE_INT,
+        )
+        if err:
+            return JSONResponse({"error": err}, status_code=400)
+        if before_seq is not None and after_seq is not None:
+            return JSONResponse({"error": "before_seq and after_seq cannot be combined"}, status_code=400)
+        page = store.list_messages_page(
+            sid,
+            limit=limit if limit is not None else DEFAULT_MESSAGE_PAGE_SIZE,
+            before_seq=before_seq,
+            after_seq=after_seq,
+        )
+        return JSONResponse(page)
 
     async def patch_session(request: Request) -> JSONResponse:
         """Update session title, pinned flag, or archived flag with strict validation."""
@@ -718,6 +818,7 @@ def create_app(
             Route("/api/sessions", list_sessions, methods=["GET"]),
             Route("/api/sessions", create_session, methods=["POST"]),
             Route("/api/sessions/{session_id}", get_session, methods=["GET"]),
+            Route("/api/sessions/{session_id}/messages", list_session_messages, methods=["GET"]),
             Route("/api/sessions/{session_id}", patch_session, methods=["PATCH"]),
             Route("/api/sessions/{session_id}", delete_session, methods=["DELETE"]),
             Route("/api/sessions/{session_id}/prompt", send_prompt, methods=["POST"]),

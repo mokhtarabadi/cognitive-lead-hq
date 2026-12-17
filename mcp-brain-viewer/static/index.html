@@ -6,7 +6,7 @@
     <title>Brain ACP Chat</title>
     <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/composer/theme.css" />
-    <link rel="stylesheet" href="/static/viewer.css?v=7" />
+    <link rel="stylesheet" href="/static/viewer.css?v=8" />
   </head>
   <body>
     <main class="app-root">
@@ -92,6 +92,12 @@
               <p>Start a new ACP Brain chat tab to talk directly to a zero-tool Brain.</p>
               <button type="button" id="btn-empty-new-chat" class="btn btn-sm btn-primary">+ Start New Chat</button>
             </div>
+            <div id="load-older-bar" class="load-older-bar" aria-live="polite" hidden>
+              <button type="button" id="btn-load-older" class="btn btn-sm header-btn load-older-btn">
+                Load older messages
+              </button>
+              <span id="load-older-status" class="load-older-status" hidden></span>
+            </div>
             <div id="feed" class="feed"></div>
             <button type="button" id="jump-latest" class="jump-latest" hidden>Jump to latest ↓</button>
           </div>
@@ -124,14 +130,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=7"></script>
-    <script src="/static/safe-markdown.js?v=7"></script>
-    <script src="/static/segmenter.js?v=7"></script>
+    <script src="/composer/openui-preview.js?v=8"></script>
+    <script src="/static/safe-markdown.js?v=8"></script>
+    <script src="/static/segmenter.js?v=8"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=7"></script>
+    <script src="/static/viewer.js?v=8"></script>
   </body>
 </html>
