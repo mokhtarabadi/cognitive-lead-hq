@@ -1,11 +1,11 @@
 # Architectural Decisions: scripts
 
-## [2026-12-16] ADR-012: Headless agy permission flag stays out of the brain launchers
+## [2026-12-16] ADR-012: Brain launchers stay free of auto-approve flags (superseded headless pipe)
 
-- **Context:** Headless `agy` auto-denies MCP, so a non-interactive Brain turn that must call `render_output` needs `--dangerously-skip-permissions`. Putting that flag inside `agy-brain()` would attach it to every interactive prompt-only session.
-- **Decision:** Leave `agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, and `claude-brain` free of auto-approve flags. The exception is only the Hands `command agy --agent cognitive-brain` stream-json invocation documented in `agents/cognitive-executor.md`.
-- **Consequences:** Interactive brain dry-runs stay free of the flag. A headless turn that forgets the flag cannot render a viewer card.
-- **Rollback:** Remove the executor section. The launcher functions do not need a revert.
+- **Context:** Earlier headless `agy` runs needed `--dangerously-skip-permissions` to call `render_output`, while interactive `*-brain` launchers stayed clean. Task 484 removed the `render_output` MCP server and the executor headless pipe in favor of the loopback ACP Brain chat.
+- **Decision:** Leave `agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, and `claude-brain` free of auto-approve flags. Superseded the headless executor `render_output` exception cleanly.
+- **Consequences:** Interactive brain dry-runs and CLI sessions stay free of auto-approve flags.
+- **Rollback:** Restore the executor headless section if a headless MCP-calling Brain turn is ever reintroduced.
 
 ## [2026-10-24] ADR-002: Prompt split covers `night_mode` and the trailing Markdown section
 

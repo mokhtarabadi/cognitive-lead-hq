@@ -62,12 +62,24 @@
                 kind = "hands_xml";
                 raw = extracted[0];
                 tagName = extracted[1];
+              } else {
+                // Non-Hands XML or untagged fenced block becomes a generic copyable fence.
+                kind = "code";
+                raw = inner;
               }
+            } else {
+              // Any other fenced language (bash, json, python, diff, etc.) becomes a generic fence.
+              kind = "code";
+              raw = inner;
             }
             if (kind) {
               flush(cursor);
               const item = { index: index, type: kind, raw: raw };
               if (tagName) item.tagName = tagName;
+              if (kind === "code") {
+                item.lang = lang || "text";
+                item.ticks = ticks;
+              }
               segments.push(item);
               index += 1;
               proseStart = blockEnd;

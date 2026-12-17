@@ -10,4 +10,4 @@ tasks/
 harnesses/*/agents/cognitive-brain.md
 harnesses/*/brain-profile/agents/cognitive-brain.md
 harnesses/*/prompts/system-prompt.manual.md
-harnesses/*/prompts/brain-viewer.md
+harnesses/*/prompts/brain.md

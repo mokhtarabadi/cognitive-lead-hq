@@ -183,7 +183,7 @@
   </div>
 </div>
 
-<script src="/static/vendor/jalaali.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jalaali-js@1.2.6/dist/jalaali.min.js" integrity="sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3" crossorigin="anonymous"></script>
 <script>
 (function () {
   // Absolute origin form only: building from location.href would leak the
@@ -248,9 +248,9 @@
 
   const JALALI_MONTHS = ['Farvardin', 'Ordibehesht', 'Khordad', 'Tir', 'Mordad', 'Shahrivar', 'Mehr', 'Aban', 'Azar', 'Dey', 'Bahman', 'Esfand'];
 
-  // Jalali conversion comes from jalaali-js (vendored, MIT), not from a
+  // Jalali conversion comes from jalaali-js 1.2.6 on jsDelivr (MIT), not from a
   // hand-rolled algorithm: the previous snippet got leap years and month
-  // boundaries wrong.
+  // boundaries wrong. A missing library falls back to the Gregorian day.
   function jalaliOf(date) {
     if (!window.jalaali) return null;
     return window.jalaali.toJalaali(date.getFullYear(), date.getMonth() + 1, date.getDate());
@@ -1221,6 +1221,6 @@
   });
 })();
 </script>
-<script src="/static/vendor/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 </body>
 </html>

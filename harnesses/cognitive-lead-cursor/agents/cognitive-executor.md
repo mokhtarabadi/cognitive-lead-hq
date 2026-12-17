@@ -415,41 +415,6 @@ or
 
 On "Approved for closure" or "Close task", move the file to `tasks/completed/`, set `**Status:** closed`, and call `custom_context_commit_and_clean_task`.
 
-## Headless External Brain Turns (Manual Mode CLI Path)
-
-When `.opencode/cognitive-mode.json` is `manual` and Hands invokes an external Brain CLI non-interactively (instead of web-chat copy-paste), follow this contract strictly:
-
-1. **Mode Boundary:** Manual mode forbids MCP `brain_turn`. Automatic mode keeps its existing MCP `brain_turn` workflow unchanged. Never create or call a second MCP brain bridge.
-2. **Command Shape and Session Lifecycle (`agy`):** Always invoke `command agy` directly with explicit `--agent cognitive-brain` so the Hands `agy()` shell wrapper never injects `--agent cognitive-executor`:
-   - **New session (omit `--conversation`):**
-     ```bash
-     printf '%s\n' "$PAYLOAD_JSON" | command agy \
-       --agent cognitive-brain \
-       --input-format stream-json \
-       --output-format stream-json \
-       --disable-slash-commands \
-       --dangerously-skip-permissions
-     ```
-     Capture the conversation UUID returned in the `stream-json` output and record it for follow-up turns on the same task.
-   - **Resume session (pass `--conversation=`):**
-     ```bash
-     printf '%s\n' "$PAYLOAD_JSON" | command agy \
-       --agent cognitive-brain \
-       --conversation="$CONVERSATION_ID" \
-       --input-format stream-json \
-       --output-format stream-json \
-       --disable-slash-commands \
-       --dangerously-skip-permissions
-     ```
-     If resume fails because the conversation ID is invalid or expired, retry at most once as a fresh session (omitting `--conversation`) and log the reset explicitly.
-3. **NDJSON Stdin Framing (128 KB `argv` Limit):** Always send the prompt over `stdin` as one programmatically serialized NDJSON line — never as a positional CLI argument — because Linux enforces a 128 KB `argv` limit:
-   ```bash
-   PAYLOAD_JSON="$(printf '%s' "$PROMPT_TEXT" | python3 -c 'import json, sys; print(json.dumps({"event": "user", "message": {"content": sys.stdin.read()}}))')"
-   ```
-4. **Brain Viewer `render_output` Requirement:** Every substantive headless Brain turn (plans, blueprints, reviews, QA verdicts, structured analyses) MUST instruct the Brain to render its response to the live Brain Viewer (`127.0.0.1:8110`) via `brain-viewer` `render_output` (`title`, `source="agy-brain"`, `project` set to the active viewer project with one retry omitting `project` if rejected, `final=true`). Keep terminal output to a brief 2–3 line confirmation, printing the full response to terminal only if `render_output` errors or the viewer is unreachable. Use plain Markdown headings, numbered steps, and tables instead of Mermaid diagrams because `viewer.js` renders Mermaid blocks as escaped source.
-5. **Scoped `agy` MCP Permission Exception (No Global Settings Edit):** Headless `agy` auto-denies MCP tool calls (including `render_output`) unless `--dangerously-skip-permissions` is present or a settings allow rule exists. Never edit global `settings.json`. Because `docs/antigravity.md` confirms headless `agy` init still declares built-in tools even when the agent sets `tools` to an empty list, `--dangerously-skip-permissions` is allowed ONLY on this Hands-launched headless `command agy --agent cognitive-brain --input-format stream-json --output-format stream-json --disable-slash-commands` path, paired with explicit prompt-level viewer-only guardrails (zero repository edits, zero shell commands, `brain-viewer` tools only).
-6. **Strict Launcher Non-Leakage:** Never attach `--dangerously-skip-permissions` or any broad auto-approve flag to interactive `agy-brain` in `scripts/shell-aliases.sh` or to `grok-brain`, `oc-brain`, `gemini-brain`, or `claude-brain` (including `settings.brain.json` and `launch-brain.sh`).
-
 ## Planning Gate (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 
 The full workflow in Steps 1–4 binds the Hands when implementation arrives direct or on autopilot. This gate

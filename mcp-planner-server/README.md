@@ -20,7 +20,8 @@ dashboard on loopback port 8108.
   `list`, `enable`, `disable`) writing `~/.config/opencode/planner-users.json`.
 - `static/index.html` — standalone dark-only dashboard (no build step, no SSE;
   30 s status polling and 60 s plan/chart polling), including the login modal
-  and the user badge.
+  and the user badge. Bootstrap 5.3.3 and jalaali-js 1.2.6 load from pinned
+  jsDelivr URLs. `static/vendor/bootstrap.min.css` stays local.
 - `pyproject.toml` / `uv.lock` — runtime deps and lockfile.
 - `README.md` / `DECISIONS.md` — Living Folder Docs for this slice.
 

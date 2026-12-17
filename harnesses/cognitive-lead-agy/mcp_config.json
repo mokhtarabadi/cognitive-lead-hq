@@ -27,10 +27,6 @@
     "planner": {
       "serverUrl": "http://127.0.0.1:8108/mcp",
       "timeoutSeconds": 30
-    },
-    "brain-viewer": {
-      "serverUrl": "http://127.0.0.1:8110/mcp",
-      "timeoutSeconds": 30
     }
   }
 }

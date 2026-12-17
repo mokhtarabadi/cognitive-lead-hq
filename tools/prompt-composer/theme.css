@@ -47,6 +47,40 @@
   --bs-box-shadow-lg: 0 24px 60px rgba(4, 7, 12, 0.55);
 }
 
+[data-bs-theme="light"] {
+  --gd-bg: #f6f8fb;
+  --gd-surface: #ffffff;
+  --gd-raised: #eef2f7;
+  --gd-border: #d0d8e2;
+  --gd-text: #111827;
+  --gd-muted: #4b5563;
+  --gd-accent: #0f766e;
+  --gd-accent-hover: #115e59;
+  --gd-accent-ink: #ffffff;
+  --gd-success: #047857;
+  --gd-warning: #b45309;
+  --gd-danger: #b91c1c;
+  --gd-info: #0369a1;
+  --bs-body-bg: var(--gd-bg);
+  --bs-body-color: var(--gd-text);
+  --bs-secondary-color: var(--gd-muted);
+  --bs-tertiary-bg: var(--gd-surface);
+  --bs-secondary-bg: var(--gd-raised);
+  --bs-emphasis-color: var(--gd-text);
+  --bs-border-color: var(--gd-border);
+  --bs-border-color-translucent: var(--gd-border);
+  --bs-primary: var(--gd-accent);
+  --bs-primary-rgb: 15, 118, 110;
+  --bs-success: var(--gd-success);
+  --bs-warning: var(--gd-warning);
+  --bs-danger: var(--gd-danger);
+  --bs-info: var(--gd-info);
+  --bs-link-color: var(--gd-accent);
+  --bs-link-hover-color: var(--gd-accent-hover);
+  --bs-focus-ring-color: rgba(15, 118, 110, 0.35);
+  --bs-box-shadow-lg: 0 18px 40px rgba(17, 24, 39, 0.14);
+}
+
 body {
   background: var(--gd-bg);
   font-size: 14px;

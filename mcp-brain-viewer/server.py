@@ -1,97 +1,69 @@
 # Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
-"""Loopback FastMCP brain-viewer singleton plus bare live SSE web viewer.
+"""Loopback ACP Brain chat bridge + authenticated web chat UI.
 
-Trust boundary: ``/mcp`` sits behind a pure-ASGI guard that only accepts
-direct loopback peers without any proxy-forwarding header, so the public
-tunnel route can serve the viewer shell and ``/api/*`` but never MCP tools.
+Replaces the removed Brain Viewer MCP server. Speaks ACP JSON-RPC to zero-tool
+cognitive-brain CLI children over stdio and serves the multi-tab chat page.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 import json
+import os
 import secrets
-from collections.abc import Mapping
-from contextlib import asynccontextmanager
-from contextvars import ContextVar
+import sqlite3
+import sys
+import uuid
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from urllib.parse import parse_qs
+from typing import Any
 
-try:  # Package import (tests and the registered package alias).
-    from .auth import (
-        DEFAULT_USERS_PATH,
-        LoginRateLimiter,
-        UserStore,
-        hash_session_token,
-        verify_csrf,
-    )
-    from .clock import Clock, SystemClock
-    from .hub import ViewerHub
-    from .store import (
-        DEFAULT_PROJECT,
-        ProjectMismatchError,
-        ViewerStore,
-        normalize_project,
-    )
-except ImportError:  # Script mode: `python mcp-brain-viewer/server.py`.
-    import sys
-    import types
+_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _DIR.parent
+if str(_DIR) not in sys.path:
+    sys.path.insert(0, str(_DIR))
 
-    _pkg = types.ModuleType("mcp_brain_viewer")
-    _pkg.__path__ = [str(Path(__file__).resolve().parent)]
-    _pkg.__package__ = "mcp_brain_viewer"
-    sys.modules.setdefault("mcp_brain_viewer", _pkg)
-    from mcp_brain_viewer.auth import (  # noqa: E402
-        DEFAULT_USERS_PATH,
-        LoginRateLimiter,
-        UserStore,
-        hash_session_token,
-        verify_csrf,
-    )
-    from mcp_brain_viewer.clock import Clock, SystemClock  # noqa: E402
-    from mcp_brain_viewer.hub import ViewerHub  # noqa: E402
-    from mcp_brain_viewer.store import (  # noqa: E402
-        DEFAULT_PROJECT,
-        ProjectMismatchError,
-        ViewerStore,
-        normalize_project,
-    )
-
-from mcp.server.fastmcp import Context, FastMCP
+import uvicorn
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
-from starlette.routing import Mount, Route
+from starlette.routing import Route
+
+from acp_bridge import AcpBridgeManager, _extract_selected_config
+from auth import LoginRateLimiter, UserStore, hash_session_token
+from clock import Clock, SystemClock
+from hub import ViewerHub
+from store import ViewerStore
 
 SESSION_COOKIE = "bv_session"
 SESSION_TTL_SECONDS = 12 * 3600
+PASTE_THRESHOLD_BYTES = 4096
+MAX_ATTACHMENTS = 4
+MAX_ATTACHMENT_B64_CHARS = 14_000_000
+SSE_COALESCE_WINDOW_S = 0.05
+SSE_COALESCE_MAX_CHARS = 4096
 _STATIC_ALLOWLIST = {"viewer.js", "viewer.css", "safe-markdown.js", "segmenter.js"}
 _COMPOSER_ALLOWLIST = {"theme.css", "openui-preview.js", "vendor/bootstrap.min.css"}
-_PROXY_HEADERS = {
-    b"x-forwarded-for",
-    b"cf-connecting-ip",
-    b"x-forwarded-proto",
-    b"x-forwarded-host",
-    b"x-real-ip",
-    b"forwarded",
-    b"cf-ray",
-}
-_LOOPBACK_PEERS = {"127.0.0.1", "::1"}
-_MCP_HTTP: ContextVar[dict | None] = ContextVar("mcp_brain_viewer_http", default=None)
 _CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; "
-    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
-    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    "default-src 'none'; "
+    "script-src 'self' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "base-uri 'none'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
 )
 
 
 def _is_effective_https(scope: dict) -> bool:
     """Return True when the direct ASGI scheme or leftmost forwarded hop is HTTPS."""
-    # Direct TLS termination populates ASGI scope["scheme"] == "https".
     if str(scope.get("scheme") or "").strip().lower() == "https":
         return True
-    # Behind chained proxies, the leftmost non-empty X-Forwarded-Proto hop
-    # identifies the client-facing scheme; interior hops never downgrade it.
     for raw_key, raw_value in scope.get("headers") or []:
         if raw_key.lower() == b"x-forwarded-proto":
             first_hop = raw_value.split(b",", 1)[0].strip().lower()
@@ -100,652 +72,685 @@ def _is_effective_https(scope: dict) -> bool:
     return False
 
 
+async def _read_json_object(request: Request, *, allow_empty: bool = False) -> dict | None:
+    """Parse a JSON request body and require a JSON object (dict)."""
+    raw = await request.body()
+    if allow_empty and not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _validate_pastes(raw_pastes: object) -> list[dict] | None:
+    """Validate optional paste list and compute authoritative UTF-8 byte lengths."""
+    if raw_pastes is None:
+        return []
+    if not isinstance(raw_pastes, list):
+        return None
+    out: list[dict] = []
+    for item in raw_pastes:
+        if not isinstance(item, dict):
+            return None
+        body = item.get("text")
+        if not isinstance(body, str):
+            return None
+        pid = str(item.get("id") or f"paste-{uuid.uuid4().hex[:6]}").strip() or f"paste-{uuid.uuid4().hex[:6]}"
+        name = str(item.get("name") or "Pasted file").strip() or "Pasted file"
+        out.append(
+            {
+                "id": pid,
+                "name": name,
+                "text": body,
+                "bytes": len(body.encode("utf-8")),
+            }
+        )
+    return out
+
+
+def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | None:
+    """Validate optional image/audio attachments, MIME prefixes, base64 integrity, and compute server-side bytes."""
+    if raw_attachments is None:
+        return []
+    if not isinstance(raw_attachments, list) or len(raw_attachments) > MAX_ATTACHMENTS:
+        return None
+    out: list[dict[str, Any]] = []
+    for item in raw_attachments:
+        if not isinstance(item, dict):
+            return None
+        raw_kind = item.get("kind")
+        raw_mime = item.get("mime_type")
+        raw_b64 = item.get("data_b64")
+        if not isinstance(raw_kind, str) or not isinstance(raw_mime, str) or not isinstance(raw_b64, str):
+            return None
+        kind = raw_kind.strip().lower()
+        mime_type = raw_mime.strip().lower()
+        data_b64 = raw_b64.strip()
+        if kind not in ("image", "audio"):
+            return None
+        if not mime_type.startswith(f"{kind}/") or len(mime_type) > 128 or any(ch.isspace() for ch in mime_type):
+            return None
+        if not data_b64 or len(data_b64) > MAX_ATTACHMENT_B64_CHARS:
+            return None
+        if "bytes" in item and item["bytes"] is not None:
+            if isinstance(item["bytes"], bool) or not isinstance(item["bytes"], int) or item["bytes"] < 0:
+                return None
+        try:
+            decoded = base64.b64decode(data_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        if not decoded:
+            return None
+        out.append(
+            {
+                "id": str(item.get("id") or f"{kind}-{uuid.uuid4().hex[:6]}").strip()
+                or f"{kind}-{uuid.uuid4().hex[:6]}",
+                "kind": kind,
+                "name": str(item.get("name") or kind).strip() or kind,
+                "mime_type": mime_type,
+                "data_b64": data_b64,
+                "bytes": len(decoded),
+            }
+        )
+    return out
+
+
 class _SecurityHeadersMiddleware:
     """Pure-ASGI security headers so SSE chunks stream with zero buffering."""
 
     def __init__(self, app) -> None:
-        """Wrap one ASGI app."""
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        """Pass the request through, stamping baseline security headers."""
-        if scope.get("type") != "http":
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        path = str(scope.get("path") or "")
 
-        async def send_with_headers(message) -> None:
-            """Append security headers to the response start message."""
-            if message.get("type") == "http.response.start":
-                kept = [
-                    (key, value)
-                    for key, value in message.get("headers", [])
-                    if key.lower()
-                    not in {
-                        b"x-content-type-options",
-                        b"x-frame-options",
-                        b"referrer-policy",
-                        b"content-security-policy",
-                        b"strict-transport-security",
-                    }
-                ]
-                kept.append((b"x-content-type-options", b"nosniff"))
-                kept.append((b"x-frame-options", b"DENY"))
-                kept.append((b"referrer-policy", b"no-referrer"))
-                kept.append((b"content-security-policy", _CSP.encode("ascii")))
-                if _is_effective_https(scope):
-                    kept.append(
-                        (
-                            b"strict-transport-security",
-                            b"max-age=31536000; includeSubDomains",
-                        )
-                    )
-                if path == "/" or path == "/events" or path.startswith("/api/"):
-                    kept = [(k, v) for k, v in kept if k.lower() != b"cache-control"]
-                    kept.append((b"cache-control", b"no-store"))
-                message = dict(message)
-                message["headers"] = kept
+        is_https = _is_effective_https(scope)
+
+        async def send_wrapper(message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.extend(
+                    [
+                        (b"content-security-policy", _CSP.encode("ascii")),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"x-frame-options", b"DENY"),
+                        (b"referrer-policy", b"no-referrer"),
+                    ]
+                )
+                if is_https:
+                    headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
+                message = {**message, "headers": headers}
             await send(message)
 
-        await self.app(scope, receive, send_with_headers)
+        await self.app(scope, receive, send_wrapper)
 
 
-def _guarded_mcp_app(mcp_app, allow_testclient: bool = False):
-    """Wrap the MCP transport app at its loopback trust boundary.
-
-    Any non-loopback peer, or any request carrying a proxy-forwarding
-    header, fails closed with 403 even when the TCP peer is loopback:
-    tunnel traffic always arrives with forwarding headers present.
-    """
-
-    async def guarded(scope, receive, send) -> None:
-        """Reject forwarded or non-loopback MCP requests before the transport.
-
-        Stray WebSocket upgrades close with 1008. Lifespan and other non-HTTP
-        scopes pass through. HTTP traffic still fails closed on the trust boundary.
-        """
-        scope_type = scope.get("type")
-        if scope_type == "websocket":
-            await send({"type": "websocket.close", "code": 1008})
-            return
-        if scope_type != "http":
-            await mcp_app(scope, receive, send)
-            return
-        header_names = {
-            bytes(key).lower() for key, _value in (scope.get("headers") or [])
-        }
-        client = scope.get("client") or ()
-        peer = str(client[0]) if client else ""
-        loopback = peer in _LOOPBACK_PEERS or (
-            allow_testclient and peer == "testclient"
-        )
-        if not loopback or (header_names & _PROXY_HEADERS):
-            response = JSONResponse({"error": "forbidden"}, status_code=403)
-            await response(scope, receive, send)
-            return
-        # Tool handlers read this for X-Brain-Project and ?project= on /mcp.
-        token = _MCP_HTTP.set(_decode_mcp_scope(scope))
-        try:
-            await mcp_app(scope, receive, send)
-        finally:
-            _MCP_HTTP.reset(token)
-
-    return guarded
+def _default_db_path() -> Path:
+    return Path(
+        os.environ.get("BRAIN_VIEWER_DB")
+        or (Path.home() / ".local" / "state" / "mcp-brain-viewer" / "acp-chat.sqlite")
+    )
 
 
-def _decode_mcp_scope(scope: dict) -> dict:
-    """Copy /mcp headers and the query string into plain strings for tool handlers."""
-    headers: dict[str, str] = {}
-    for key, value in scope.get("headers") or []:
-        headers[bytes(key).decode("latin1")] = bytes(value).decode("latin1")
-    parsed = parse_qs(scope.get("query_string") or b"", keep_blank_values=True)
-    query = {key: values[-1] for key, values in parsed.items()}
-    return {"headers": headers, "query": query}
-
-
-def _header_value(headers: Mapping[str, str], name: str) -> str | None:
-    """Return one header value with a case-insensitive name match."""
-    wanted = name.lower()
-    for key, value in headers.items():
-        if key.lower() == wanted:
-            return value
-    return None
-
-
-def resolve_mcp_project(
-    explicit_project: str | None,
-    headers: Mapping[str, str],
-    query_params: Mapping[str, str],
-    *,
-    is_append: bool = False,
-) -> str | None:
-    """Resolve the project slug for one /mcp tool call.
-
-    Precedence is the tool argument, then X-Brain-Project, then ?project=,
-    then 'default'. An append with no hint returns None so the store keeps
-    the message's existing project.
-    """
-    if explicit_project is not None:
-        return normalize_project(explicit_project, default=None)
-    header_value = _header_value(headers, "x-brain-project")
-    if header_value is not None:
-        return normalize_project(header_value, default=None)
-    if "project" in query_params:
-        return normalize_project(query_params.get("project"), default=None)
-    return None if is_append else DEFAULT_PROJECT
-
-
-def _mcp_transport() -> tuple[Mapping[str, str], Mapping[str, str]]:
-    """Return headers and query captured for the active /mcp request."""
-    current = _MCP_HTTP.get()
-    if not current:
-        return {}, {}
-    return current.get("headers") or {}, current.get("query") or {}
-
-
-def _transport_from_tool(ctx: Context | None) -> tuple[Mapping[str, str], Mapping[str, str]]:
-    """Read the Starlette request FastMCP attaches to the tool context.
-
-    The session task that runs the tool is not the ASGI task that entered
-    /mcp, so a ContextVar set on the guard is empty here. The request object
-    on the tool context is the one that carried the header and query string.
-    """
-    request = None
-    if ctx is not None:
-        try:
-            request = ctx.request_context.request
-        except (LookupError, AttributeError, ValueError):
-            request = None
-    if request is not None:
-        headers = {str(key): str(value) for key, value in request.headers.items()}
-        query = {str(key): str(value) for key, value in request.query_params.items()}
-        return headers, query
-    return _mcp_transport()
-
-
-def _project_meta(summary: dict) -> dict:
-    """Copy a project summary with metadata keys only."""
-    return {
-        "project": summary["project"],
-        "latest_event_seq": summary["latest_event_seq"],
-        "message_count": summary["message_count"],
-        "latest_title": summary["latest_title"],
-        "latest_updated_at": summary["latest_updated_at"],
-    }
+def _default_users_path() -> Path:
+    return Path(
+        os.environ.get("PLANNER_USERS_FILE")
+        or (Path.home() / ".config" / "opencode" / "planner-users.json")
+    )
 
 
 def create_app(
-    store: ViewerStore,
-    user_store: UserStore,
-    clock: Clock,
     *,
-    static_dir: Path,
-    composer_dir: Path,
+    db_path: Path | None = None,
+    users_path: Path | None = None,
+    clock: Clock | None = None,
     secure_cookies: bool = False,
-    heartbeat_seconds: float = 15.0,
-    allow_testclient: bool = False,
+    workspace_root: Path | None = None,
+    bridge: AcpBridgeManager | None = None,
 ) -> Starlette:
-    """Build the combined viewer app: FastMCP tools at /mcp plus HTTP/SSE routes."""
-    static_dir = Path(static_dir)
-    composer_dir = Path(composer_dir)
+    """Build the Starlette ACP Brain chat application."""
+    live_clock = clock or SystemClock()
+    store = ViewerStore(db_path or _default_db_path(), clock=live_clock)
+    user_store = UserStore(users_path or _default_users_path())
+    rate_limiter = LoginRateLimiter(clock=live_clock)
     hub = ViewerHub()
-    limiter = LoginRateLimiter(clock)
-    mcp = FastMCP("brain-viewer", host="127.0.0.1", port=8110)
+    repo_root = (workspace_root or _REPO_ROOT).resolve()
+    acp_bridge = bridge or AcpBridgeManager(workspace_root=repo_root, publish_fn=hub.publish)
+    active_turns: dict[str, asyncio.Task] = {}
 
-    @mcp.tool()
-    async def render_output(
-        content: str,
-        title: str = "",
-        source: str = "",
-        message_id: str = "",
-        mode: str = "replace",
-        final: bool = True,
-        project: str | None = None,
-        ctx: Context | None = None,
-    ) -> dict:
-        """Render one Brain output message into one project's live feed.
-
-        Call this for every substantive response. Use final=False for the
-        first chunk of a long response, then mode="append" with the returned
-        message_id for following chunks, finishing with final=True.
-
-        project wins over the X-Brain-Project header and the /mcp?project=
-        query. An append with no project hint stays on the message's project.
-        """
-        headers, query = _transport_from_tool(ctx)
-        try:
-            resolved = resolve_mcp_project(
-                project,
-                headers,
-                query,
-                is_append=(mode == "append"),
-            )
-            record = store.push_message(
-                content,
-                title=title,
-                source=source,
-                message_id=message_id,
-                mode=mode,
-                final=final,
-                project=resolved,
-            )
-        except (ValueError, KeyError, ProjectMismatchError) as exc:
-            return {"ok": False, "error": str(exc)}
-        hub.publish("message", record)
-        summary = next(
-            (
-                item
-                for item in store.list_projects()
-                if item["project"] == record["project"]
-            ),
-            None,
-        )
-        if summary is not None:
-            # Metadata only. Other projects must not see this card's content.
-            hub.publish("projects", _project_meta(summary))
-        return {
-            "ok": True,
-            "message_id": record["message_id"],
-            "seq": record["event_seq"],
-            "status": record["status"],
-            "chars": len(record["content"]),
-            "viewers": hub.subscriber_count(),
-            "project": record["project"],
-        }
-
-    @mcp.tool()
-    async def viewer_status(project: str | None = None, ctx: Context | None = None) -> dict:
-        """Report viewers, the latest sequence, formats, and project summaries.
-
-        An omitted project returns every project. An explicit project, header,
-        or query filters the summary list. It does not fall back to default.
-        """
-        headers, query = _transport_from_tool(ctx)
-        try:
-            if (
-                project is not None
-                or _header_value(headers, "x-brain-project") is not None
-                or "project" in query
-            ):
-                selected = resolve_mcp_project(project, headers, query, is_append=False)
-            else:
-                selected = None
-        except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
-        projects = store.list_projects()
-        if selected is not None:
-            projects = [item for item in projects if item["project"] == selected]
-        return {
-            "ok": True,
-            "connected_viewers": hub.subscriber_count(),
-            "latest_seq": store.latest_seq(),
-            "formats": ["markdown", "openui", "mermaid", "xml"],
-            "projects": projects,
-            "project": selected,
-        }
-
-    mcp_app = mcp.streamable_http_app()
-
-    def _session_row(request) -> dict | None:
-        """Return the stored session row for the cookie, or None when absent/expired."""
-        token = request.cookies.get(SESSION_COOKIE) or ""
+    def _current_user(request: Request) -> str | None:
+        token = request.cookies.get(SESSION_COOKIE)
         if not token:
             return None
-        return store.get_auth_session(hash_session_token(token))
-
-    def _active_session(request) -> dict | None:
-        """Return the session row only while the user stays enabled in the users file."""
-        row = _session_row(request)
-        if row is None:
+        sess = store.get_session(hash_session_token(token))
+        if sess is None:
             return None
-        if not user_store.is_user_active(row["username"]):
-            # Revoke immediately: a disabled user loses the live cookie now.
-            store.delete_auth_session(row["token_hash"])
+        username = str(sess.get("username") or "")
+        if not user_store.is_user_active(username):
+            store.delete_session(hash_session_token(token))
             return None
-        return row
+        return username
 
-    def _unauthenticated() -> JSONResponse:
-        """Build the shared 401 body for authenticated routes."""
-        return JSONResponse({"error": "unauthenticated"}, status_code=401)
+    async def index(_request: Request) -> FileResponse:
+        return FileResponse(
+            _DIR / "static" / "index.html",
+            media_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
 
-    def _client_ip(request) -> str:
-        """Return the peer host for rate-limit keys."""
-        client = getattr(request, "client", None)
-        return str(getattr(client, "host", "") or "unknown")
+    async def static_asset(request: Request) -> FileResponse | JSONResponse:
+        name = str(request.path_params.get("name") or "")
+        if name not in _STATIC_ALLOWLIST:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        path = _DIR / "static" / name
+        if not path.is_file():
+            return JSONResponse({"error": "not found"}, status_code=404)
+        media = "text/css" if name.endswith(".css") else "application/javascript"
+        return FileResponse(path, media_type=media, headers={"Cache-Control": "no-store"})
 
-    async def index(_request):
-        """Serve the bare viewer shell."""
-        return FileResponse(static_dir / "index.html")
+    async def composer_asset(request: Request) -> FileResponse | JSONResponse:
+        name = str(request.path_params.get("name") or "")
+        if name not in _COMPOSER_ALLOWLIST:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        path = _REPO_ROOT / "tools" / "prompt-composer" / name
+        if not path.is_file():
+            return JSONResponse({"error": "not found"}, status_code=404)
+        media = "text/css" if name.endswith(".css") else "application/javascript"
+        return FileResponse(path, media_type=media, headers={"Cache-Control": "no-store"})
 
-    async def health(_request):
-        """Unauthenticated liveness probe."""
-        return JSONResponse({"ok": True})
+    async def health(_request: Request) -> JSONResponse:
+        return JSONResponse({"ok": True, "mode": "acp-chat"})
 
-    async def api_login(request):
-        """Rate-limited PBKDF2 login; sets the HttpOnly session cookie."""
-        try:
-            body = await request.json()
-        except Exception:  # noqa: BLE001 - malformed JSON is just a failed login
-            body = {}
-        if not isinstance(body, dict):
-            body = {}
-        username = str(body.get("username") or "")
+    async def session_info(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if not user:
+            return JSONResponse({"authenticated": False}, status_code=401)
+        return JSONResponse({"authenticated": True, "username": user})
+
+    async def login(request: Request) -> JSONResponse:
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        username = str(body.get("username") or "").strip()
         password = str(body.get("password") or "")
-        client_ip = _client_ip(request)
-        allowed, retry_after = limiter.check(client_ip, username)
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        allowed, retry_after = rate_limiter.check(client_ip, username)
         if not allowed:
             return JSONResponse(
-                {"error": "too many attempts"},
+                {"error": "too many login attempts"},
                 status_code=429,
                 headers={"Retry-After": str(retry_after)},
             )
-        user = user_store.authenticate(username, password)
-        if user is None:
-            limiter.record_failure(client_ip, username)
+        if not user_store.authenticate(username, password):
+            rate_limiter.record_failure(client_ip, username)
             return JSONResponse({"error": "invalid credentials"}, status_code=401)
-        limiter.clear(client_ip, username)
-        raw_token = secrets.token_urlsafe(32)
-        csrf_token = secrets.token_urlsafe(24)
-        role = str(user.get("role") or "user")
-        store.create_auth_session(
-            hash_session_token(raw_token),
-            username,
-            role,
-            csrf_token,
-            ttl_seconds=SESSION_TTL_SECONDS,
-        )
-        response = JSONResponse(
-            {"username": username, "role": role, "csrf_token": csrf_token}
-        )
-        response.set_cookie(
+        rate_limiter.clear(client_ip, username)
+        token = secrets.token_urlsafe(32)
+        store.create_session(hash_session_token(token), username, SESSION_TTL_SECONDS)
+        resp = JSONResponse({"ok": True, "username": username})
+        resp.set_cookie(
             SESSION_COOKIE,
-            raw_token,
+            token,
             max_age=SESSION_TTL_SECONDS,
-            path="/",
             httponly=True,
             samesite="lax",
             secure=bool(secure_cookies or _is_effective_https(request.scope)),
+            path="/",
         )
-        return response
+        return resp
 
-    async def api_logout(request):
-        """CSRF-verified logout; deletes the session and expires the cookie."""
-        row = _session_row(request)
-        if row is None:
-            return _unauthenticated()
-        if not verify_csrf(row["csrf_token"], request.headers.get("x-csrf-token")):
-            return JSONResponse({"error": "forbidden"}, status_code=403)
-        store.delete_auth_session(row["token_hash"])
-        response = JSONResponse({"ok": True})
-        response.delete_cookie(SESSION_COOKIE, path="/")
-        return response
+    async def logout(request: Request) -> JSONResponse:
+        token = request.cookies.get(SESSION_COOKIE)
+        if token:
+            store.delete_session(hash_session_token(token))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        return resp
 
-    async def api_me(request):
-        """Return the signed-in identity, revoking disabled users immediately."""
-        row = _active_session(request)
-        if row is None:
-            return _unauthenticated()
-        return JSONResponse(
-            {
-                "username": row["username"],
-                "role": row["role"],
-                "csrf_token": row["csrf_token"],
-            }
-        )
+    async def list_harnesses(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return JSONResponse({"harnesses": acp_bridge.list_harnesses()})
 
-    def _feed_project(request):
-        """Resolve ?project= for browser routes. Omitted means the default feed."""
-        raw_project = request.query_params.get("project")
+    async def list_sessions(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return JSONResponse({"sessions": store.list_chat_sessions()})
+
+    async def create_session(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        body = await _read_json_object(request, allow_empty=True)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        harness = str(body.get("harness") or "agy").strip().lower()
+        title = str(body.get("title") or "").strip()
+        raw_cfg = body.get("config")
+        saved_config: dict[str, str] = {}
+        if isinstance(raw_cfg, dict):
+            for k, v in raw_cfg.items():
+                if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                    saved_config[k.strip()] = v.strip()
+        local_id = f"chat_{uuid.uuid4().hex[:12]}"
         try:
-            if raw_project is None:
-                return DEFAULT_PROJECT, None
-            return normalize_project(raw_project, default=None), None
+            acp_sid, config_options = await acp_bridge.open_session(
+                local_id, harness, saved_config=saved_config or None
+            )
         except ValueError as exc:
-            return None, JSONResponse({"error": str(exc)}, status_code=400)
-
-    def _feed_cursor(request):
-        """Parse since_seq / after_seq and merge Last-Event-ID. Negative is 400."""
-        raw_values = []
-        for key in ("since_seq", "after_seq"):
-            if key in request.query_params:
-                raw_values.append(request.query_params.get(key))
-        if not raw_values:
-            raw_values = ["0"]
-        cursor = 0
-        for raw_since in raw_values:
-            try:
-                parsed = int(raw_since)
-            except (TypeError, ValueError):
-                return None, JSONResponse(
-                    {"error": "invalid since_seq"}, status_code=400
-                )
-            if parsed < 0:
-                return None, JSONResponse(
-                    {"error": "invalid since_seq"}, status_code=400
-                )
-            cursor = max(cursor, parsed)
-        last_event_id = request.headers.get("last-event-id")
-        if last_event_id:
-            try:
-                cursor = max(cursor, int(last_event_id))
-            except (TypeError, ValueError):
-                pass
-        return cursor, None
-
-    def _authorized_sse_frame(request, event_name: str, data_json: str, event_id: int | None = None):
-        """Build one SSE frame, or return None when the session was revoked.
-
-        The check runs immediately before the frame is returned so a disabled
-        user never receives the next message, project summary, or ping.
-        """
-        if _active_session(request) is None:
-            return None
-        lines = []
-        if event_id is not None:
-            lines.append(f"id: {event_id}")
-        lines.append(f"event: {event_name}")
-        lines.append(f"data: {data_json}")
-        return "\n".join(lines) + "\n\n"
-
-    async def api_projects(request):
-        """List project summaries for the signed-in viewer."""
-        if _active_session(request) is None:
-            return _unauthenticated()
-        return JSONResponse(
-            {"projects": store.list_projects(), "default_project": DEFAULT_PROJECT}
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse({"error": f"Failed to start ACP session: {exc}"}, status_code=502)
+        merged_selected = {**_extract_selected_config(config_options), **saved_config}
+        sess_meta = acp_bridge.get_session_meta(local_id)
+        commands = acp_bridge.get_available_commands(local_id)
+        if commands:
+            sess_meta["commands"] = commands
+        sess = store.create_chat_session(
+            harness=harness,
+            title=title or f"{harness} chat",
+            acp_session_id=acp_sid,
+            config_options=config_options,
+            selected_config=merged_selected,
+            meta=sess_meta,
+            session_id=local_id,
         )
+        return JSONResponse({"session": sess, "commands": commands}, status_code=201)
 
-    async def api_messages(request):
-        """Return one project's messages created or updated after the cursor."""
-        if _active_session(request) is None:
-            return _unauthenticated()
-        project, project_error = _feed_project(request)
-        if project_error is not None:
-            return project_error
-        since_seq, cursor_error = _feed_cursor(request)
-        if cursor_error is not None:
-            return cursor_error
-        rows, latest = store.list_since(since_seq, project=project)
+    async def get_session(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        sess = store.get_chat_session(sid)
+        if sess is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        live_meta = acp_bridge.get_session_meta(sid)
+        live_cmds = acp_bridge.get_available_commands(sid)
+        if live_meta or live_cmds:
+            merged_meta = {**(sess.get("meta") or {}), **live_meta}
+            if live_cmds:
+                merged_meta["commands"] = live_cmds
+            sess = {**sess, "meta": merged_meta}
+        commands = live_cmds or (sess.get("meta") or {}).get("commands") or []
+        in_flight = sid in active_turns and not active_turns[sid].done()
+        pending = acp_bridge.get_in_flight_snapshot(sid) if in_flight else None
         return JSONResponse(
             {
-                "messages": rows,
-                "latest_seq": latest,
-                "latest_event_seq": latest,
-                "project": project,
+                "session": sess,
+                "messages": store.list_messages(sid),
+                "commands": commands,
+                "in_flight": in_flight,
+                "pending": pending,
             }
         )
 
-    async def api_events(request):
-        """SSE stream for one project: replay, live pushes, project summaries, ping."""
-        if _active_session(request) is None:
-            return _unauthenticated()
-        project, project_error = _feed_project(request)
-        if project_error is not None:
-            return project_error
-        since_seq, cursor_error = _feed_cursor(request)
-        if cursor_error is not None:
-            return cursor_error
-        # Subscribe BEFORE the replay read so no push can fall in the gap.
-        queue = hub.subscribe(project)
+    async def patch_session(request: Request) -> JSONResponse:
+        """Update session title, pinned flag, or archived flag with strict validation."""
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
 
-        async def generate():
-            """Yield authorized frames only. Stop before the next frame when revoked."""
+        new_title: str | None = None
+        new_pinned: bool | None = None
+        new_archived: bool | None = None
+
+        if "title" in body:
+            raw_title = body["title"]
+            if not isinstance(raw_title, str):
+                return JSONResponse({"error": "title must be a string"}, status_code=400)
+            cleaned = " ".join(raw_title.strip().split())
+            if not cleaned or len(cleaned) > 120:
+                return JSONResponse({"error": "title must be 1 to 120 characters"}, status_code=400)
+            new_title = cleaned
+
+        if "pinned" in body:
+            if not isinstance(body["pinned"], bool):
+                return JSONResponse({"error": "pinned must be a boolean"}, status_code=400)
+            new_pinned = body["pinned"]
+
+        if "archived" in body:
+            if not isinstance(body["archived"], bool):
+                return JSONResponse({"error": "archived must be a boolean"}, status_code=400)
+            new_archived = body["archived"]
+
+        if new_title is None and new_pinned is None and new_archived is None:
+            return JSONResponse({"error": "no valid fields to update"}, status_code=400)
+
+        updated = store.update_chat_session(
+            sid,
+            title=new_title,
+            pinned=new_pinned,
+            archived=new_archived,
+            touch_updated=False,
+        )
+        if updated is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"ok": True, "session": updated})
+
+    async def delete_session(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        task = active_turns.pop(sid, None)
+        if task is not None and not task.done():
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        await acp_bridge.close_session(sid)
+        deleted = store.delete_chat_session(sid)
+        if not deleted:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"ok": True})
+
+    async def send_prompt(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        sess = store.get_chat_session(sid)
+        if sess is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        if sid in active_turns and not active_turns[sid].done():
+            return JSONResponse({"error": "turn already in progress"}, status_code=409)
+
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+
+        raw_text = body.get("text")
+        if raw_text is not None and not isinstance(raw_text, str):
+            return JSONResponse({"error": "invalid text"}, status_code=400)
+        raw_text_str = raw_text or ""
+
+        pastes = _validate_pastes(body.get("pastes"))
+        if pastes is None:
+            return JSONResponse({"error": "invalid pastes"}, status_code=400)
+
+        attachments = _validate_attachments(body.get("attachments"))
+        if attachments is None:
+            return JSONResponse({"error": "invalid attachments"}, status_code=400)
+
+        if not pastes and len(raw_text_str.encode("utf-8")) >= PASTE_THRESHOLD_BYTES:
+            pid = f"paste-{uuid.uuid4().hex[:6]}"
+            pastes = [
+                {
+                    "id": pid,
+                    "name": "Pasted file",
+                    "text": raw_text_str,
+                    "bytes": len(raw_text_str.encode("utf-8")),
+                }
+            ]
+            user_text = f"See attached pasted file ({pid})."
+        else:
+            user_text = raw_text_str
+
+        if not user_text.strip() and not pastes and not attachments:
+            return JSONResponse({"error": "empty prompt"}, status_code=400)
+
+        stored_chips = list(pastes) + [
+            {"id": a["id"], "name": f"[{a['kind']}] {a['name']}", "bytes": a["bytes"], "preview": a["mime_type"]}
+            for a in attachments
+        ]
+        user_msg = store.append_message(sid, "user", user_text, pastes=stored_chips)
+        if sess["title"].endswith(" chat") and user_text.strip() and not user_text.lstrip().startswith("/"):
+            short_title = " ".join(user_text.strip().split())[:42]
+            sess = store.update_chat_session(sid, title=short_title) or sess
+
+        acp_sid_hint = sess["acp_session_id"] or None
+        harness_id = sess["harness"]
+        saved_cfg = dict(sess.get("selected_config") or {})
+
+        async def _run_turn() -> None:
             try:
-                ping = _authorized_sse_frame(request, "ping", "{}")
-                if ping is None:
+                try:
+                    result = await acp_bridge.send_prompt(
+                        sid,
+                        harness_id,
+                        acp_sid_hint,
+                        user_text,
+                        pastes=pastes,
+                        saved_config=saved_cfg or None,
+                        attachments=attachments or None,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    hub.publish("turn_error", {"session_id": sid, "error": str(exc)})
                     return
-                yield ping
-                rows, _latest = store.list_since(since_seq, project=project)
-                sent_seq = since_seq
-                for row in rows:
-                    frame = _authorized_sse_frame(
-                        request,
-                        "message",
-                        json.dumps(row),
-                        int(row["event_seq"]),
+
+                if store.get_chat_session(sid) is None:
+                    return
+                try:
+                    assistant_msg = store.append_message(
+                        sid,
+                        "assistant",
+                        result["reply"],
+                        thoughts=result["thoughts"],
                     )
-                    if frame is None:
-                        return
-                    yield frame
-                    sent_seq = max(sent_seq, int(row["event_seq"]))
+                except sqlite3.IntegrityError:
+                    return
+
+                synced_cfg = {**saved_cfg, **_extract_selected_config(result["config_options"])}
+                turn_meta = result.get("meta") or {}
+                updated_sess = store.update_chat_session(
+                    sid,
+                    acp_session_id=result["acp_session_id"],
+                    config_options=result["config_options"],
+                    selected_config=synced_cfg,
+                    meta=turn_meta,
+                )
+                hub.publish(
+                    "done",
+                    {
+                        "session_id": sid,
+                        "session": updated_sess or sess,
+                        "message": assistant_msg,
+                        "config_options": result["config_options"],
+                        "meta": (updated_sess or {}).get("meta", turn_meta),
+                        "stop_reason": result["stop_reason"],
+                    },
+                )
+            finally:
+                if active_turns.get(sid) is asyncio.current_task():
+                    active_turns.pop(sid, None)
+
+        active_turns[sid] = asyncio.create_task(_run_turn())
+        return JSONResponse(
+            {
+                "ok": True,
+                "accepted": True,
+                "session": sess,
+                "user_message": user_msg,
+            },
+            status_code=202,
+        )
+
+    async def set_config(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        sess = store.get_chat_session(sid)
+        if sess is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        config_id = str(body.get("config_id") or "").strip()
+        value = str(body.get("value") or "").strip()
+        if not config_id or not value:
+            return JSONResponse({"error": "config_id and value required"}, status_code=400)
+        saved_cfg = dict(sess.get("selected_config") or {})
+        try:
+            options = await acp_bridge.set_config_option(
+                sid,
+                sess["harness"],
+                sess["acp_session_id"] or None,
+                config_id,
+                value,
+                saved_config=saved_cfg or None,
+            )
+        except Exception as exc:
+            return JSONResponse({"error": f"Failed to set config: {exc}"}, status_code=502)
+        next_selected = {**saved_cfg, **_extract_selected_config(options), config_id: value}
+        updated = store.update_chat_session(
+            sid,
+            config_options=options,
+            selected_config=next_selected,
+        )
+        return JSONResponse({"ok": True, "session": updated, "config_options": options})
+
+    async def cancel_turn(request: Request) -> JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        sid = str(request.path_params.get("session_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        cancelled = await acp_bridge.cancel_turn(sid)
+        return JSONResponse({"ok": True, "cancelled": cancelled})
+
+    async def sse_events(request: Request) -> StreamingResponse | JSONResponse:
+        if not _current_user(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"Cache-Control": "no-store"})
+        session_filter = request.query_params.get("session_id") or None
+        queue = hub.subscribe(session_filter)
+
+        async def stream():
+            pending_item: tuple[str, dict] | None = None
+            try:
+                yield "retry: 2000\n\n"
+                yield "event: ping\ndata: {}\n\n"
+                # Replay cached ACP slash commands immediately on SSE connect so
+                # clients never miss an AvailableCommandsUpdate emitted between
+                # POST /api/sessions and EventSource open.
+                if session_filter:
+                    initial_cmds = acp_bridge.get_available_commands(session_filter)
+                    if initial_cmds:
+                        yield (
+                            "event: commands\n"
+                            f"data: {json.dumps({'session_id': session_filter, 'commands': initial_cmds})}\n\n"
+                        )
+                loop = asyncio.get_running_loop()
                 while True:
-                    try:
-                        event_name, payload = await asyncio.wait_for(
-                            queue.get(), timeout=heartbeat_seconds
-                        )
-                    except TimeoutError:
-                        frame = _authorized_sse_frame(request, "ping", "{}")
-                        if frame is None:
-                            return
-                        yield frame
-                        continue
-                    if event_name == "projects":
-                        # Summaries have no content key. They update every open switcher.
-                        frame = _authorized_sse_frame(
-                            request, "projects", json.dumps(payload)
-                        )
-                        if frame is None:
-                            return
-                        yield frame
-                        continue
-                    if event_name == "message":
-                        if not isinstance(payload, dict) or payload.get("project") != project:
+                    if pending_item is not None:
+                        event_name, payload = pending_item
+                        pending_item = None
+                    else:
+                        try:
+                            event_name, payload = await asyncio.wait_for(queue.get(), timeout=10.0)
+                        except asyncio.TimeoutError:
+                            if not _current_user(request):
+                                break
+                            yield "event: ping\ndata: {}\n\n"
                             continue
-                    seq = (
-                        payload.get("event_seq") if isinstance(payload, dict) else None
-                    )
-                    if isinstance(seq, int) and seq > sent_seq:
-                        frame = _authorized_sse_frame(
-                            request, event_name, json.dumps(payload), seq
-                        )
-                        if frame is None:
-                            return
-                        yield frame
-                        sent_seq = seq
+
+                    # Coalesce rapid same-session chunk/thought bursts within 50ms so high-rate
+                    # token streams do not flood the event loop or browser main thread.
+                    if event_name in ("chunk", "thought") and isinstance(payload, dict):
+                        merged_parts = [str(payload.get("text") or "")]
+                        merged_len = len(merged_parts[0])
+                        target_sid = payload.get("session_id")
+                        deadline = loop.time() + SSE_COALESCE_WINDOW_S
+                        while merged_len < SSE_COALESCE_MAX_CHARS:
+                            remaining = deadline - loop.time()
+                            if remaining <= 0:
+                                break
+                            try:
+                                next_ev, next_payload = await asyncio.wait_for(queue.get(), timeout=remaining)
+                            except asyncio.TimeoutError:
+                                break
+                            if (
+                                next_ev == event_name
+                                and isinstance(next_payload, dict)
+                                and next_payload.get("session_id") == target_sid
+                            ):
+                                piece = str(next_payload.get("text") or "")
+                                merged_parts.append(piece)
+                                merged_len += len(piece)
+                            else:
+                                # Preserve strict order by holding the non-matching event for next iteration.
+                                pending_item = (next_ev, next_payload)
+                                break
+                        if len(merged_parts) > 1:
+                            payload = {**payload, "text": "".join(merged_parts)}
+
+                    if not _current_user(request):
+                        break
+                    yield f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
             finally:
                 hub.unsubscribe(queue)
 
         return StreamingResponse(
-            generate(),
-            media_type="text/event-stream; charset=utf-8",
-            headers={
-                "Cache-Control": "no-cache, no-store",
-                "X-Accel-Buffering": "no",
-            },
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
-    async def static_file(request):
-        """Serve one allowlisted viewer static file."""
-        name = request.path_params["name"]
-        if name not in _STATIC_ALLOWLIST:
-            return JSONResponse({"error": "not found"}, status_code=404)
-        path = static_dir / name
-        if not path.is_file():
-            return JSONResponse({"error": "not found"}, status_code=404)
-        return FileResponse(path)
-
-    async def composer_file(request):
-        """Serve one allowlisted prompt-composer asset (preview script/theme)."""
-        name = request.path_params["name"]
-        if name not in _COMPOSER_ALLOWLIST:
-            return JSONResponse({"error": "not found"}, status_code=404)
-        path = composer_dir / name
-        if not path.is_file():
-            return JSONResponse({"error": "not found"}, status_code=404)
-        return FileResponse(path)
-
     @asynccontextmanager
-    async def lifespan(_app):
-        """Enter the MCP transport lifespan so its session manager is ready."""
-        async with mcp_app.router.lifespan_context(mcp_app):
+    async def lifespan(_app: Starlette):
+        try:
             yield
+        finally:
+            tasks = list(active_turns.values())
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            active_turns.clear()
+            await acp_bridge.shutdown()
+            store.close()
 
-    routes = [
-        Route("/", index),
-        Route("/api/health", health),
-        Route("/api/auth/login", api_login, methods=["POST"]),
-        Route("/api/auth/logout", api_logout, methods=["POST"]),
-        Route("/api/auth/me", api_me),
-        Route("/api/projects", api_projects),
-        Route("/api/messages", api_messages),
-        Route("/api/events", api_events),
-        Route("/events", api_events),
-        Route("/static/{name}", static_file),
-        Route("/composer/{name:path}", composer_file),
-    ]
-    # FastMCP's streamable app owns the /mcp route itself, so mount it at the
-    # root last (planner pattern) instead of stripping the prefix.
-    routes.append(Mount("/", app=_guarded_mcp_app(mcp_app, allow_testclient)))
-    app = Starlette(routes=routes, lifespan=lifespan)
-    app.add_middleware(_SecurityHeadersMiddleware)
+    app = Starlette(
+        lifespan=lifespan,
+        routes=[
+            Route("/", index, methods=["GET"]),
+            Route("/static/{name:path}", static_asset, methods=["GET"]),
+            Route("/composer/{name:path}", composer_asset, methods=["GET"]),
+            Route("/api/health", health, methods=["GET"]),
+            Route("/api/session", session_info, methods=["GET"]),
+            Route("/api/login", login, methods=["POST"]),
+            Route("/api/logout", logout, methods=["POST"]),
+            Route("/api/harnesses", list_harnesses, methods=["GET"]),
+            Route("/api/sessions", list_sessions, methods=["GET"]),
+            Route("/api/sessions", create_session, methods=["POST"]),
+            Route("/api/sessions/{session_id}", get_session, methods=["GET"]),
+            Route("/api/sessions/{session_id}", patch_session, methods=["PATCH"]),
+            Route("/api/sessions/{session_id}", delete_session, methods=["DELETE"]),
+            Route("/api/sessions/{session_id}/prompt", send_prompt, methods=["POST"]),
+            Route("/api/sessions/{session_id}/config", set_config, methods=["POST"]),
+            Route("/api/sessions/{session_id}/cancel", cancel_turn, methods=["POST"]),
+            Route("/api/events", sse_events, methods=["GET"]),
+            Route("/events", sse_events, methods=["GET"]),
+        ],
+    )
     app.state.store = store
     app.state.hub = hub
+    app.state.acp_bridge = acp_bridge
+    app.state.user_store = user_store
+    app.state.active_turns = active_turns
+    app.add_middleware(_SecurityHeadersMiddleware)
     return app
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Run the loopback viewer daemon. Refuses non-loopback binds by default."""
-    try:  # Shared .env loading when mcp_common sits on sys.path; never fatal.
-        from mcp_common import env as _mcp_env
-
-        _loader = getattr(_mcp_env, "load_env", None) or getattr(
-            _mcp_env, "load_dotenv", None
-        )
-        if callable(_loader):
-            _loader()
-    except Exception:  # noqa: BLE001 - env loading is optional decoration
-        pass
-
-    parser = argparse.ArgumentParser(description="MCP Brain Viewer (loopback)")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Loopback ACP Brain chat server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8110)
-    parser.add_argument("--users-config", default=str(DEFAULT_USERS_PATH))
-    parser.add_argument(
-        "--db-path",
-        default=str(
-            Path.home() / ".local" / "state" / "mcp-brain-viewer" / "viewer.sqlite"
-        ),
-    )
+    parser.add_argument("--db-path", type=Path, default=None)
+    parser.add_argument("--users-path", type=Path, default=None)
     parser.add_argument("--secure-cookies", action="store_true")
-    parser.add_argument("--allow-non-loopback", action="store_true")
-    args = parser.parse_args(argv)
-
-    if args.host not in _LOOPBACK_PEERS | {"localhost"} and not args.allow_non_loopback:
-        parser.error("--host must be loopback unless --allow-non-loopback is given")
-
-    here = Path(__file__).resolve().parent
-    clock: Clock = SystemClock()
-    store = ViewerStore(Path(args.db_path).expanduser(), clock)
+    args = parser.parse_args()
+    if args.host not in {"127.0.0.1", "::1", "localhost"}:
+        raise SystemExit("Refusing non-loopback bind; tunnel handles external TLS.")
     app = create_app(
-        store,
-        UserStore(Path(args.users_config).expanduser()),
-        clock,
-        static_dir=here / "static",
-        composer_dir=here.parent / "tools" / "prompt-composer",
+        db_path=args.db_path,
+        users_path=args.users_path,
         secure_cookies=args.secure_cookies,
     )
-    import uvicorn
-
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 

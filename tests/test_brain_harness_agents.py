@@ -69,43 +69,35 @@ def test_brain_expected_files_emitted_for_all_supporting_harnesses():
 
 
 def test_brain_agent_bodies_byte_identical_to_manual_prompt():
-    # Task 481: brain bodies are manual prompt + viewer contract + OpenUI skill
-    # via _brain_viewer_prompt_body(source_name); the manual prompt source stays untouched.
+    # Brain bodies are manual prompt + OpenUI skill via _brain_prompt_body(),
+    # with zero MCP tools and no brain-viewer output contract.
     expected = [
-        (
-            "agy-brain",
-            builder.expected_files()[builder.PLUGIN / "agents" / "cognitive-brain.md"],
-        ),
-        (
-            "grok-brain",
-            builder.expected_grok_files()[
-                builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
-            ],
-        ),
-        (
-            "oc-brain",
-            builder.expected_opencode_files()[
-                builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"
-            ],
-        ),
-        (
-            "oc-brain",
-            builder.expected_opencode_files()[
-                builder.OPENCODE_PLUGIN
-                / "brain-profile"
-                / "agents"
-                / "cognitive-brain.md"
-            ],
-        ),
+        builder.expected_files()[builder.PLUGIN / "agents" / "cognitive-brain.md"],
+        builder.expected_grok_files()[
+            builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
+        ],
+        builder.expected_opencode_files()[
+            builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"
+        ],
+        builder.expected_opencode_files()[
+            builder.OPENCODE_PLUGIN
+            / "brain-profile"
+            / "agents"
+            / "cognitive-brain.md"
+        ],
+        builder.expected_cursor_files()[
+            builder.CURSOR_PLUGIN / "agents" / "cognitive-brain.md"
+        ],
     ]
-    for source_name, data in expected:
+    expected_body = builder._brain_prompt_body()
+    for data in expected:
         text = data.decode("utf-8")
-        assert _body_after_frontmatter(text) == builder._brain_viewer_prompt_body(
-            source_name
-        )
-        assert f'source="{source_name}"' in text
+        assert _body_after_frontmatter(text) == expected_body
         assert "<harness-name>" not in text
-        assert "<brain_viewer_output_contract>" in text
+        assert "<brain_viewer_output_contract>" not in text
+        assert "render_output" not in text
+        assert "OpenUI Lang 1.0" in text
+        assert "root = Stack" in text
         assert "platform layer (generated; edit the OpenCode source" not in text
 
     prompt_bytes = builder._manual_prompt_body().encode("utf-8")
@@ -114,17 +106,21 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
         gemini[builder.GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
-    assert gemini[
-        builder.GEMINI_PLUGIN / "prompts" / "brain-viewer.md"
-    ] == builder._brain_viewer_prompt_body("gemini-brain").encode("utf-8")
+    assert (
+        gemini[builder.GEMINI_PLUGIN / "prompts" / "brain.md"]
+        == expected_body.encode("utf-8")
+    )
+    assert builder.GEMINI_PLUGIN / "prompts" / "brain-viewer.md" not in gemini
     claude = builder.expected_claude_files()
     assert (
         claude[builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
-    assert claude[
-        builder.CLAUDE_PLUGIN / "prompts" / "brain-viewer.md"
-    ] == builder._brain_viewer_prompt_body("claude-brain").encode("utf-8")
+    assert (
+        claude[builder.CLAUDE_PLUGIN / "prompts" / "brain.md"]
+        == expected_body.encode("utf-8")
+    )
+    assert builder.CLAUDE_PLUGIN / "prompts" / "brain-viewer.md" not in claude
 
 
 def test_brain_on_disk_agents_match_generator_output():
@@ -144,9 +140,8 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
     assert "excludeDefaultComponents: true" in agy_text
     assert 'commandExecutionPolicy: "off"' in agy_text
     assert "inheritMcp: false" in agy_text
-    assert "mcpServers:" in agy_text
-    assert "brain-viewer" in agy_text
-    assert "http://127.0.0.1:8110/mcp" in agy_text
+    assert "mcpServers:" not in agy_text
+    assert "brain-viewer" not in agy_text
     assert "inheritCustomizations: false" in agy_text
     assert "mainAgent: true" in agy_text
 
@@ -154,8 +149,8 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
         builder.GROK_PLUGIN / "agents" / "cognitive-brain.md"
     ].decode("utf-8")
     assert "promptMode: full" in grok_text
-    assert "brain-viewer__render_output" in grok_text
-    assert "brain-viewer__viewer_status" in grok_text
+    assert "tools: []" in grok_text
+    assert "brain-viewer" not in grok_text
     assert "agentsMd: false" in grok_text
     assert "completionRequirement" not in grok_text
 
@@ -164,27 +159,26 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
     ].decode("utf-8")
     assert "mode: primary" in oc_text
     assert "effect: deny" in oc_text
-    assert "brain_viewer_*" in oc_text
+    assert "brain-viewer" not in oc_text
+    assert "brain_viewer" not in oc_text
 
     profile = json.loads(builder.OPENCODE_BRAIN_CONFIG_JSON)
     assert profile["default_agent"] == "cognitive-brain"
-    assert profile["mcp"]["brain-viewer"]["url"] == "http://127.0.0.1:8110/mcp"
+    assert "mcp" not in profile
 
     settings = json.loads(builder.GEMINI_BRAIN_SETTINGS_JSON)
     assert settings["tools"]["core"] == []
-    assert (
-        settings["mcpServers"]["brain-viewer"]["httpUrl"] == "http://127.0.0.1:8110/mcp"
-    )
+    assert settings["tools"]["mcp"] == []
+    assert "mcpServers" not in settings
     assert settings["context"]["fileName"] == ["__cognitive_brain_no_context__.md"]
     assert settings["context"]["memoryBoundaryMarkers"] == []
 
     launch = builder.CLAUDE_LAUNCH_BRAIN_SH
     assert "--system-prompt-file" in launch
-    assert "prompts/brain-viewer.md" in launch
+    assert "prompts/brain.md" in launch
     assert '--tools ""' in launch
-    assert '--allowedTools "mcp__brain-viewer__*"' in launch
     assert "--strict-mcp-config" in launch
-    assert '"brain-viewer":{"type":"http","url":"http://127.0.0.1:8110/mcp"}' in launch
+    assert "brain-viewer" not in launch
     assert '--setting-sources ""' in launch
 
 
@@ -280,37 +274,14 @@ def _executor_copies() -> list[Path]:
     return copies
 
 
-def test_headless_external_brain_turn_contract_is_in_executor_and_harnesses():
-    """The headless manual-mode brain turn is documented once and copied everywhere.
-
-    Manual mode stays on the external CLI. Automatic mode keeps the existing
-    bridge. The agy permission exception stays on the headless command only.
-    """
-    required = (
+def test_headless_external_brain_turn_contract_removed_from_executor_and_harnesses():
+    """Hands stays manual by default (or MCP brain_turn in automatic mode) with no headless Brain pipe."""
+    forbidden = (
         "Headless External Brain Turns (Manual Mode CLI Path)",
-        "command agy",
-        "--agent cognitive-brain",
-        "--input-format stream-json",
-        "--output-format stream-json",
-        "--disable-slash-commands",
-        "--conversation",
-        '--conversation="$CONVERSATION_ID"',
-        '{"event": "user", "message": {"content":',
-        "128 KB",
         "render_output",
-        'source="agy-brain"',
-        "final=true",
-        "--dangerously-skip-permissions",
-        "Never edit global `settings.json`",
-        "agy-brain",
-        "grok-brain",
-        "oc-brain",
-        "gemini-brain",
-        "claude-brain",
-        "escaped source",
+        "brain-viewer",
     )
     copies = _executor_copies()
-    # Source executor + 5 harness agents + 3 harness executor skills = 9 copies.
     expected_rel = [
         "agents/cognitive-executor.md",
         "harnesses/cognitive-lead-agy/agents/cognitive-executor.md",
@@ -325,9 +296,8 @@ def test_headless_external_brain_turn_contract_is_in_executor_and_harnesses():
     assert [str(path.relative_to(ROOT)) for path in copies] == expected_rel
     for path in copies:
         text = path.read_text(encoding="utf-8")
-        # The contract phrases must survive frontmatter and tool-mapping banners.
-        for phrase in required:
-            assert phrase in text, f"{path.relative_to(ROOT)} missing {phrase!r}"
+        for phrase in forbidden:
+            assert phrase not in text, f"{path.relative_to(ROOT)} still contains {phrase!r}"
 
 
 def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag():
@@ -420,3 +390,14 @@ def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag()
     assert "--agent cognitive-executor" not in wrapper_line
     assert "--dangerously-skip-permissions" not in brain_line
     assert "agy --agent cognitive-brain --input-format stream-json" == brain_line
+
+
+def test_all_eight_harnesses_ship_zero_tool_brain_artifacts():
+    """Verify Cursor, Codex, and Muse also ship zero-tool Brain artifacts for 8-harness uniformity."""
+    cursor_brain = builder.CURSOR_PLUGIN / "agents" / "cognitive-brain.md"
+    assert cursor_brain.is_file()
+    assert "readonly: true" in cursor_brain.read_text(encoding="utf-8")
+
+    for plugin_dir in (builder.CLAUDE_PLUGIN, builder.CODEX_PLUGIN, builder.MUSE_PLUGIN):
+        assert (plugin_dir / "prompts" / "brain.md").is_file()
+        assert (plugin_dir / "prompts" / "system-prompt.manual.md").is_file()

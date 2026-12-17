@@ -10,12 +10,12 @@ Standalone Graphite Desk web tool for composing a Brain↔Hands message and copy
 - `openui-preview.js` — Zero-CDN OpenUI Lang 1.0 parser and XSS-escaped HTML renderer (`window.OpenUIPreview` / CommonJS `module.exports`).
 - `README.md` — This contract.
 - `DECISIONS.md` — Architectural decisions for the slice.
-- `theme.css` — Graphite Desk token adapter over the vendored Bootstrap stylesheet, including `.openui-*` preview styles.
-- `vendor/` — Vendored static assets; no build step.
+- `theme.css` — Graphite Desk token adapter over the local Bootstrap stylesheet, including `.openui-*` preview styles.
+- `vendor/` — Local Bootstrap CSS only. Bootstrap JS loads from a pinned jsDelivr URL. No build step.
 
 ## Key Risks & Invariants
 
-- Single-file invariant: UI behavior stays in `index.html`; no build step and no runtime dependencies beyond vendored assets.
+- Single-file invariant: UI behavior stays in `index.html`. No build step. Bootstrap JS is the pinned CDN script. OpenUI preview and theme stay local.
 - The system prompt is fetched from GitHub raw, not assembled here. Manual mode loads `system-prompt.manual.md` by default; the mode selector switches to `system-prompt.md` for Automatic (Brain Bridge) use. The chosen mode is persisted per project in `localStorage`.
 - Missing or legacy `localStorage` entries default the mode to `manual` so existing projects keep working.
 - Presets insert text into the manager-message field only; they do not alter the fetched system prompt.

@@ -6,9 +6,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
+import threading
 from pathlib import Path
 
-from .clock import Clock
+try:
+    from .clock import Clock
+except ImportError:
+    from clock import Clock
 
 # Same constants as mcp-planner-server/manage_users.py lines 33-36.
 PBKDF2_ALGORITHM = "sha256"
@@ -44,21 +49,43 @@ class UserStore:
     """Read-only view of planner-users.json. Fail closed when auth is off or empty."""
 
     def __init__(self, config_path: Path) -> None:
-        """Remember the JSON path. The file is read on every authenticate call."""
+        """Remember the JSON path and initialize the stat-keyed cache."""
         self.config_path = Path(config_path)
+        self._lock = threading.Lock()
+        self._cache_sig: tuple[int, int, int, int] | None = None
+        self._cache_data: dict | None = None
 
     def load(self) -> dict:
-        """Load the document. Unreadable or non-object files look like auth disabled."""
-        try:
-            data = json.loads(self.config_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {"auth_enabled": False, "users": []}
-        if not isinstance(data, dict):
-            return {"auth_enabled": False, "users": []}
-        users = data.get("users")
-        if not isinstance(users, list):
-            users = []
-        return {"auth_enabled": bool(data.get("auth_enabled")), "users": users}
+        """Load the document using a stat-keyed cache; fail closed on missing or invalid JSON."""
+        with self._lock:
+            try:
+                st = os.stat(self.config_path)
+            except OSError:
+                self._cache_sig = None
+                self._cache_data = None
+                return {"auth_enabled": False, "users": []}
+
+            sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+            if sig == self._cache_sig and self._cache_data is not None:
+                return self._cache_data
+
+            try:
+                data = json.loads(self.config_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self._cache_sig = None
+                self._cache_data = None
+                return {"auth_enabled": False, "users": []}
+            if not isinstance(data, dict):
+                self._cache_sig = None
+                self._cache_data = None
+                return {"auth_enabled": False, "users": []}
+            users = data.get("users")
+            if not isinstance(users, list):
+                users = []
+            parsed = {"auth_enabled": bool(data.get("auth_enabled")), "users": users}
+            self._cache_sig = sig
+            self._cache_data = parsed
+            return parsed
 
     def authenticate(self, username: str, password: str) -> dict | None:
         """Return the user record on a matching password. Otherwise return None."""

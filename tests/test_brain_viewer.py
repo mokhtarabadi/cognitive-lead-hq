@@ -1,1681 +1,2034 @@
-"""mcp-brain-viewer tests: store, auth boundary, loopback-only /mcp guard, SSE catch-up.
+# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+"""4-Category Test Matrix for the loopback ACP Brain chat bridge, store, and UI."""
 
-Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
-"""
+from __future__ import annotations
 
 import asyncio
 import hashlib
-import importlib
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
-import textwrap
-import types
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
+import acp
+import acp.schema as s
+import httpx
+import pytest
+from starlette.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIR = ROOT / "mcp-brain-viewer"
 STATIC = VIEWER_DIR / "static"
-COMPOSER = ROOT / "tools" / "prompt-composer"
-PKG = "mcp_brain_viewer_v481"
+
+if str(VIEWER_DIR) not in sys.path:
+    sys.path.insert(0, str(VIEWER_DIR))
 
 
-def _load_viewer():
-    """Register the hyphenated viewer directory as an importable package."""
-    if PKG not in sys.modules:
-        pkg = types.ModuleType(PKG)
-        pkg.__path__ = [str(VIEWER_DIR)]
-        pkg.__package__ = PKG
-        sys.modules[PKG] = pkg
-    return {
-        name: importlib.import_module(f"{PKG}.{name}")
-        for name in ("clock", "auth", "store", "hub", "server")
-    }
+TEST_PBKDF2_ITERATIONS = 1_000
 
 
-def _write_users(
-    path: Path,
-    password: str = "s3cret-pass",
-    user_enabled: bool = True,
-    auth_enabled: bool = True,
-) -> None:
-    """Write a planner-users.json document with one PBKDF2 manager user."""
-    auth = _load_viewer()["auth"]
-    salt = os.urandom(16)
+@pytest.fixture(autouse=True)
+def _fast_viewer_pbkdf2(monkeypatch):
+    """Speed up PBKDF2 in tests without weakening mcp-brain-viewer/auth.py production defaults."""
+    import auth as viewer_auth
+
+    monkeypatch.setattr(viewer_auth, "PBKDF2_ITERATIONS", TEST_PBKDF2_ITERATIONS)
+
+
+def test_viewer_production_pbkdf2_iterations_pinned_at_600k():
+    """Guard against accidental weakening of production PBKDF2 iterations in auth.py."""
+    spec = importlib.util.spec_from_file_location("_auth_prod_check", VIEWER_DIR / "auth.py")
+    assert spec and spec.loader
+    fresh_auth = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh_auth)
+    assert fresh_auth.PBKDF2_ITERATIONS == 600_000
+
+
+def _load_viewer_modules():
+    mods = {}
+    for name in ("clock", "auth", "hub", "store", "acp_bridge", "server"):
+        spec = importlib.util.spec_from_file_location(name, VIEWER_DIR / f"{name}.py")
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        if name == "auth":
+            mod.PBKDF2_ITERATIONS = TEST_PBKDF2_ITERATIONS
+        mods[name] = mod
+    return mods
+
+
+def _write_users(tmp_path: Path, enabled: bool = True) -> Path:
+    import auth as viewer_auth
+
+    salt = os.urandom(16).hex()
     digest = hashlib.pbkdf2_hmac(
-        auth.PBKDF2_ALGORITHM, password.encode("utf-8"), salt, auth.PBKDF2_ITERATIONS
+        "sha256", b"secret-pass", bytes.fromhex(salt), viewer_auth.PBKDF2_ITERATIONS
     ).hex()
-    payload = {
-        "auth_enabled": auth_enabled,
-        "users": [
+    users_path = tmp_path / "planner-users.json"
+    users_path.parent.mkdir(parents=True, exist_ok=True)
+    users_path.write_text(
+        json.dumps(
             {
-                "username": "manager",
-                "role": "admin",
-                "password_salt": salt.hex(),
-                "password_hash": digest,
-                "enabled": user_enabled,
+                "auth_enabled": True,
+                "users": [
+                    {
+                        "username": "admin",
+                        "password_salt": salt,
+                        "password_hash": digest,
+                        "enabled": enabled,
+                    }
+                ],
             }
-        ],
-    }
-    path.write_text(json.dumps(payload), encoding="utf-8")
-
-
-def _make_app(tmp_path: Path, users_path: Path | None = None, heartbeat: float = 15.0):
-    """Build a viewer app wired to a tmp store, FixedClock, and TestClient-friendly guard."""
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "viewer.sqlite", clock)
-    users = users_path or tmp_path / "planner-users.json"
-    users.parent.mkdir(parents=True, exist_ok=True)
-    if not users.is_file():
-        _write_users(users)
-    app = mods["server"].create_app(
-        store,
-        mods["auth"].UserStore(users),
-        clock,
-        static_dir=STATIC,
-        composer_dir=COMPOSER,
-        secure_cookies=False,
-        heartbeat_seconds=heartbeat,
-        allow_testclient=True,
+        ),
+        encoding="utf-8",
     )
-    return app, store, clock
+    return users_path
 
 
-def _login(client, password: str = "s3cret-pass"):
-    """Log in and return the login response."""
-    return client.post(
-        "/api/auth/login", json={"username": "manager", "password": password}
-    )
+class _FakeAcpConn:
+    """In-memory ACP connection fake supporting barriers, replay, errors, and config updates."""
 
-
-def _authed_client(app, base_url: str = "http://testserver"):
-    """Return a logged-in TestClient and its CSRF token."""
-    from starlette.testclient import TestClient
-
-    client = TestClient(app, base_url=base_url)
-    response = _login(client)
-    assert response.status_code == 200, response.text
-    return client, response.json()["csrf_token"]
-
-
-# ---------------------------------------------------------------------------
-# Store tests
-# ---------------------------------------------------------------------------
-
-
-def test_store_push_message_assigns_monotonic_seq(tmp_path):
-    """One-shot push: created_seq == event_seq, FixedClock ms, visible via list_since(0)."""
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-    record = store.push_message("hello viewer")
-    assert record["created_seq"] == record["event_seq"] == 1
-    assert record["created_at_ms"] == 1_700_000_000_000
-    assert record["status"] == "done"
-    rows, latest = store.list_since(0)
-    assert latest == 1
-    assert [row["message_id"] for row in rows] == [record["message_id"]]
-    assert rows[0]["content"] == "hello viewer"
-    store.close()
-
-
-def test_store_chunked_append_preserves_created_seq(tmp_path):
-    """Streaming then append: content concatenates, created_seq holds, event_seq advances."""
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-    first = store.push_message("part1 ", final=False)
-    assert first["status"] == "streaming"
-    second = store.push_message(
-        "part2", message_id=first["message_id"], mode="append", final=True
-    )
-    assert second["content"] == "part1 part2"
-    assert second["created_seq"] == first["created_seq"]
-    assert second["event_seq"] > first["event_seq"]
-    assert second["status"] == "done"
-    rows, latest = store.list_since(first["event_seq"])
-    assert [row["message_id"] for row in rows] == [first["message_id"]]
-    assert rows[0]["content"] == "part1 part2"
-    assert latest == second["event_seq"]
-    store.close()
-
-
-def test_store_rejects_invalid_inputs(tmp_path):
-    """Negative/boundary matrix: empty, unknown append, bad mode/id, oversize payloads."""
-    import pytest
-
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-    limit = mods["store"].MAX_MESSAGE_BYTES
-
-    with pytest.raises(ValueError):
-        store.push_message("   ")
-    with pytest.raises(ValueError):
-        store.push_message("")
-    with pytest.raises(KeyError):
-        store.push_message("x", message_id="msg_missing1", mode="append")
-    with pytest.raises(ValueError):
-        store.push_message("x", mode="append")
-    with pytest.raises(ValueError):
-        store.push_message("x", mode="bogus")
-    with pytest.raises(ValueError):
-        store.push_message("x", message_id="bad id!")
-    with pytest.raises(ValueError):
-        store.push_message("x" * (limit + 1))
-
-    big = store.push_message("y" * (limit - 10), final=False)
-    with pytest.raises(ValueError):
-        store.push_message("z" * 20, message_id=big["message_id"], mode="append")
-    rows, _ = store.list_since(0)
-    assert rows[0]["content"] == "y" * (limit - 10)
-    store.close()
-
-    exact_store = mods["store"].ViewerStore(tmp_path / "exact.sqlite", clock)
-    exact = exact_store.push_message("a" * limit)
-    assert exact["status"] == "done"
-    assert len(exact["content"]) == limit
-    exact_store.close()
-
-
-def test_store_retention_prunes_oldest(tmp_path):
-    """Bounded ring: max_messages=3 keeps only the newest three by created_seq."""
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock, max_messages=3)
-    ids = [store.push_message(f"msg {i}")["message_id"] for i in range(5)]
-    rows, latest = store.list_since(0)
-    assert [row["message_id"] for row in rows] == ids[2:]
-    assert latest == 5
-    store.close()
-
-
-def test_store_concurrent_pushes_serialize(tmp_path):
-    """20 threaded pushes yield exactly the sequence set 1..20 with no lock errors."""
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-
-    def push(i):
-        return store.push_message(f"concurrent {i}")["event_seq"]
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        seqs = list(pool.map(push, range(20)))
-    assert sorted(seqs) == list(range(1, 21))
-    _, latest = store.list_since(0)
-    assert latest == 20
-    store.close()
-
-
-# ---------------------------------------------------------------------------
-# Auth and security boundary tests
-# ---------------------------------------------------------------------------
-
-
-def test_missing_or_disabled_users_file_fails_closed(tmp_path):
-    """Missing planner-users.json and auth_enabled=false both reject login with 401."""
-    from starlette.testclient import TestClient
-
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-
-    def build(users_path):
-        return mods["server"].create_app(
-            store,
-            mods["auth"].UserStore(users_path),
-            clock,
-            static_dir=STATIC,
-            composer_dir=COMPOSER,
-            allow_testclient=True,
-        )
-
-    with TestClient(build(tmp_path / "missing.json")) as client:
-        assert _login(client).status_code == 401
-    disabled = tmp_path / "disabled.json"
-    _write_users(disabled, auth_enabled=False)
-    with TestClient(build(disabled)) as client:
-        assert _login(client).status_code == 401
-    store.close()
-
-
-def test_login_rate_limiter_locks_out_and_resets(tmp_path):
-    """Five bad passwords lock the next attempt (429 + Retry-After); window advance resets."""
-    from starlette.testclient import TestClient
-
-    app, store, clock = _make_app(tmp_path)
-    with TestClient(app) as client:
-        for _ in range(5):
-            assert _login(client, "wrong-pass").status_code == 401
-        locked = _login(client)
-        assert locked.status_code == 429
-        assert locked.headers.get("retry-after")
-        clock.advance(301)
-        assert _login(client).status_code == 200
-    store.close()
-
-
-def test_login_cookie_flags_and_immediate_revocation(tmp_path):
-    """Cookie is HttpOnly SameSite=Lax; disabling the user revokes it at once."""
-    from starlette.testclient import TestClient
-
-    users_path = tmp_path / "planner-users.json"
-    app, store, _clock = _make_app(tmp_path, users_path=users_path)
-    with TestClient(app) as client:
-        response = _login(client)
-        assert response.status_code == 200
-        set_cookie = "; ".join(response.headers.get_list("set-cookie"))
-        assert "bv_session=" in set_cookie
-        assert "HttpOnly" in set_cookie
-        assert "samesite=lax" in set_cookie.lower()
-        assert "Secure" not in set_cookie
-        assert client.get("/api/auth/me").status_code == 200
-        assert client.get("/api/messages").status_code == 200
-    https_app, https_store, _hclock = _make_app(tmp_path / "https")
-    with TestClient(https_app, base_url="https://testserver") as https_client:
-        https_response = _login(https_client)
-        secure_cookie = "; ".join(https_response.headers.get_list("set-cookie"))
-        assert "Secure" in secure_cookie
-    https_store.close()
-    cookie_value = client.cookies.get("bv_session")
-    _write_users(users_path, user_enabled=False)
-    revoked_app, revoked_store, _rclock = _make_app(tmp_path, users_path=users_path)
-    with TestClient(revoked_app) as revoked:
-        revoked.cookies.set("bv_session", cookie_value)
-        assert revoked.get("/api/auth/me").status_code == 401
-    revoked_store.close()
-    _write_users(users_path, auth_enabled=False)
-    disabled_app, disabled_store, _dclock = _make_app(tmp_path, users_path=users_path)
-    with TestClient(disabled_app) as disabled:
-        disabled.cookies.set("bv_session", cookie_value)
-        assert disabled.get("/api/auth/me").status_code == 401
-    disabled_store.close()
-    store.close()
-
-
-def test_logout_requires_csrf_and_invalidates_session(tmp_path):
-    """Logout without X-CSRF-Token is 403; with it, 200 and the session dies."""
-    app, store, _clock = _make_app(tmp_path)
-    client, csrf = _authed_client(app)
-    assert client.post("/api/auth/logout").status_code == 403
-    assert client.get("/api/auth/me").status_code == 200
-    assert (
-        client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code
-        == 200
-    )
-    assert client.get("/api/auth/me").status_code == 401
-    store.close()
-
-
-def test_hsts_only_on_effective_https(tmp_path):
-    """Direct/forwarded HTTPS (first hop) gets HSTS; HTTP-first chains never do."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    with TestClient(app) as client:
-        for proto in ("https", "HTTPS", "https, http", "https, https"):
-            res = client.get("/", headers={"x-forwarded-proto": proto})
-            assert res.status_code == 200
-            assert res.headers.get("strict-transport-security", "").startswith(
-                "max-age="
-            )
-            assert res.headers.get("x-frame-options") == "DENY"
-            assert "default-src" in res.headers.get("content-security-policy", "")
-            assert res.headers.get("x-content-type-options") == "nosniff"
-        err = client.get("/api/auth/me", headers={"x-forwarded-proto": "https, http"})
-        assert err.status_code == 401
-        assert err.headers.get("strict-transport-security", "").startswith("max-age=")
-        for headers in (
-            {},
-            {"x-forwarded-proto": "http"},
-            {"x-forwarded-proto": "http, https"},
-        ):
-            plain = client.get("/", headers=headers)
-            assert "strict-transport-security" not in plain.headers
-    direct_app, direct_store, _dclock = _make_app(tmp_path / "direct")
-    with TestClient(direct_app, base_url="https://testserver") as direct:
-        res = direct.get("/")
-        assert res.headers.get("strict-transport-security", "").startswith("max-age=")
-    direct_store.close()
-    store.close()
-
-
-# ---------------------------------------------------------------------------
-# /mcp loopback-only guard tests
-# ---------------------------------------------------------------------------
-
-
-def _mcp_payloads(text: str):
-    """Decode JSON payloads from an SSE-framed MCP response body."""
-    payloads = []
-    for line in text.splitlines():
-        if line.startswith("data:"):
-            payloads.append(json.loads(line[len("data:") :].strip()))
-    return payloads
-
-
-def _mcp_open(client):
-    """Initialize an MCP session and return its session id."""
-    response = client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "viewer-test", "version": "0"},
+    def __init__(
+        self,
+        client,
+        *,
+        gate: asyncio.Event | None = None,
+        entered: asyncio.Event | None = None,
+        raise_on_prompt: Exception | None = None,
+        replay_on_load: bool = False,
+        stop_reason_sequence: list[str] | None = None,
+    ) -> None:
+        self.client = client
+        self.gate = gate
+        self.entered = entered
+        self.raise_on_prompt = raise_on_prompt
+        self.replay_on_load = replay_on_load
+        self.stop_reason_sequence = list(stop_reason_sequence or [])
+        self.prompts = []
+        self.config_calls = []
+        self.cancelled = False
+        self.closed = False
+        self.config_options = [
+            {
+                "id": "model",
+                "name": "Model",
+                "currentValue": "gemini-2.5-pro",
+                "options": [
+                    {"value": "gemini-2.5-pro", "name": "Gemini 2.5 Pro"},
+                    {"value": "claude-sonnet-4", "name": "Claude Sonnet 4"},
+                ],
             },
-        },
-        headers={"Accept": "application/json, text/event-stream"},
-    )
-    assert response.status_code == 200, response.text
-    session_id = response.headers.get("mcp-session-id", "")
-    client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-        headers={
-            "Accept": "application/json, text/event-stream",
-            "mcp-session-id": session_id,
-        },
-    )
-    return session_id
+            {
+                "id": "variant",
+                "name": "Variant",
+                "currentValue": "high",
+                "options": [
+                    {"value": "low", "name": "Low"},
+                    {"value": "high", "name": "High"},
+                ],
+            },
+        ]
 
-
-def _mcp_call(client, session_id, name, arguments=None, *, extra_headers=None, path="/mcp"):
-    """Call one MCP tool and return its structured result dict."""
-    headers = {
-        "Accept": "application/json, text/event-stream",
-        "mcp-session-id": session_id,
-    }
-    if extra_headers:
-        headers.update(extra_headers)
-    response = client.post(
-        path,
-        json={
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": arguments or {}},
-        },
-        headers=headers,
-    )
-    assert response.status_code == 200, response.text
-    for payload in _mcp_payloads(response.text):
-        result = payload.get("result") or {}
-        structured = result.get("structuredContent")
-        if isinstance(structured, dict):
-            return structured
-        for item in result.get("content") or []:
-            if isinstance(item, dict) and isinstance(item.get("text"), str):
-                return json.loads(item["text"])
-    raise AssertionError(f"no tool result payload in: {response.text[:400]}")
-
-
-def test_mcp_loopback_direct_reaches_tools(tmp_path):
-    """Direct loopback /mcp calls render_output and viewer_status successfully."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        session_id = _mcp_open(client)
-        status = _mcp_call(client, session_id, "viewer_status")
-        assert status["ok"] is True
-        assert status["formats"] == ["markdown", "openui", "mermaid", "xml"]
-        rendered = _mcp_call(
-            client, session_id, "render_output", {"content": "via mcp", "title": "T"}
+    async def initialize(self, **_kwargs):
+        return s.InitializeResponse(
+            protocol_version=1,
+            agent_info=s.Implementation(name="fake-agy", title="Fake Agy", version="1.0.0"),
         )
-        assert rendered["ok"] is True
-        assert rendered["chars"] == len("via mcp")
-        rows, _ = store.list_since(0)
-        assert rows[0]["content"] == "via mcp"
-    store.close()
 
+    async def new_session(self, cwd: str, mcp_servers: list):
+        assert mcp_servers == []
+        return SimpleNamespace(session_id="acp-sess-1", config_options=self.config_options)
 
-def test_mcp_proxy_headers_rejected_even_on_loopback(tmp_path):
-    """Any proxy-forwarding header on /mcp fails closed with 403 forbidden."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    proxy_headers = [
-        "x-forwarded-for",
-        "cf-connecting-ip",
-        "x-forwarded-proto",
-        "x-forwarded-host",
-        "x-real-ip",
-        "forwarded",
-        "cf-ray",
-    ]
-    with TestClient(app) as client:
-        for header in proxy_headers:
-            response = client.post(
-                "/mcp",
-                json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                headers={header: "203.0.113.10"},
+    async def load_session(self, cwd: str, mcp_servers: list, session_id: str):
+        assert mcp_servers == []
+        if self.replay_on_load:
+            await self.client.session_update(
+                session_id,
+                s.AgentThoughtChunk(
+                    session_update="agent_thought_chunk",
+                    content=s.TextContentBlock(type="text", text="Old replayed thought"),
+                ),
             )
-            assert response.status_code == 403, header
-            assert response.json() == {"error": "forbidden"}
-    store.close()
+            await self.client.session_update(
+                session_id,
+                s.AgentMessageChunk(
+                    session_update="agent_message_chunk",
+                    content=s.TextContentBlock(type="text", text="Old replayed message"),
+                ),
+            )
+        return SimpleNamespace(session_id=session_id, config_options=self.config_options)
+
+    async def prompt(self, prompt: list, session_id: str):
+        self.prompts.append((session_id, prompt))
+        if self.raise_on_prompt is not None:
+            raise self.raise_on_prompt
+        idx = len(self.prompts) - 1
+        forced_stop = self.stop_reason_sequence[idx] if idx < len(self.stop_reason_sequence) else "end_turn"
+        is_prep = any(
+            getattr(b, "type", None) == "text"
+            and "Store the attached paste batch" in (getattr(b, "text", "") or "")
+            for b in prompt
+        )
+        if is_prep:
+            await self.client.session_update(
+                session_id,
+                s.AgentThoughtChunk(
+                    session_update="agent_thought_chunk",
+                    content=s.TextContentBlock(type="text", text="Prep thought should be suppressed"),
+                ),
+            )
+            await self.client.session_update(
+                session_id,
+                s.AgentMessageChunk(
+                    session_update="agent_message_chunk",
+                    content=s.TextContentBlock(type="text", text="ACK"),
+                ),
+            )
+            return SimpleNamespace(stop_reason=forced_stop)
+        await self.client.session_update(
+            session_id,
+            s.AgentThoughtChunk(
+                session_update="agent_thought_chunk",
+                content=s.TextContentBlock(type="text", text="Checking constraints..."),
+            ),
+        )
+        await self.client.session_update(
+            session_id,
+            s.AgentMessageChunk(
+                session_update="agent_message_chunk",
+                content=s.TextContentBlock(
+                    type="text",
+                    text="```mermaid\nflowchart LR\nA-->B\n```\n\n```xml\n<hands_implementation_task id=\"1\"/>\n```",
+                ),
+            ),
+        )
+        await self.client.session_update(
+            session_id,
+            s.UsageUpdate(session_update="usage_update", used=12000, size=100000),
+        )
+        if self.entered is not None:
+            self.entered.set()
+        if self.gate is not None:
+            await self.gate.wait()
+        return s.PromptResponse(
+            stop_reason=forced_stop,
+            usage=s.Usage(input_tokens=100, output_tokens=50, thought_tokens=20, total_tokens=170),
+        )
+
+    async def set_config_option(self, config_id: str, session_id: str, value: str):
+        self.config_calls.append((session_id, config_id, value))
+        for opt in self.config_options:
+            if opt["id"] == config_id:
+                opt["currentValue"] = value
+        return SimpleNamespace(config_options=self.config_options)
+
+    async def cancel(self, session_id: str):
+        self.cancelled = True
+
+    async def close_session(self, session_id: str):
+        self.closed = True
 
 
-def test_mcp_nonloopback_peer_rejected(tmp_path):
-    """A raw ASGI call from a non-loopback client IP gets 403 before the MCP app."""
-    app, store, _clock = _make_app(tmp_path)
-    sent = []
+def _make_test_app(
+    tmp_path: Path,
+    *,
+    gate: asyncio.Event | None = None,
+    entered: asyncio.Event | None = None,
+    raise_on_prompt: Exception | None = None,
+    replay_on_load: bool = False,
+    stop_reason_sequence: list[str] | None = None,
+):
+    mods = _load_viewer_modules()
+    users_path = _write_users(tmp_path)
+    db_path = tmp_path / "acp-chat.sqlite"
+    fake_conns: list[_FakeAcpConn] = []
+    fake_procs: list[SimpleNamespace] = []
 
-    async def receive():
-        return {"type": "http.request", "body": b""}
+    async def fake_connector(_spec, client, _cwd):
+        conn = _FakeAcpConn(
+            client,
+            gate=gate,
+            entered=entered,
+            raise_on_prompt=raise_on_prompt,
+            replay_on_load=replay_on_load,
+            stop_reason_sequence=stop_reason_sequence,
+        )
+        proc = SimpleNamespace(returncode=None)
+        fake_conns.append(conn)
+        fake_procs.append(proc)
+        return conn, proc, AsyncExitStack()
 
-    async def send(message):
-        sent.append(message)
-
-    scope = {
-        "type": "http",
-        "http_version": "1.1",
-        "method": "POST",
-        "scheme": "http",
-        "path": "/mcp",
-        "raw_path": b"/mcp",
-        "query_string": b"",
-        "root_path": "",
-        "headers": [],
-        "client": ("203.0.113.10", 54321),
-        "server": ("testserver", 80),
-    }
-    asyncio.run(app(scope, receive, send))
-    start = next(m for m in sent if m["type"] == "http.response.start")
-    assert start["status"] == 403
-    store.close()
-
-
-# ---------------------------------------------------------------------------
-# SSE + catch-up tests
-# ---------------------------------------------------------------------------
-
-
-def test_events_and_messages_require_auth(tmp_path):
-    """Unauthenticated /api/events and /api/messages both return 401."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    with TestClient(app) as client:
-        assert client.get("/api/messages").status_code == 401
-        with client.stream("GET", "/api/events") as response:
-            assert response.status_code == 401
-    store.close()
+    hub = mods["hub"].ViewerHub()
+    bridge = mods["acp_bridge"].AcpBridgeManager(
+        workspace_root=ROOT,
+        publish_fn=hub.publish,
+        connector=fake_connector,
+    )
+    app = mods["server"].create_app(
+        db_path=db_path,
+        users_path=users_path,
+        workspace_root=ROOT,
+        bridge=bridge,
+    )
+    bridge._publish = app.state.hub.publish
+    return app, users_path, fake_conns, fake_procs, mods
 
 
-def test_messages_since_seq_filter_and_validation(tmp_path):
-    """since_seq filters by event_seq and rejects negative/non-integer values."""
-    app, store, _clock = _make_app(tmp_path)
-    client, _csrf = _authed_client(app)
-    first = store.push_message("A")
-    store.push_message("B")
-    store.push_message("2", message_id=first["message_id"], mode="append")
-    res = client.get("/api/messages?since_seq=1")
-    assert res.status_code == 200
-    assert [m["content"] for m in res.json()["messages"]] == ["B", "A2"]
-    empty = client.get("/api/messages?since_seq=3")
-    assert empty.json()["messages"] == []
-    assert client.get("/api/messages?since_seq=-1").status_code == 400
-    assert client.get("/api/messages?since_seq=abc").status_code == 400
-    store.close()
+def test_mcp_endpoint_is_removed_and_health_reports_acp_chat(tmp_path):
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json() == {"ok": True, "mode": "acp-chat"}
+        assert client.get("/mcp").status_code == 404
+        assert client.post("/mcp", json={}).status_code == 404
 
 
-def _read_until_seq(lines, wanted):
-    """Consume SSE lines until the data frame for event_seq == wanted; return frames seen.
+def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path)
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                assert login.status_code == 200
 
-    Named ping frames carry no id. They are skipped so a heartbeat cannot raise KeyError.
-    """
-    frames = []
-    current = {}
-    for line in lines:
-        if line.startswith("id:"):
-            current["id"] = int(line.split(":", 1)[1].strip())
-        elif line.startswith("event:"):
-            current["event"] = line.split(":", 1)[1].strip()
-        elif line.startswith("data:"):
-            current["data"] = json.loads(line.split(":", 1)[1].strip())
-            if "id" in current:
-                frames.append(dict(current))
-            if current.get("id") == wanted:
-                return frames
-            current = {}
-    return frames
+                harnesses = await client.get("/api/harnesses")
+                assert harnesses.status_code == 200
+                assert [h["id"] for h in harnesses.json()["harnesses"]] == ["agy", "opencode", "grok", "gemini"]
+
+                s1 = await client.post("/api/sessions", json={"harness": "agy", "title": "Tab 1"})
+                s2 = await client.post("/api/sessions", json={"harness": "opencode", "title": "Tab 2"})
+                assert s1.status_code == 201
+                assert s2.status_code == 201
+                sid1 = s1.json()["session"]["session_id"]
+
+                q = app.state.hub.subscribe(sid1)
+                try:
+                    turn = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Hello Brain"})
+                    assert turn.status_code == 202
+                    assert turn.json()["accepted"] is True
+
+                    events = []
+                    while True:
+                        ev_name, ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
+                        events.append((ev_name, ev_data))
+                        if ev_name == "done":
+                            break
+                    assert [e[0] for e in events] == ["status", "thought", "chunk", "meta", "meta", "done"]
+                    done_payload = events[-1][1]
+                    assert done_payload["message"]["role"] == "assistant"
+                    assert "flowchart LR" in done_payload["message"]["content"]
+                    assert "Checking constraints..." in done_payload["message"]["thoughts"]
+                finally:
+                    app.state.hub.unsubscribe(q)
+
+                state = await client.get(f"/api/sessions/{sid1}")
+                assert state.status_code == 200
+                assert state.json()["in_flight"] is False
+                assert len(state.json()["messages"]) == 2
+
+                cfg = await client.post(
+                    f"/api/sessions/{sid1}/config",
+                    json={"config_id": "model", "value": "claude-sonnet-4"},
+                )
+                assert cfg.status_code == 200
+                assert fake_conns[0].config_calls == [("acp-sess-1", "model", "claude-sonnet-4")]
+
+                cancel = await client.post(f"/api/sessions/{sid1}/cancel")
+                assert cancel.status_code == 200
+                assert cancel.json()["cancelled"] is True
+                assert fake_conns[0].cancelled is True
+
+                deleted = await client.delete(f"/api/sessions/{sid1}")
+                assert deleted.status_code == 200
+                assert await client.get(f"/api/sessions/{sid1}") is not None
+                assert (await client.get(f"/api/sessions/{sid1}")).status_code == 404
+
+    asyncio.run(_run())
 
 
-def test_sse_replay_live_and_last_event_id(tmp_path):
-    """SSE replays missed seqs once, streams live pushes, and honours Last-Event-ID."""
-    from starlette.testclient import TestClient
+def test_boundary_paste_utf8_thresholds_and_session_load_replay_suppression(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path, replay_on_load=True)
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
 
-    app, store, _clock = _make_app(tmp_path)
-    client, _csrf = _authed_client(app)
-    client.__enter__()
-    store.push_message("A")
-    store.push_message("B")
+                # 4095 bytes stays inline.
+                q = app.state.hub.subscribe(sid1)
+                r1 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "a" * 4095})
+                assert r1.status_code == 202
+                assert r1.json()["user_message"]["pastes"] == []
+                while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                    pass
 
-    def publish_live(text):
-        hub = app.state.hub
+                # Multi-byte UTF-8 (< 4096 chars, >= 4096 bytes) converts to Pasted file chip + resource block.
+                multibyte = "\u0633" * 2048  # 2048 chars == 4096 UTF-8 bytes
+                assert len(multibyte) < 4096
+                assert len(multibyte.encode("utf-8")) == 4096
+                r2 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": multibyte})
+                assert r2.status_code == 202
+                assert r2.json()["user_message"]["pastes"][0]["name"] == "Pasted file"
+                assert r2.json()["user_message"]["pastes"][0]["bytes"] == 4096
+                while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                    pass
+                app.state.hub.unsubscribe(q)
 
-        async def _publish():
-            record = store.push_message(text)
-            hub.publish("message", record)
-            return record["event_seq"]
+                _, sent_blocks = fake_conns[0].prompts[1]
+                assert any(
+                    getattr(b, "type", None) == "resource"
+                    and getattr(getattr(b, "resource", None), "text", None) == multibyte
+                    for b in sent_blocks
+                )
 
-        return client.portal.call(_publish)
+                # Empty/whitespace prompt returns 400.
+                empty = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "   \n  "})
+                assert empty.status_code == 400
 
-    with client.stream("GET", "/api/events?since_seq=1") as response:
-        assert response.status_code == 200
-        lines = response.iter_lines()
-        frames = _read_until_seq(lines, 2)
-        assert [f["id"] for f in frames] == [2]
-        seq_c = publish_live("C")
-        frames = _read_until_seq(lines, seq_c)
-        assert [f["id"] for f in frames] == [seq_c]
-        assert frames[0]["event"] == "message"
-        assert frames[0]["data"]["content"] == "C"
+                # session/load replay suppresses historical chunks on SSE.
+                q2 = app.state.hub.subscribe("reloaded-sid")
+                try:
+                    await app.state.acp_bridge.open_session(
+                        "reloaded-sid", "agy", resume_acp_session_id="acp-hist-1"
+                    )
+                    assert q2.empty()
+                finally:
+                    app.state.hub.unsubscribe(q2)
 
-    with client.stream(
-        "GET", "/api/events", headers={"Last-Event-ID": str(seq_c)}
-    ) as response:
-        assert response.status_code == 200
-        lines = response.iter_lines()
-        seq_d = publish_live("D")
-        frames = _read_until_seq(lines, seq_d)
-        assert [f["id"] for f in frames] == [seq_d]
-    client.__exit__(None, None, None)
-    store.close()
+    asyncio.run(_run())
 
 
-def test_sse_emits_named_ping_and_closes_on_revocation(tmp_path):
-    """SSE sends named ping events on connect/heartbeat and stops streaming once revoked."""
-    from starlette.testclient import TestClient
+def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_path):
+    async def _run():
+        app, users_path, _conns, _procs, mods = _make_test_app(
+            tmp_path, raise_on_prompt=RuntimeError("boom")
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                assert (await client.get("/api/sessions")).status_code == 401
+                for bad_json in ("[]", '"hello"', "null", "{bad"):
+                    resp = await client.post(
+                        "/api/login", content=bad_json, headers={"Content-Type": "application/json"}
+                    )
+                    assert resp.status_code == 400
 
-    users_path = tmp_path / "planner-users.json"
-    app, store, _clock = _make_app(tmp_path, users_path=users_path, heartbeat=0.05)
-    with TestClient(app) as client:
-        assert _login(client).status_code == 200
-        with client.stream("GET", "/api/events?since_seq=0") as response:
-            assert response.status_code == 200
-            lines = response.iter_lines()
-            seen_events = []
-            for line in lines:
-                if line.startswith("event:"):
-                    seen_events.append(line.split(":", 1)[1].strip())
-                    if len(seen_events) >= 2:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                bad_harness = await client.post("/api/sessions", json={"harness": "unknown"})
+                assert bad_harness.status_code == 400
+
+                for path in (
+                    "/api/sessions/missing",
+                    "/api/sessions/missing/prompt",
+                    "/api/sessions/missing/config",
+                    "/api/sessions/missing/cancel",
+                ):
+                    if path.endswith("/missing"):
+                        assert (await client.get(path)).status_code == 404
+                        assert (await client.delete(path)).status_code == 404
+                    else:
+                        assert (await client.post(path, json={"text": "x"})).status_code == 404
+
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
+
+                for bad_body in ("[]", '"str"', "null"):
+                    r = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        content=bad_body,
+                        headers={"Content-Type": "application/json"},
+                    )
+                    assert r.status_code == 400
+                    r_cfg = await client.post(
+                        f"/api/sessions/{sid1}/config",
+                        content=bad_body,
+                        headers={"Content-Type": "application/json"},
+                    )
+                    assert r_cfg.status_code == 400
+
+                for bad_pastes in (123, ["bad"], [{"text": 5}]):
+                    r = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "hi", "pastes": bad_pastes},
+                    )
+                    assert r.status_code == 400
+
+                # Spoofed client byte count is overwritten by server-computed UTF-8 length,
+                # and ACP prompt exception emits SSE turn_error (not "error").
+                q = app.state.hub.subscribe(sid1)
+                try:
+                    r = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "hi", "pastes": [{"id": "p1", "text": "hello", "bytes": 999999}]},
+                    )
+                    assert r.status_code == 202
+                    assert r.json()["user_message"]["pastes"][0]["bytes"] == 5
+                    while True:
+                        ev_name, ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
+                        if ev_name == "status":
+                            continue
+                        assert ev_name == "turn_error"
+                        assert "boom" in ev_data["error"]
                         break
-            # First ping on connect, second ping on 50ms heartbeat timeout.
-            assert seen_events == ["ping", "ping"]
-            # Revoke user mid-stream and verify no subsequent push is delivered.
-            _write_users(users_path, user_enabled=False)
-            hub = app.state.hub
+                finally:
+                    app.state.hub.unsubscribe(q)
 
-            async def _push():
-                record = store.push_message("secret-after-revoke")
-                hub.publish("message", record)
+        # Fail-closed env builders when zero-tool profile/settings are missing.
+        bridge_mod = mods["acp_bridge"]
+        gemini_spec = next(h for h in bridge_mod.DEFAULT_HARNESSES if h.id == "gemini")
+        assert "-e" in gemini_spec.args and "none" in gemini_spec.args and "--acp" in gemini_spec.args
+        empty_root = tmp_path / "empty_repo"
+        empty_root.mkdir()
+        fake_home = tmp_path / "empty_home"
+        fake_home.mkdir()
+        old_home = Path.home()
+        monkey_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(fake_home)
+        try:
+            with pytest.raises(RuntimeError):
+                bridge_mod._opencode_brain_env(empty_root)
+            with pytest.raises(RuntimeError):
+                bridge_mod._gemini_brain_env(empty_root)
+        finally:
+            if monkey_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = monkey_home
 
-            client.portal.call(_push)
-            remaining = "".join(lines)
-            assert "secret-after-revoke" not in remaining
-    store.close()
+        # Disabling user revokes active SSE stream.
+        app2, users2, _c, _p, _m = _make_test_app(tmp_path / "sse_revoke")
+        with TestClient(app2, base_url="http://127.0.0.1:8110") as tc:
+            assert tc.post("/api/login", json={"username": "admin", "password": "secret-pass"}).status_code == 200
+            data = json.loads(users2.read_text(encoding="utf-8"))
+            data["users"][0]["enabled"] = False
+            users2.write_text(json.dumps(data), encoding="utf-8")
+            with tc.stream("GET", "/api/events") as resp:
+                assert resp.status_code == 401
 
-
-def test_mcp_guard_closes_stray_websocket_cleanly(tmp_path):
-    """Stray WebSocket upgrades hitting the fallback mount close with 1008 instead of crashing."""
-    app, store, _clock = _make_app(tmp_path)
-    sent = []
-
-    async def receive():
-        return {"type": "websocket.connect"}
-
-    async def send(message):
-        sent.append(message)
-
-    for path in ("/api/ws", "/mcp"):
-        sent.clear()
-        scope = {
-            "type": "websocket",
-            "asgi": {"version": "3.0"},
-            "http_version": "1.1",
-            "scheme": "ws",
-            "path": path,
-            "raw_path": path.encode("ascii"),
-            "query_string": b"",
-            "root_path": "",
-            "headers": [(b"x-forwarded-for", b"203.0.113.10")],
-            "client": ("127.0.0.1", 54321),
-            "server": ("testserver", 80),
-            "subprotocols": [],
-        }
-        asyncio.run(app(scope, receive, send))
-        assert sent == [{"type": "websocket.close", "code": 1008}], path
-    store.close()
+    asyncio.run(_run())
 
 
-def test_openui_preview_browser_global_works_with_viewer_lookup():
-    """Loading openui-preview.js as a browser script renders OpenUI via the viewer lookup."""
-    node = shutil.which("node")
-    assert node, "node binary required"
-    script = textwrap.dedent(
-        """
-        const fs = require("fs");
-        const vm = require("vm");
-        const code = fs.readFileSync(process.argv[1], "utf8");
-        const mdCode = fs.readFileSync(process.argv[2], "utf8");
-        const sandbox = { window: null, globalThis: null, console };
-        sandbox.window = sandbox;
-        sandbox.globalThis = sandbox;
-        vm.runInNewContext(code, sandbox);
-        vm.runInNewContext(mdCode, sandbox);
-        const fn =
-          (sandbox.window.OpenUIPreview &&
-            typeof sandbox.window.OpenUIPreview.renderOpenUIHtml === "function")
-            ? sandbox.window.OpenUIPreview.renderOpenUIHtml
-            : (typeof sandbox.window.renderOpenUIHtml === "function"
-                ? sandbox.window.renderOpenUIHtml
-                : null);
-        if (!fn) process.exit(2);
-        const rawHtml = fn('root = Stack([CardHeader("Plan", "Sub")])');
-        const clean = sandbox.window.BrainViewerMarkdown.sanitizeHtmlAllowlist(rawHtml);
-        if (!clean || !clean.includes("Plan")) {
-          console.error("empty or missing render:", clean);
-          process.exit(3);
-        }
-        """
-    )
-    proc = subprocess.run(
-        [
-            "node",
-            "-e",
-            script,
-            str(COMPOSER / "openui-preview.js"),
-            str(STATIC / "safe-markdown.js"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr + proc.stdout
+def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_delete(tmp_path):
+    async def _run():
+        gate = asyncio.Event()
+        entered = asyncio.Event()
+        app, _users, fake_conns, fake_procs, _mods = _make_test_app(
+            tmp_path, gate=gate, entered=entered
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+
+                # Two concurrent open_session calls for the same id spawn only one subprocess.
+                await asyncio.gather(
+                    app.state.acp_bridge.open_session("race-sid", "agy"),
+                    app.state.acp_bridge.open_session("race-sid", "agy"),
+                )
+                assert len(fake_conns) == 1
+
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
+
+                r1 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Long turn"})
+                assert r1.status_code == 202
+                await asyncio.wait_for(entered.wait(), timeout=2.0)
+
+                # While blocked, GET reports in_flight=True + live pending snapshot, and 2nd POST returns 409.
+                snap = await client.get(f"/api/sessions/{sid1}")
+                assert snap.status_code == 200
+                assert snap.json()["in_flight"] is True
+                assert "flowchart LR" in snap.json()["pending"]["reply"]
+                assert "Checking constraints..." in snap.json()["pending"]["thoughts"]
+
+                conflict = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Overlap"})
+                assert conflict.status_code == 409
+
+                # Deleting session while turn is blocked cancels cleanly without IntegrityError.
+                deleted = await client.delete(f"/api/sessions/{sid1}")
+                assert deleted.status_code == 200
+                gate.set()
+
+                # Dead subprocess is evicted and transparently reopened on next send_prompt.
+                s2 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid2 = s2.json()["session"]["session_id"]
+                before_count = len(fake_conns)
+                fake_procs[-1].returncode = 1
+                q2 = app.state.hub.subscribe(sid2)
+                try:
+                    r2 = await client.post(f"/api/sessions/{sid2}/prompt", json={"text": "Recover"})
+                    assert r2.status_code == 202
+                    while (await asyncio.wait_for(q2.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q2)
+                assert len(fake_conns) == before_count + 1
+
+    asyncio.run(_run())
 
 
-# ---------------------------------------------------------------------------
-# Browser renderer tests (Node subprocess)
-# ---------------------------------------------------------------------------
+def test_acp_client_denies_all_permissions_and_filesystem_calls():
+    mods = _load_viewer_modules()
+    events = []
+    client = mods["acp_bridge"].BrainAcpClient(lambda name, data: events.append((name, data)))
+
+    async def _run():
+        perm = await client.request_permission([], "s1", SimpleNamespace())
+        assert perm.outcome.outcome == "cancelled"
+        for call in (
+            client.read_text_file("/etc/passwd", "s1"),
+            client.write_text_file("x", "/tmp/x", "s1"),
+            client.create_terminal("id", "s1"),
+        ):
+            with pytest.raises(acp.RequestError):
+                await call
+
+    asyncio.run(_run())
 
 
-def test_node_renderers_neutralize_xss(tmp_path):
-    """safe-markdown + OpenUI preview strip scripts, handlers, and javascript: URLs."""
-    node = shutil.which("node")
-    assert node, "node binary required for renderer tests"
-    script = textwrap.dedent(
-        """
-        const md = require(process.argv[1]);
-        const preview = require(process.argv[2]);
-        if (typeof preview.renderOpenUIHtml !== "function") process.exit(2);
-        const dirty = '<script>alert(1)<\\/script><p onclick="x()">hi<\\/p>' +
-          '<a href="javascript:alert(1)">bad<\\/a><img src=x onerror=alert(1)>';
-        const clean = md.sanitizeHtmlAllowlist(dirty);
-        if (/<script/i.test(clean) || /onclick/i.test(clean) || /onerror/i.test(clean) ||
-            /javascript:/i.test(clean)) {
-          console.error(clean);
-          process.exit(3);
-        }
-        if (md.sanitizeUrl("//evil.test/x") !== null) process.exit(4);
-        if (md.sanitizeUrl("JaVaScRiPt:alert(1)") !== null) process.exit(5);
-        const rendered = md.sanitizeHtmlAllowlist(
-          preview.renderOpenUIHtml('root = Stack([Text("hello")])')
-        );
-        if (/<script|onclick|javascript:/i.test(rendered)) {
-          console.error(rendered);
-          process.exit(6);
-        }
-        const nested = md.sanitizeHtmlAllowlist('<<b/>script>alert(1)<</b/>/script>');
-        if (/<script/i.test(nested)) process.exit(7);
-        """
-    )
-    proc = subprocess.run(
-        [
-            "node",
-            "-e",
-            script,
-            str(STATIC / "safe-markdown.js"),
-            str(COMPOSER / "openui-preview.js"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr + proc.stdout
+def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, mods = _make_test_app(tmp_path)
+        bridge_mod = mods["acp_bridge"]
+        limit = bridge_mod.MAX_RESOURCE_CHUNK_BYTES
+
+        # 1. Multi-line >160 KB string preserves exact content and <= limit per chunk.
+        multiline = ("line_0123456789abcdef\n" * 8000) + "TAIL_SENTINEL_160KB_OK\n"
+        assert len(multiline.encode("utf-8")) > 160_000
+        ml_chunks = bridge_mod._chunk_utf8_text(multiline, limit)
+        assert len(ml_chunks) >= 3
+        assert "".join(ml_chunks) == multiline
+        assert all(len(c.encode("utf-8")) <= limit for c in ml_chunks)
+
+        # 2. Single-line >130 KB multi-byte UTF-8 string (zero newlines) splits on valid UTF-8 boundaries.
+        single_line = ("\u0633\u0644\u0627\u0645\U0001f680" * 12000)
+        assert len(single_line.encode("utf-8")) > 130_000
+        sl_chunks = bridge_mod._chunk_utf8_text(single_line, limit)
+        assert len(sl_chunks) >= 3
+        assert "".join(sl_chunks) == single_line
+        assert all(len(c.encode("utf-8")) <= limit for c in sl_chunks)
+
+        # 3. AcpBridgeManager.send_prompt sends multi-resource #part{i}of{n} for >64 KiB
+        #    and single paste://<id> for <=64 KiB.
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
+
+                q = app.state.hub.subscribe(sid1)
+                try:
+                    r_big = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "Check tail", "pastes": [{"id": "big1", "text": multiline}]},
+                    )
+                    assert r_big.status_code == 202
+                    while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                        pass
+
+                    r_small = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "Check small", "pastes": [{"id": "sm1", "text": "small-body"}]},
+                    )
+                    assert r_small.status_code == 202
+                    while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q)
+
+        assert len(fake_conns[0].prompts) == 3
+        big_res = [
+            b.resource
+            for _sid, blk in fake_conns[0].prompts[:2]
+            for b in blk
+            if getattr(b, "type", None) == "resource"
+        ]
+        assert len(big_res) == len(ml_chunks)
+        assert [r.uri for r in big_res] == [f"paste://big1#part{i}of{len(ml_chunks)}" for i in range(1, len(ml_chunks) + 1)]
+        assert "".join(r.text for r in big_res) == multiline
+        assert "TAIL_SENTINEL_160KB_OK" in big_res[-1].text
+
+        _, small_blocks = fake_conns[0].prompts[2]
+        small_res = [b.resource for b in small_blocks if getattr(b, "type", None) == "resource"]
+        assert len(small_res) == 1
+        assert small_res[0].uri == "paste://sm1"
+        assert small_res[0].text == "small-body"
+
+    asyncio.run(_run())
 
 
-def test_node_segmenter_splits_mixed_output(tmp_path):
-    """Segmenter splits Markdown + openui + mermaid + Hands XML in order."""
-    node = shutil.which("node")
-    assert node, "node binary required for segmenter tests"
-    inner = "<hands_implementation_task>\n  <step>keep me</step>\n</hands_implementation_task>"
-    sample = (
-        "Hello **team**\n\n"
-        "```openui-lang\nroot = Stack([hdr])\n```\n\n"
-        "```mermaid\ngraph TD\n```\n\n"
-        f"```xml\n{inner}\n```\n\n"
-        f"````xml\n{inner}\n````\n"
-    )
-    sample_path = tmp_path / "turn.md"
-    sample_path.write_text(sample, encoding="utf-8")
-    script = textwrap.dedent(
-        """
-        const seg = require(process.argv[1]);
-        const fs = require('fs');
-        const text = fs.readFileSync(process.argv[2], 'utf8');
-        process.stdout.write(JSON.stringify(seg.segmentBrainOutput(text)));
-        """
-    )
-    proc = subprocess.run(
-        ["node", "-e", script, str(STATIC / "segmenter.js"), str(sample_path)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr + proc.stdout
-    segments = json.loads(proc.stdout)
-    assert [item["type"] for item in segments] == [
-        "markdown",
-        "openui",
-        "mermaid",
-        "hands_xml",
-        "hands_xml",
-    ]
-    xml_raws = [item["raw"] for item in segments if item["type"] == "hands_xml"]
-    assert xml_raws == [inner, inner]
+def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payload(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, mods = _make_test_app(tmp_path)
+        limit_turn = mods["acp_bridge"].MAX_SINGLE_TURN_PASTE_BYTES
+        payload = ("row_0123456789abcdef_\n" * 14000) + "TAIL_SENTINEL_300KB_OK\n"
+        assert len(payload.encode("utf-8")) >= 300_000
+
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
+
+                q = app.state.hub.subscribe(sid1)
+                events = []
+                try:
+                    resp = await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "Analyze 300KB file", "pastes": [{"id": "big300", "text": payload}]},
+                    )
+                    assert resp.status_code == 202
+                    while True:
+                        ev_name, ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
+                        events.append((ev_name, ev_data))
+                        if ev_name == "done":
+                            break
+                finally:
+                    app.state.hub.unsubscribe(q)
+
+        # 3 turns: 2 preparatory batches + 1 final turn.
+        assert len(fake_conns[0].prompts) == 3
+        reconstructed = []
+        for _acp_sid, blocks in fake_conns[0].prompts:
+            res_blocks = [b.resource for b in blocks if getattr(b, "type", None) == "resource"]
+            batch_bytes = sum(len(r.text.encode("utf-8")) for r in res_blocks)
+            assert batch_bytes <= limit_turn
+            reconstructed.extend(r.text for r in res_blocks)
+        assert "".join(reconstructed) == payload
+
+        # Status events fired, preparatory ACK/thought suppressed, final message preserved.
+        status_msgs = [d["message"] for n, d in events if n == "status"]
+        assert any("batch 1/3" in m for m in status_msgs)
+        assert any("batch 2/3" in m for m in status_msgs)
+        assert not any(d.get("text") == "ACK" for n, d in events if n == "chunk")
+        assert not any("Prep thought" in d.get("text", "") for n, d in events if n == "thought")
+        done_msg = events[-1][1]["message"]
+        assert "ACK" not in done_msg["content"]
+        assert "Prep thought" not in done_msg["thoughts"]
+        assert "flowchart LR" in done_msg["content"]
+        assert "Checking constraints..." in done_msg["thoughts"]
+
+    asyncio.run(_run())
 
 
-def test_static_shell_contract(tmp_path):
-    """Viewer shell: no inline script/handlers/styles/CDN; resilient engine markers present."""
+def test_strategy_c_cancel_mid_ingestion_aborts_cleanly(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, _mods = _make_test_app(
+            tmp_path, stop_reason_sequence=["cancelled"]
+        )
+        payload = ("row_0123456789abcdef_\n" * 14000) + "TAIL_SENTINEL_300KB_OK\n"
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                sid1 = s1.json()["session"]["session_id"]
+                q = app.state.hub.subscribe(sid1)
+                try:
+                    await client.post(
+                        f"/api/sessions/{sid1}/prompt",
+                        json={"text": "Analyze", "pastes": [{"id": "c1", "text": payload}]},
+                    )
+                    while True:
+                        ev_name, ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
+                        if ev_name == "done":
+                            assert ev_data["stop_reason"] == "cancelled"
+                            break
+                finally:
+                    app.state.hub.unsubscribe(q)
+        assert len(fake_conns[0].prompts) == 1
+
+    asyncio.run(_run())
+
+
+def test_sse_stream_emits_retry_2000_hint(tmp_path):
+    async def _run():
+        app, _users, _c, _p, _m = _make_test_app(tmp_path)
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                assert login.status_code == 200
+                cookie = login.cookies["bv_session"]
+
+            from starlette.requests import Request
+            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/events",
+                "query_string": b"",
+                "headers": [(b"cookie", f"bv_session={cookie}".encode("ascii"))],
+                "client": ("127.0.0.1", 12345),
+            }
+            resp = await route.endpoint(Request(scope))
+            assert resp.status_code == 200
+            it = resp.body_iterator
+            try:
+                first = await it.__anext__()
+                second = await it.__anext__()
+                assert first == "retry: 2000\n\n"
+                assert second == "event: ping\ndata: {}\n\n"
+            finally:
+                await it.aclose()
+
+    asyncio.run(_run())
+
+
+def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
     viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
-    assert "<script>" not in index_html
-    assert "onclick=" not in index_html
-    assert "style=" not in index_html
-    assert ".style." not in viewer_js
-    lowered = (index_html + viewer_js + viewer_css).lower()
-    assert "cdn." not in lowered
-    assert "https://cdn" not in lowered
-    for marker in (
-        "EventSource",
-        "Last-Event-ID",
-        "35000",
-        "Polling (3s)",
-        "visibilitychange",
-        "BrainViewerSegmenter",
-        "BrainViewerMarkdown",
-        "cardsById",
-        "clearedBeforeSeq",
-        "renderSafeMarkdown",
-        "sanitizeHtmlAllowlist",
-        'addEventListener("ping"',
-        "es.onopen",
-        "clearAllTimers",
-        "if (!authenticated)",
-        "window.renderOpenUIHtml",
-    ):
-        assert marker in viewer_js, marker
-    assert "jump-latest" in index_html
-    assert "login-view" in index_html
-    assert "viewer-view" in index_html
-    assert "--gd-" in viewer_css
+    assert "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js" in index_html
+    assert not (STATIC / "mermaid.min.js").exists()
+    assert "mermaid.initialize" in viewer_js
+    assert "mermaid.render" in viewer_js
+    assert 'addEventListener("done"' in viewer_js
+    assert 'addEventListener("turn_error"' in viewer_js
+    assert 'addEventListener("status"' in viewer_js
+    assert "selectSeq" in viewer_js
+    assert "optgroup" in viewer_js
+    assert "ignoreAuthRedirect" in viewer_js
+    assert "AbortController" in viewer_js
+    assert "visibilitychange" in viewer_js
+    assert "jump-latest" in index_html and "jump-latest" in viewer_js
+    assert "session-search" in index_html and "session-search" in viewer_js
+    assert "btn-sidebar-toggle" in index_html and "btn-sidebar-toggle" in viewer_js
+    assert "btn-retry-load" in index_html and "btn-retry-load" in viewer_js
+    assert 'role="tablist"' in index_html
+    assert 'id="toggle-thoughts"' in index_html
+    assert 'id="paste-chips"' in index_html
+    assert "Copy XML" in viewer_js
+
+    node = shutil.which("node")
+    assert node, "node required"
+    res = subprocess.run([node, "--check", str(STATIC / "viewer.js")], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
 
 
-# ---------------------------------------------------------------------------
-# Harness isolation tests (Phase 3)
-# ---------------------------------------------------------------------------
+def test_persisted_config_reapplied_openui_pref_first_turn_only_and_meta_telemetry(tmp_path):
+    async def _run():
+        app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path)
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                s1 = await client.post("/api/sessions", json={"harness": "agy"})
+                assert s1.status_code == 201
+                sid1 = s1.json()["session"]["session_id"]
+                assert s1.json()["session"]["meta"]["agent"]["name"] == "fake-agy"
 
-VIEWER_URL = "http://127.0.0.1:8110/mcp"
-CONTRACT = "<brain_viewer_output_contract>"
+                c1 = await client.post(
+                    f"/api/sessions/{sid1}/config",
+                    json={"config_id": "model", "value": "claude-sonnet-4"},
+                )
+                c2 = await client.post(
+                    f"/api/sessions/{sid1}/config",
+                    json={"config_id": "variant", "value": "low"},
+                )
+                assert c1.status_code == 200 and c2.status_code == 200
+                assert c2.json()["session"]["selected_config"] == {"model": "claude-sonnet-4", "variant": "low"}
 
+                q = app.state.hub.subscribe(sid1)
+                try:
+                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "First turn"})
+                    seen_meta = False
+                    while True:
+                        ev_name, _ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
+                        if ev_name == "meta":
+                            seen_meta = True
+                        if ev_name == "done":
+                            break
+                    assert seen_meta is True
 
-def _harness_text(rel: str) -> str:
-    """Read one generated harness file as UTF-8 text."""
-    return (ROOT / rel).read_text(encoding="utf-8")
+                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Second turn"})
+                    while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q)
 
+                turn1_texts = [b.text for b in fake_conns[0].prompts[0][1] if getattr(b, "type", None) == "text"]
+                turn2_texts = [b.text for b in fake_conns[0].prompts[1][1] if getattr(b, "type", None) == "text"]
+                assert any("root = Stack" in t for t in turn1_texts)
+                assert not any("Explicit Manager Request" in t for t in turn2_texts)
+                assert any("Brain ACP Chat: Manager explicitly requests OpenUI Lang" in t for t in turn2_texts)
 
-def test_protected_prompts_carry_no_viewer_contract():
-    """system-prompt.md/manual and the brain bridge stay contract-free and untouched."""
-    for rel in ("system-prompt.md", "system-prompt.manual.md"):
-        assert CONTRACT not in _harness_text(rel), rel
-    bridge = ROOT / "mcp-brain-bridge"
-    for path in sorted(bridge.rglob("*.py")):
-        assert CONTRACT not in path.read_text(encoding="utf-8"), str(path)
+                await app.state.acp_bridge.close_session(sid1)
+                q2 = app.state.hub.subscribe(sid1)
+                try:
+                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "After restart"})
+                    while (await asyncio.wait_for(q2.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q2)
 
+                assert ("acp-sess-1", "model", "claude-sonnet-4") in fake_conns[1].config_calls
+                assert ("acp-sess-1", "variant", "low") in fake_conns[1].config_calls
 
-def test_wired_brain_profiles_carry_contract_and_viewer_only():
-    """oc/agy/grok/gemini/claude brain profiles: contract in, brain-viewer only."""
-    agy = _harness_text("harnesses/cognitive-lead-agy/agents/cognitive-brain.md")
-    assert CONTRACT in agy
-    assert "tools: []" in agy
-    assert "inheritMcp: false" in agy
-    assert "mcpServers:" in agy
-    assert VIEWER_URL in agy
-    assert 'commandExecutionPolicy: "off"' in agy
-    assert "excludeDefaultComponents: true" in agy
-    agy_mcp = _harness_text("harnesses/cognitive-lead-agy/mcp_config.json")
-    assert '"brain-viewer"' in agy_mcp
-    assert VIEWER_URL in agy_mcp
+                state = await client.get(f"/api/sessions/{sid1}")
+                meta = state.json()["session"]["meta"]
+                assert meta["usage"]["used"] == 12000
+                assert meta["usage"]["size"] == 100000
+                assert meta["last_usage"].get("totalTokens", meta["last_usage"].get("total_tokens")) == 170
 
-    grok = _harness_text("harnesses/cognitive-lead-grok/agents/cognitive-brain.md")
-    assert CONTRACT in grok
-    assert "brain-viewer__render_output" in grok
-    assert "brain-viewer__viewer_status" in grok
-    assert "promptMode: full" in grok
-    assert "agentsMd: false" in grok
-    grok_cfg = _harness_text("harnesses/cognitive-lead-grok/config.toml.template")
-    assert "[mcp_servers.brain-viewer]" in grok_cfg
-    assert VIEWER_URL in grok_cfg
-
-    oc_agent = _harness_text(
-        "harnesses/cognitive-lead-opencode/brain-profile/agents/cognitive-brain.md"
-    )
-    assert CONTRACT in oc_agent
-    assert "effect: deny" in oc_agent
-    assert "brain_viewer_*" in oc_agent
-    oc_cfg = json.loads(
-        _harness_text("harnesses/cognitive-lead-opencode/brain-profile/opencode.json")
-    )
-    assert oc_cfg["mcp"]["brain-viewer"]["type"] == "remote"
-    assert oc_cfg["mcp"]["brain-viewer"]["url"] == VIEWER_URL
-
-    gemini_settings = json.loads(
-        _harness_text("harnesses/cognitive-lead-gemini/settings.brain.json")
-    )
-    assert gemini_settings["mcpServers"]["brain-viewer"]["httpUrl"] == VIEWER_URL
-    assert gemini_settings["tools"]["core"] == []
-    gemini_prompt = _harness_text(
-        "harnesses/cognitive-lead-gemini/prompts/brain-viewer.md"
-    )
-    assert CONTRACT in gemini_prompt
-    gemini_manual = _harness_text(
-        "harnesses/cognitive-lead-gemini/prompts/system-prompt.manual.md"
-    )
-    assert CONTRACT not in gemini_manual
-
-    launch = _harness_text("harnesses/cognitive-lead-claude/scripts/launch-brain.sh")
-    assert "prompts/brain-viewer.md" in launch
-    assert '--allowedTools "mcp__brain-viewer__*"' in launch
-    assert VIEWER_URL in launch
-    claude_prompt = _harness_text(
-        "harnesses/cognitive-lead-claude/prompts/brain-viewer.md"
-    )
-    assert CONTRACT in claude_prompt
-    claude_manual = _harness_text(
-        "harnesses/cognitive-lead-claude/prompts/system-prompt.manual.md"
-    )
-    assert CONTRACT not in claude_manual
-
-    prompt_files = {
-        "agy-brain": "harnesses/cognitive-lead-agy/agents/cognitive-brain.md",
-        "grok-brain": "harnesses/cognitive-lead-grok/agents/cognitive-brain.md",
-        "oc-brain": "harnesses/cognitive-lead-opencode/brain-profile/agents/cognitive-brain.md",
-        "gemini-brain": "harnesses/cognitive-lead-gemini/prompts/brain-viewer.md",
-        "claude-brain": "harnesses/cognitive-lead-claude/prompts/brain-viewer.md",
-    }
-    for source_name, rel in prompt_files.items():
-        text = _harness_text(rel)
-        assert "<harness-name>" not in text, rel
-        assert f'source="{source_name}"' in text, rel
-    ignore = (ROOT / ".prettierignore").read_text(encoding="utf-8")
-    guard = (ROOT / "scripts" / "format-guard.sh").read_text(encoding="utf-8")
-    assert "harnesses/*/prompts/brain-viewer.md" in ignore
-    assert "harnesses/*/prompts/brain-viewer.md" in guard
+    asyncio.run(_run())
 
 
-def test_no_brain_ui_files_remain_in_harnesses():
-    """Zero cognitive-brain-ui / brain-ui-profile paths survive under harnesses/."""
-    leftovers = [
-        str(path.relative_to(ROOT / "harnesses"))
-        for path in (ROOT / "harnesses").rglob("*brain-ui*")
-    ]
-    assert leftovers == []
-
-
-def test_store_migrates_legacy_rows_to_default_project(tmp_path):
-    """A pre-project messages table gains the column, indexes, and default backfill."""
+def test_sqlite_store_migrates_legacy_chat_sessions_idempotently(tmp_path):
     import sqlite3
 
-    mods = _load_viewer()
+    mods = _load_viewer_modules()
     db_path = tmp_path / "legacy.sqlite"
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(str(db_path))
     conn.executescript(
         """
-        CREATE TABLE seq_counter (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            last_seq INTEGER NOT NULL
-        );
-        INSERT INTO seq_counter (id, last_seq) VALUES (1, 2);
-        CREATE TABLE messages (
-            message_id TEXT PRIMARY KEY,
-            created_seq INTEGER NOT NULL,
-            event_seq INTEGER NOT NULL,
-            source TEXT NOT NULL,
+        CREATE TABLE chat_sessions (
+            session_id TEXT PRIMARY KEY,
+            harness TEXT NOT NULL,
             title TEXT NOT NULL,
-            content TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at_ms INTEGER NOT NULL,
-            updated_at_ms INTEGER NOT NULL
+            acp_session_id TEXT NOT NULL DEFAULT '',
+            config_options_json TEXT NOT NULL DEFAULT '[]',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
         );
-        INSERT INTO messages VALUES
-            ('msg_old_a', 1, 1, 'agy-brain', 'A', 'alpha body', 'done', 1, 1),
-            ('msg_old_b', 2, 2, 'agy-brain', 'B', 'beta body', 'done', 2, 2);
+        INSERT INTO chat_sessions VALUES ('s1', 'agy', 'Legacy', 'acp1', '[]', 100, 100);
         """
     )
-    conn.commit()
     conn.close()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    first = mods["store"].ViewerStore(db_path, clock)
-    first.close()
-    store = mods["store"].ViewerStore(db_path, clock)
-    probe = sqlite3.connect(db_path)
-    columns = {row[1] for row in probe.execute("PRAGMA table_info(messages)")}
-    indexes = {row[1] for row in probe.execute("PRAGMA index_list(messages)")}
-    probe.close()
-    assert "project" in columns
-    assert "idx_messages_project_created" in indexes
-    assert "idx_messages_project_event" in indexes
-    rows = store.list_messages(project="default")
-    assert [row["message_id"] for row in rows] == ["msg_old_a", "msg_old_b"]
-    assert {row["project"] for row in rows} == {"default"}
-    store.close()
+
+    store = mods["store"].ViewerStore(db_path)
+    try:
+        sess = store.get_chat_session("s1")
+        assert sess is not None
+        assert sess["selected_config"] == {}
+        assert sess["meta"] == {}
+        assert sess["pinned"] is False
+        assert sess["archived"] is False
+        updated = store.update_chat_session("s1", selected_config={"model": "m1"}, meta={"usage": {"used": 5, "size": 10}})
+        assert updated["selected_config"] == {"model": "m1"}
+        assert updated["meta"] == {"usage": {"used": 5, "size": 10}}
+    finally:
+        store.close()
 
 
-def test_normalize_project_slug_matrix():
-    """Valid slugs normalize. Path, space, length, and control characters raise."""
-    import pytest
-
-    mods = _load_viewer()
-    normalize = mods["store"].normalize_project
-    assert normalize("cognitive-lead-hq") == "cognitive-lead-hq"
-    assert normalize("Alpha_01.beta") == "alpha_01.beta"
-    assert normalize("  My-Repo  ") == "my-repo"
-    assert normalize("a") == "a"
-    assert normalize("a" * 64) == "a" * 64
-    assert normalize(None) == "default"
-    assert normalize(None, default=None) is None
-    for raw in (
-        "",
-        "   ",
-        ".",
-        "..",
-        "../secret",
-        ".hidden",
-        "-dash",
-        "_under",
-        "a/b",
-        "a\\b",
-        "bad space",
-        "a" * 65,
-        "proj\nname",
-        "proj\x00name",
-        "alpha\n",
-        "alpha\r\n",
-        "\nalpha",
-        "\talpha",
-        "alpha\x0b",
-        "alpha\x1f",
-        "alpha\x7f",
-        "café",
-        "١٢٣",
-    ):
-        with pytest.raises(ValueError):
-            normalize(raw)
-
-
-def test_store_append_keeps_project_and_feeds_stay_disjoint(tmp_path):
-    """Append inherits the owning project. A foreign project does not change the row."""
-    import pytest
-
-    mods = _load_viewer()
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(tmp_path / "v.sqlite", clock)
-    alpha = store.push_message("A", message_id="mid_a", final=False, project="alpha")
-    beta = store.push_message("B", message_id="mid_b", project="beta")
-    with pytest.raises(mods["store"].ProjectMismatchError):
-        store.push_message(
-            "nope", message_id="mid_a", mode="append", project="beta"
-        )
-    kept = store.list_messages(project="alpha")
-    assert kept[0]["content"] == "A"
-    assert kept[0]["project"] == "alpha"
-    inherited = store.push_message("+", message_id="mid_a", mode="append")
-    assert inherited["content"] == "A+"
-    assert inherited["project"] == "alpha"
-    assert inherited["created_seq"] == alpha["created_seq"]
-    assert [row["message_id"] for row in store.list_messages(project="alpha")] == ["mid_a"]
-    assert [row["message_id"] for row in store.list_messages(project="beta")] == ["mid_b"]
-    assert beta["project"] == "beta"
-    store.close()
-
-
-def test_render_output_project_precedence_and_status(tmp_path):
-    """Tool argument beats header, header beats query, and omission uses default."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        session_id = _mcp_open(client)
-        explicit = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "from arg", "project": "alpha"},
-            extra_headers={"X-Brain-Project": "beta"},
-            path="/mcp?project=gamma",
-        )
-        assert explicit["ok"] is True
-        assert explicit["project"] == "alpha"
-        header = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "from header"},
-            extra_headers={"X-Brain-Project": "beta"},
-            path="/mcp?project=gamma",
-        )
-        assert header["project"] == "beta"
-        query = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "from query"},
-            path="/mcp?project=gamma",
-        )
-        assert query["project"] == "gamma"
-        fallback = _mcp_call(
-            client, session_id, "render_output", {"content": "from default"}
-        )
-        assert fallback["project"] == "default"
-        status = _mcp_call(client, session_id, "viewer_status")
-        names = [item["project"] for item in status["projects"]]
-        assert names[0] == "default"
-        assert {"alpha", "beta", "gamma", "default"} <= set(names)
-        filtered = _mcp_call(
-            client, session_id, "viewer_status", {"project": "alpha"}
-        )
-        assert filtered["project"] == "alpha"
-        assert [item["project"] for item in filtered["projects"]] == ["alpha"]
-        assert filtered["projects"][0]["message_count"] == 1
-        bad = _mcp_call(
-            client, session_id, "render_output", {"content": "nope", "project": "../secret"}
-        )
-        assert bad["ok"] is False
-    store.close()
-
-
-def test_api_projects_and_messages_are_isolated(tmp_path):
-    """Authenticated project routes hide the other feed and reject a bad slug."""
-    app, store, _clock = _make_app(tmp_path)
-    store.push_message("alpha-only", project="alpha")
-    store.push_message("beta-only", project="beta")
-    client, _csrf = _authed_client(app)
-    denied = client.get("/api/projects")
-    assert denied.status_code == 200
-    listed = [item["project"] for item in denied.json()["projects"]]
-    assert listed[0] == "beta"
-    alpha = client.get("/api/messages?project=alpha")
-    assert [row["content"] for row in alpha.json()["messages"]] == ["alpha-only"]
-    assert "beta-only" not in alpha.text
-    assert client.get("/api/messages?project=../secret").status_code == 400
-    anon_app, anon_store, _clock2 = _make_app(tmp_path / "anon")
-    from starlette.testclient import TestClient as RawClient
-
-    with RawClient(anon_app) as anon:
-        assert anon.get("/api/projects").status_code == 401
-        assert anon.get("/events").status_code == 401
-    anon_store.close()
-    store.close()
-
-
-def test_sse_project_isolation_replay_and_named_ping(tmp_path):
-    """An alpha stream replays only alpha and learns about beta as metadata."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path, heartbeat=30.0)
-    client, _csrf = _authed_client(app)
-    client.__enter__()
-    store.push_message("alpha-replay", project="alpha")
-    store.push_message("beta-secret-body", project="beta")
-
-    def publish(project, text):
-        hub = app.state.hub
-
-        async def _publish():
-            record = store.push_message(text, project=project)
-            hub.publish("message", record)
-            summary = next(
-                item for item in store.list_projects() if item["project"] == project
-            )
-            hub.publish(
-                "projects",
-                {
-                    "project": summary["project"],
-                    "latest_event_seq": summary["latest_event_seq"],
-                    "message_count": summary["message_count"],
-                    "latest_title": summary["latest_title"],
-                    "latest_updated_at": summary["latest_updated_at"],
-                },
-            )
-            return record["event_seq"]
-
-        return client.portal.call(_publish)
-
-    with client.stream("GET", "/api/events?project=alpha&since_seq=0") as response:
-        assert response.status_code == 200
-        lines = response.iter_lines()
-        frames = _read_until_seq(lines, 1)
-        assert frames[0]["data"]["content"] == "alpha-replay"
-        publish("beta", "beta-live-secret")
-        seen = []
-        for line in lines:
-            if line.startswith("event:"):
-                current = line.split(":", 1)[1].strip()
-            elif line.startswith("data:"):
-                payload = json.loads(line.split(":", 1)[1].strip())
-                seen.append((current, payload))
-                if current == "projects":
-                    break
-        assert seen[-1][0] == "projects"
-        assert "content" not in seen[-1][1]
-        blob = json.dumps(seen)
-        assert "beta-live-secret" not in blob
-        assert "beta-secret-body" not in blob
-    with client.stream(
-        "GET",
-        "/events?project=alpha",
-        headers={"Last-Event-ID": "1"},
-    ) as response:
-        assert response.status_code == 200
-        lines = response.iter_lines()
-        seq = publish("alpha", "alpha-live")
-        frames = _read_until_seq(lines, seq)
-        assert frames[-1]["data"]["content"] == "alpha-live"
-        assert frames[-1]["event"] == "message"
-    client.__exit__(None, None, None)
-    store.close()
-
-
-def test_sse_revokes_before_message_projects_and_ping(tmp_path):
-    """A disabled user receives no later message, project summary, or ping."""
-    from starlette.testclient import TestClient
-
-    users_path = tmp_path / "planner-users.json"
-    app, store, _clock = _make_app(tmp_path, users_path=users_path, heartbeat=0.05)
-    with TestClient(app) as client:
-        assert _login(client).status_code == 200
-        with client.stream("GET", "/api/events?project=default&since_seq=0") as response:
-            lines = response.iter_lines()
-            seen = []
-            for line in lines:
-                if line.startswith("event:"):
-                    seen.append(line.split(":", 1)[1].strip())
-                elif line.startswith("data:") and seen:
-                    if len(seen) >= 1:
-                        break
-            assert seen == ["ping"]
-            # Flip enabled without a PBKDF rewrite so the next heartbeat sees it.
-            current = users_path.read_text(encoding="utf-8")
-            users_path.write_text(
-                current.replace('"enabled": true', '"enabled": false'),
-                encoding="utf-8",
-            )
-            hub = app.state.hub
-
-            async def _push():
-                record = store.push_message("secret-after-revoke", project="default")
-                hub.publish("message", record)
-                hub.publish(
-                    "projects",
-                    {
-                        "project": "default",
-                        "latest_event_seq": record["event_seq"],
-                        "message_count": 1,
-                        "latest_title": "",
-                        "latest_updated_at": 1,
-                    },
-                )
-
-            client.portal.call(_push)
-            remaining = "".join(lines)
-            assert "secret-after-revoke" not in remaining
-            assert "event: projects" not in remaining
-            assert "event: ping" not in remaining
-    store.close()
-
-
-def test_viewer_js_project_switch_contract():
-    """The shell switches projects without adding a mermaid renderer."""
-    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    for marker in (
-        "?project=",
-        "AbortController",
-        ".close()",
-        "activeGeneration",
-        'addEventListener("projects"',
-        "normalizeProjectSlug",
-        "popstate",
-    ):
-        assert marker in viewer_js, marker
-    assert 'aria-label="Projects"' in index_html
-    assert "mermaid.initialize" not in viewer_js
-    assert "mermaid.run" not in viewer_js
-
-
-def test_hub_fails_closed_on_unscoped_message():
-    """Project-scoped subscribers drop message frames without a matching project."""
-    mods = _load_viewer()
-    hub = mods["hub"].ViewerHub()
-    q_alpha = hub.subscribe("alpha")
-    q_all = hub.subscribe(None)
-    hub.publish("message", {"event_seq": 1, "content": "unscoped"})
-    hub.publish("message", {"event_seq": 2, "project": "", "content": "blank"})
-    hub.publish("message", {"event_seq": 3, "project": "beta", "content": "beta"})
-    assert q_alpha.empty()
-    assert q_all.qsize() == 3
-    hub.publish("projects", {"project": "beta", "latest_event_seq": 3})
-    assert q_alpha.qsize() == 1
-    assert q_alpha.get_nowait()[0] == "projects"
-
-
-def test_mcp_append_replace_immutability_and_bad_hints(tmp_path):
-    """Cross-project append/replace via header, query, or default fails without advancing seq."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        session_id = _mcp_open(client)
-        created = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "A", "message_id": "mid_lock", "final": False, "project": "alpha"},
-        )
-        assert created["ok"] is True
-        seq_after_create = store.latest_seq()
-
-        bad_header = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "X", "message_id": "mid_lock", "mode": "append"},
-            extra_headers={"X-Brain-Project": "beta"},
-        )
-        assert bad_header["ok"] is False
-
-        bad_query = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "X", "message_id": "mid_lock", "mode": "append"},
-            path="/mcp?project=beta",
-        )
-        assert bad_query["ok"] is False
-
-        bad_default_replace = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "X", "message_id": "mid_lock", "mode": "replace"},
-        )
-        assert bad_default_replace["ok"] is False
-        assert store.latest_seq() == seq_after_create
-        assert store.list_messages(project="alpha")[0]["content"] == "A"
-
-        inherited = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "B", "message_id": "mid_lock", "mode": "append", "final": True},
-        )
-        assert inherited["ok"] is True
-        assert inherited["project"] == "alpha"
-        assert store.list_messages(project="alpha")[0]["content"] == "AB"
-
-        bad_ctrl = _mcp_call(
-            client,
-            session_id,
-            "render_output",
-            {"content": "nope", "project": "alpha\n"},
-        )
-        assert bad_ctrl["ok"] is False
-
-        assert (
-            _mcp_call(
-                client,
-                session_id,
-                "viewer_status",
-                extra_headers={"X-Brain-Project": "../bad"},
-            )["ok"]
-            is False
-        )
-        assert (
-            _mcp_call(client, session_id, "viewer_status", path="/mcp?project=../bad")[
-                "ok"
-            ]
-            is False
-        )
-        assert _mcp_call(client, session_id, "viewer_status", {"project": ""})["ok"] is False
-    store.close()
-
-
-def test_sse_interleaved_replay_unknown_project_and_events_headers(tmp_path):
-    """Interleaved replay stays scoped; unknown project is empty; /events sets no-store."""
-    from starlette.testclient import TestClient
-
-    app, store, _clock = _make_app(tmp_path, heartbeat=30.0)
-    store.push_message("a1", project="alpha")
-    store.push_message("b2", project="beta")
-    store.push_message("a3", project="alpha")
-    store.push_message("b4", project="beta")
-
-    with TestClient(app) as client:
-        res_401 = client.get("/events")
-        assert res_401.status_code == 401
-        assert res_401.headers.get("cache-control") == "no-store"
-
-        assert _login(client).status_code == 200
-        unknown = client.get("/api/messages?project=ghost")
-        assert unknown.status_code == 200
-        assert unknown.json()["messages"] == []
-        assert unknown.json()["project"] == "ghost"
-        assert client.get("/api/messages?project=alpha%0a").status_code == 400
-        assert client.get("/api/messages?project=alpha&after_seq=-1").status_code == 400
-
-        after = client.get("/api/messages?project=alpha&after_seq=1")
-        assert [row["content"] for row in after.json()["messages"]] == ["a3"]
-
-        with client.stream(
-            "GET", "/events?project=alpha", headers={"Last-Event-ID": "1"}
-        ) as response:
-            assert response.status_code == 200
-            frames = _read_until_seq(response.iter_lines(), 3)
-            assert [f["id"] for f in frames] == [3]
-            assert frames[0]["data"]["content"] == "a3"
-    store.close()
-
-
-def test_sse_revocation_on_projects_only_logout_and_ttl(tmp_path):
-    """Logout, disable before projects-only, and session TTL expiry all end SSE cleanly."""
-    from starlette.testclient import TestClient
-
-    users_path = tmp_path / "planner-users.json"
-    app, store, clock = _make_app(tmp_path, users_path=users_path, heartbeat=0.05)
-    with TestClient(app) as client:
-        # 1) Logout mid-stream prevents the next ping heartbeat.
-        login = _login(client)
-        assert login.status_code == 200
-        csrf = login.json()["csrf_token"]
-        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
-            lines = resp.iter_lines()
-            for line in lines:
-                if line.startswith("data:"):
-                    break
-            assert (
-                client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code
-                == 200
-            )
-            assert "".join(lines) == ""
-
-        # 2) Disabled user stops before a projects-only summary from another project.
-        assert _login(client).status_code == 200
-        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
-            lines = resp.iter_lines()
-            for line in lines:
-                if line.startswith("data:"):
-                    break
-            current = users_path.read_text(encoding="utf-8")
-            users_path.write_text(
-                current.replace('"enabled": true', '"enabled": false'),
-                encoding="utf-8",
-            )
-
-            async def _push_projects():
-                app.state.hub.publish(
-                    "projects",
-                    {
-                        "project": "beta",
-                        "latest_event_seq": 1000,
-                        "message_count": 1,
-                        "latest_title": "Hidden",
-                        "latest_updated_at": 1,
-                    },
-                )
-
-            client.portal.call(_push_projects)
-            assert "".join(lines) == ""
-
-        # 3) Session TTL expiration mid-stream closes before the next ping.
-        users_path.write_text(current, encoding="utf-8")
-        assert _login(client).status_code == 200
-        with client.stream("GET", "/api/events?project=alpha&since_seq=999") as resp:
-            lines = resp.iter_lines()
-            for line in lines:
-                if line.startswith("data:"):
-                    break
-            clock.advance(12 * 3600 + 5)
-            assert "".join(lines) == ""
-    store.close()
-
-
-def test_migration_down_and_reup_preserves_messages(tmp_path):
-    """Down migration drops the project column while keeping bodies; re-open re-migrates."""
-    import sqlite3
-
-    mods = _load_viewer()
-    db_path = tmp_path / "roundtrip.sqlite"
-    clock = mods["clock"].FixedClock(1_700_000_000_000)
-    store = mods["store"].ViewerStore(db_path, clock)
-    store.push_message("keep-me", message_id="m1", project="alpha")
-    store.close()
-
-    down_sql = (VIEWER_DIR / "migrations" / "001_messages_project_down.sql").read_text(
-        encoding="utf-8"
-    )
-    conn = sqlite3.connect(db_path)
-    conn.executescript(down_sql)
-    cols = {row[1] for row in conn.execute("PRAGMA table_info(messages)")}
-    bodies = conn.execute("SELECT message_id, content FROM messages").fetchall()
-    conn.close()
-    assert "project" not in cols
-    assert bodies == [("m1", "keep-me")]
-
-    reopened = mods["store"].ViewerStore(db_path, clock)
-    rows = reopened.list_messages(project="default")
-    assert [(r["message_id"], r["content"], r["project"]) for r in rows] == [
-        ("m1", "keep-me", "default")
-    ]
-    reopened.close()
-
-
-def test_node_viewer_js_project_switching_and_logout_behavior():
-    """Runtime simulation verifies initial load, project switch, Back nav, stale SSE, logout."""
+def test_node_viewer_js_thought_throttling_incremental_poll_and_theme_toggle():
     node = shutil.which("node")
     assert node, "node binary required"
-    script = textwrap.dedent(
-        """
-        const fs = require("fs");
-        const vm = require("vm");
+    script = """
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
 
-        function boot(setup) {
-          const elements = {};
-          function makeEl(id) {
-            return {
-              id, hidden: false, textContent: "", innerHTML: "", className: "",
-              value: "", dataset: {}, children: [], attrs: {}, listeners: {},
-              setAttribute(k, v) { this.attrs[k] = v; },
-              getAttribute(k) { return this.attrs[k]; },
-              appendChild(c) { this.children.push(c); return c; },
-              insertBefore(c, ref) {
-                const idx = this.children.indexOf(ref);
-                if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c);
-                return c;
-              },
-              replaceChildren() { this.children = []; },
-              addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
-              querySelector(sel) {
-                const q = [...this.children];
-                while (q.length) {
-                  const cur = q.shift();
-                  if (sel === ".msg-body" && cur.className === "msg-body") return cur;
-                  const m = /\\[data-role="([^"]+)"\\]/.exec(sel);
-                  if (m && cur.dataset && cur.dataset.role === m[1]) return cur;
-                  if (cur.children) q.push(...cur.children);
-                }
-                return null;
-              },
-              click() { (this.listeners.click || []).forEach(fn => fn({ preventDefault() {} })); },
-            };
+    const elements = {};
+    let replaceFeedCalls = 0;
+
+    function makeEl(id) {
+      return {
+        id, hidden: false, textContent: "", innerHTML: "", className: "", value: "",
+        checked: false, disabled: false, style: {}, dataset: {}, children: [], attrs: {}, listeners: {},
+        scrollTop: 0, scrollHeight: 100, clientHeight: 100, parentNode: null, isConnected: true,
+        classList: {
+          _set: new Set(),
+          add(c) { this._set.add(c); },
+          remove(c) { this._set.delete(c); },
+          toggle(c, f) { if (f === undefined) { if (this._set.has(c)) { this._set.delete(c); return false; } this._set.add(c); return true; } if (f) this._set.add(c); else this._set.delete(c); return Boolean(f); },
+          contains(c) { return this._set.has(c); }
+        },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k]; },
+        appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+        insertBefore(c, ref) { c.parentNode = this; const idx = this.children.indexOf(ref); if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c); return c; },
+        removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) { this.children.splice(idx, 1); c.parentNode = null; } return c; },
+        replaceChildren() { if (this.id === "feed") replaceFeedCalls++; this.children = []; },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        contains(target) {
+          if (target === this) return true;
+          return this.children.some(c => c.contains && c.contains(target));
+        },
+        querySelector(sel) {
+          const q = [...this.children];
+          while (q.length) {
+            const cur = q.shift();
+            if (sel === ".msg-body" && cur.className === "msg-body") return cur;
+            if (sel.includes('data-role="thoughts"') && cur.dataset && cur.dataset.role === "thoughts") return cur;
+            if (sel.includes('data-role="status"') && cur.dataset && cur.dataset.role === "status") return cur;
+            if (cur.children) q.push(...cur.children);
           }
-          for (const id of [
-            "feed","conn-badge","waiting-state","login-view","viewer-view",
-            "login-error","jump-latest","source-filters","project-nav",
-            "project-status","feed-error","feed-error-text","feed-error-retry",
-            "btn-reconnect","btn-clear","btn-logout","login-form","login-username","login-password"
-          ]) elements[id] = makeEl(id);
-          elements["project-nav"].hidden = true;
-          elements["source-filters"].hidden = true;
-          elements["viewer-view"].hidden = true;
+          return null;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          const q = [...this.children];
+          while (q.length) {
+            const cur = q.shift();
+            if (sel === "article.msg-card[data-message-id]" && cur.className.includes("msg-card") && cur.dataset.messageId) out.push(cur);
+            if (sel.includes('data-role="thoughts"') && cur.dataset && cur.dataset.role === "thoughts") out.push(cur);
+            if (sel === ".mermaid-body" && cur.className === "mermaid-body") out.push(cur);
+            if (cur.children) q.push(...cur.children);
+          }
+          return out;
+        },
+        click() { (this.listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
+      };
+    }
 
-          const storage = {};
-          const historyStack = [{ state: null, url: setup.initialUrl || "http://127.0.0.1:8110/" }];
-          let historyIdx = 0;
-          const esInstances = [];
-          const fetchCalls = [];
-          const winListeners = {};
+    for (const id of [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "session-controls","harness-select","btn-new-chat","btn-empty-new-chat","config-controls",
+      "toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar","session-tabs",
+      "feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load","waiting-state",
+      "feed","jump-latest","composer-form","paste-chips","chat-input","composer-size","btn-send","btn-cancel"
+    ]) elements[id] = makeEl(id);
 
-          class FakeEventSource {
-            constructor(url) { this.url = url; this.closed = false; this.listeners = {}; esInstances.push(this); }
-            addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
-            close() { this.closed = true; }
-            emit(name, evt) {
-              if (name === "open" && this.onopen) this.onopen(evt);
-              if (name === "error" && this.onerror) this.onerror(evt);
-              if (name === "message" && this.onmessage) this.onmessage(evt);
-              (this.listeners[name] || []).forEach(fn => fn(evt));
+    const esList = [];
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; esList.push(this); }
+      addEventListener(n, fn) { (this.listeners[n] = this.listeners[n] || []).push(fn); }
+      close() { this.readyState = 2; }
+      emit(n, data) { (this.listeners[n] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+    }
+
+    let docTheme = "dark";
+    const storage = {};
+    const sessionStateResp = {
+      session: { session_id: "s1", harness: "agy", title: "T1", updated_at: Date.now(), config_options: [], meta: {} },
+      messages: [{ message_id: "m1", role: "user", content: "Hi", thoughts: "", pastes: [] }],
+      in_flight: true,
+      pending: { reply: "", thoughts: "", status: "Thinking..." },
+    };
+
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      encodeURIComponent, AbortController: class { constructor(){ this.signal={}; } abort(){} },
+      EventSource: FakeEventSource,
+      setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+      localStorage: { getItem: k => storage[k] || null, setItem: (k, v) => { storage[k] = String(v); } },
+      addEventListener() {},
+      navigator: {},
+      document: {
+        hidden: false,
+        documentElement: { setAttribute(k, v) { if (k === "data-bs-theme") docTheme = v; } },
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        addEventListener() {},
+      },
+      mermaid: {
+        initialize() {},
+        render() { return Promise.resolve({ svg: "<svg></svg>" }); },
+      },
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+      fetch(url) {
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: [sessionStateResp.session] })) });
+        if (url === "/api/sessions/s1") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(sessionStateResp)) });
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    (async () => {
+      await new Promise(r => setImmediate(r));
+      const es = esList[0];
+      assert(es, "SSE connected");
+
+      for (let i = 0; i < 500; i++) es.emit("thought", { session_id: "s1", text: "t" + i + " " });
+      const th = elements["feed"].children[1].querySelector('div[data-role="thoughts"]');
+      assert.strictEqual(th.textContent, "", "thought DOM must stay empty while hidden");
+
+      elements["toggle-thoughts"].checked = true;
+      (elements["toggle-thoughts"].listeners.change || []).forEach(fn => fn());
+      assert(th.textContent.includes("t0 ") && th.textContent.includes("t499 "), "buffered thoughts flush on toggle");
+
+      const beforeReplace = replaceFeedCalls;
+      if (es.onerror) es.onerror();
+      if (es.onopen) es.onopen();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(replaceFeedCalls, beforeReplace, "incremental reconcile must not wipe #feed");
+
+      elements["btn-theme-toggle"].click();
+      assert.strictEqual(docTheme, "light");
+      assert.strictEqual(elements["btn-theme-toggle"].textContent, "Dark");
+      elements["btn-theme-toggle"].click();
+      assert.strictEqual(docTheme, "dark");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_stale_brain_viewer_references_cleaned():
+    aliases = (ROOT / "scripts" / "shell-aliases.sh").read_text(encoding="utf-8")
+    assert "prompts/brain.md" in aliases
+    assert "prompts/brain-viewer.md" not in aliases
+    grok_cfg = (ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template").read_text(encoding="utf-8")
+    assert "brain-viewer" not in grok_cfg
+
+
+def test_acp_slash_commands_and_openui_bypass(tmp_path):
+    """Verify AvailableCommandsUpdate capture and slash-command OpenUI bypass."""
+    import contextlib
+    from types import SimpleNamespace
+    import acp
+    import acp.schema as s
+    from acp_bridge import (
+        ACP_CHAT_OPENUI_PREFERENCE,
+        ACP_CHAT_OPENUI_REMINDER,
+        AcpBridgeManager,
+        _serialize_commands,
+    )
+
+    cmds = _serialize_commands(
+        [
+            {"name": "/usage", "description": "Show quota"},
+            s.AvailableCommand(name="model", description="Switch model"),
+        ]
+    )
+    assert cmds == [
+        {"name": "usage", "description": "Show quota", "input_hint": ""},
+        {"name": "model", "description": "Switch model", "input_hint": ""},
+    ]
+
+    recorded_prompts: list[list[str]] = []
+
+    class _FakeConn:
+        def __init__(self, on_update):
+            self._on_update = on_update
+
+        async def initialize(self, **_kw):
+            return SimpleNamespace(agent_info=SimpleNamespace(name="agy", version="1.0"))
+
+        async def new_session(self, **_kw):
+            await self._on_update(
+                "acp-s1",
+                s.AvailableCommandsUpdate(
+                    session_update="available_commands_update",
+                    available_commands=[s.AvailableCommand(name="usage", description="Quota")],
+                ),
+            )
+            return SimpleNamespace(session_id="acp-s1", config_options=[], modes=None)
+
+        async def prompt(self, *, prompt, session_id):
+            texts = [getattr(b, "text", "") for b in prompt if hasattr(b, "text")]
+            recorded_prompts.append(texts)
+            return SimpleNamespace(stop_reason="end_turn", usage=None)
+
+        async def cancel(self, **_kw):
+            return None
+
+    async def _fake_connect(_spec, client, _cwd):
+        conn = _FakeConn(client.session_update)
+        stack = contextlib.AsyncExitStack()
+        return conn, None, stack
+
+    events: list[tuple[str, dict]] = []
+
+    async def _run():
+        mgr = AcpBridgeManager(
+            tmp_path,
+            publish_fn=lambda evt, data: events.append((evt, data)),
+            connector=_fake_connect,
+        )
+        acp_sid, _cfg = await mgr.open_session("local-1", "agy")
+        assert acp_sid == "acp-s1"
+        assert mgr.get_available_commands("local-1") == [{"name": "usage", "description": "Quota", "input_hint": ""}]
+
+        # Turn 1: full OpenUI preference prepended.
+        await mgr.send_prompt("local-1", "agy", acp_sid, "Plan task X")
+        # Turn 2: compact OpenUI reminder prepended.
+        await mgr.send_prompt("local-1", "agy", acp_sid, "Refine step 2")
+        # Turn 3: slash command bypasses OpenUI preference/reminder.
+        await mgr.send_prompt("local-1", "agy", acp_sid, "/usage")
+
+        assert ACP_CHAT_OPENUI_PREFERENCE in recorded_prompts[0][0]
+        assert ACP_CHAT_OPENUI_REMINDER in recorded_prompts[1][0]
+        assert recorded_prompts[2] == ["/usage"]
+        assert any(evt == "commands" for evt, _ in events)
+
+        # Boundary M5a: fresh session whose Turn 1 is /usage keeps display_pref_sent False,
+        # so Turn 2 receives full ACP_CHAT_OPENUI_PREFERENCE.
+        acp_sid2, _ = await mgr.open_session("local-2", "agy")
+        await mgr.send_prompt("local-2", "agy", acp_sid2, "/usage")
+        await mgr.send_prompt("local-2", "agy", acp_sid2, "Plan Y")
+        assert recorded_prompts[3] == ["/usage"]
+        assert ACP_CHAT_OPENUI_PREFERENCE in recorded_prompts[4][0]
+
+        # Boundary M5b: paste-only turn still receives ACP_CHAT_OPENUI_PREFERENCE.
+        acp_sid3, _ = await mgr.open_session("local-3", "agy")
+        await mgr.send_prompt("local-3", "agy", acp_sid3, "", pastes=[{"id": "p1", "text": "hello"}])
+        assert ACP_CHAT_OPENUI_PREFERENCE in recorded_prompts[5][0]
+        await mgr.shutdown()
+
+    asyncio.run(_run())
+
+
+def test_grok_brain_env_fail_closed_and_available(tmp_path, monkeypatch):
+    """Verify Grok zero-tool profile fails closed when missing and succeeds when present."""
+    from acp_bridge import DEFAULT_HARNESSES, _grok_brain_env
+
+    fake_home = tmp_path / "empty-home"
+    monkeypatch.setenv("HOME", str(fake_home))
+    with pytest.raises(RuntimeError, match="Zero-tool Grok"):
+        _grok_brain_env(tmp_path)
+
+    grok_agent = fake_home / ".grok" / "agents" / "cognitive-brain.md"
+    grok_agent.parent.mkdir(parents=True, exist_ok=True)
+    grok_agent.write_text(
+        (ROOT / "harnesses" / "cognitive-lead-grok" / "agents" / "cognitive-brain.md").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    env = _grok_brain_env(ROOT)
+    assert isinstance(env, dict)
+    by_id = {h.id: h for h in DEFAULT_HARNESSES}
+    assert "grok" in by_id
+    assert "--no-subagents" in by_id["grok"].args
+    assert "cursor" not in by_id
+
+
+def test_store_and_patch_session_pin_archive_rename(tmp_path, monkeypatch):
+    """Verify SQLite pinned/archived migration, PATCH /api/sessions/{id}, and slash auto-title guard."""
+    from server import create_app
+    from starlette.testclient import TestClient
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "viewer.sqlite"
+
+    class _FakeBridge:
+        def list_harnesses(self):
+            return [{"id": "agy", "label": "Agy", "available": True}]
+
+        def get_in_flight_snapshot(self, _sid):
+            return None
+
+        def get_available_commands(self, _sid):
+            return [{"name": "usage", "description": "Quota", "input_hint": ""}]
+
+        def get_session_meta(self, _sid):
+            return {}
+
+        async def open_session(self, *_a, **_kw):
+            return "acp-1", []
+
+        async def send_prompt(self, *_a, **_kw):
+            return {"acp_session_id": "acp-1", "reply": "ok", "thoughts": "", "stop_reason": "end_turn", "config_options": [], "meta": {}}
+
+        async def close_session(self, _sid):
+            return None
+
+        async def shutdown(self):
+            return None
+
+    app = create_app(db_path=db_file, users_path=users_file, bridge=_FakeBridge())
+    with TestClient(app) as client:
+        assert client.post("/api/login", json={"username": "admin", "password": "secret-pass"}).status_code == 200
+        s1 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"]["session_id"]
+        s2 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"]["session_id"]
+
+        # Pin s1 -> s1 sorts before newer s2 and updated_at stays unchanged.
+        before_updated = next(s["updated_at"] for s in client.get("/api/sessions").json()["sessions"] if s["session_id"] == s1)
+        patch_ok = client.patch(f"/api/sessions/{s1}", json={"pinned": True, "title": "Pinned Chat"})
+        assert patch_ok.status_code == 200
+        assert patch_ok.json()["session"]["pinned"] is True
+        assert patch_ok.json()["session"]["title"] == "Pinned Chat"
+        assert patch_ok.json()["session"]["updated_at"] == before_updated
+        listed = client.get("/api/sessions").json()["sessions"]
+        assert listed[0]["session_id"] == s1
+
+        # Archive s1 -> updated_at stays unchanged.
+        arch = client.patch(f"/api/sessions/{s1}", json={"archived": True})
+        assert arch.status_code == 200
+        assert arch.json()["session"]["archived"] is True
+        assert arch.json()["session"]["updated_at"] == before_updated
+
+        # Negative cases: empty/too-long title, bad types, empty body -> 400; unknown -> 404.
+        assert client.patch(f"/api/sessions/{s1}", json={"title": "   "}).status_code == 400
+        assert client.patch(f"/api/sessions/{s1}", json={"title": "x" * 121}).status_code == 400
+        assert client.patch(f"/api/sessions/{s1}", json={"pinned": "true"}).status_code == 400
+        assert client.patch(f"/api/sessions/{s1}", json={"archived": 1}).status_code == 400
+        assert client.patch(f"/api/sessions/{s1}", json={}).status_code == 400
+        assert client.patch("/api/sessions/missing-id", json={"pinned": True}).status_code == 404
+
+        # Unauthenticated PATCH returns 401 without triggering lifespan teardown.
+        saved_cookie = client.cookies.get("bv_session")
+        client.cookies.delete("bv_session")
+        try:
+            assert client.patch(f"/api/sessions/{s1}", json={"pinned": True}).status_code == 401
+        finally:
+            if saved_cookie is not None:
+                client.cookies.set("bv_session", saved_cookie)
+
+        # Slash command must not overwrite default "agy chat" title.
+        resp = client.post(f"/api/sessions/{s2}/prompt", json={"text": "/usage", "pastes": []})
+        assert resp.status_code == 202
+        assert resp.json()["session"]["title"] == "agy chat"
+
+
+def test_sse_stream_replays_cached_commands_on_connect(tmp_path):
+    """Verify GET /api/events immediately replays cached commands after ping."""
+    from server import create_app
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "sse-cmds.sqlite"
+
+    class _FakeBridge:
+        def list_harnesses(self):
+            return [{"id": "agy", "label": "Agy", "available": True}]
+
+        def get_in_flight_snapshot(self, _sid):
+            return None
+
+        def get_available_commands(self, sid):
+            return [{"name": "usage", "description": "Quota", "input_hint": ""}] if sid == "s-cmd" else []
+
+        def get_session_meta(self, _sid):
+            return {}
+
+        async def open_session(self, *_a, **_kw):
+            return "acp-1", []
+
+        async def shutdown(self):
+            return None
+
+    async def _run():
+        app = create_app(db_path=db_file, users_path=users_file, bridge=_FakeBridge())
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                assert login.status_code == 200
+                cookie = login.cookies["bv_session"]
+
+            from starlette.requests import Request
+
+            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/events",
+                "query_string": b"session_id=s-cmd",
+                "headers": [(b"cookie", f"bv_session={cookie}".encode("ascii"))],
+                "client": ("127.0.0.1", 12345),
             }
+            resp = await route.endpoint(Request(scope))
+            assert resp.status_code == 200
+            it = resp.body_iterator
+            try:
+                first = await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                second = await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                third = await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                assert first == "retry: 2000\n\n"
+                assert second == "event: ping\ndata: {}\n\n"
+                assert third.startswith("event: commands\n")
+                assert '"usage"' in third
+                assert '"s-cmd"' in third
+            finally:
+                await it.aclose()
+
+    asyncio.run(_run())
+
+
+def test_segmenter_generic_code_fences_and_viewer_js_final_pass():
+    """Verify generic fence segmentation, BarChart data-pct hydration, slash menu, inbox actions, and drafts."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+
+    script = r"""
+    const assert = require("assert");
+    const fs = require("fs");
+    const vm = require("vm");
+
+    const segMod = require("./mcp-brain-viewer/static/segmenter.js");
+    const segs = segMod.segmentBrainOutput(
+      "Intro\n```bash\necho hi\n```\n```\nplain\n```\n```xml\n<hands_discovery_task></hands_discovery_task>\n```"
+    );
+    assert.strictEqual(segs.filter(s => s.type === "code").length, 2);
+    assert.strictEqual(segs.find(s => s.type === "code" && s.lang === "bash").raw, "echo hi");
+    assert.strictEqual(segs.find(s => s.type === "code" && s.lang === "text").raw, "plain");
+    assert.strictEqual(segs.filter(s => s.type === "hands_xml").length, 1);
+
+    function makeEl(tag, id) {
+      const el = {
+        tagName: tag.toUpperCase(),
+        id: id || "",
+        className: "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        textContent: "",
+        _innerHTML: "",
+        children: [],
+        dataset: {},
+        style: {},
+        listeners: {},
+        parentNode: null,
+        classList: {
+          _set: new Set(),
+          add(c) { this._set.add(c); },
+          remove(c) { this._set.delete(c); },
+          toggle(c, force) {
+            if (force === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); }
+            else if (force) this._set.add(c); else this._set.delete(c);
+          },
+          contains(c) { return this._set.has(c); },
+        },
+        setAttribute(k, v) { if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        click() { (this.listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {}, target: this })); },
+        appendChild(ch) { ch.parentNode = this; this.children.push(ch); return ch; },
+        removeChild(ch) { this.children = this.children.filter(x => x !== ch); ch.parentNode = null; },
+        replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) { this.children[i] = n; n.parentNode = this; } },
+        replaceChildren(...args) { this.children = []; args.forEach(a => this.appendChild(a)); },
+        contains(target) { return target === this || this.children.some(c => c.contains && c.contains(target)); },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = node => {
+            if (!node || !node.children) return;
+            for (const c of node.children) {
+              let match = false;
+              if (sel === ".openui-bar-fill[data-pct]" && c.classList.contains("openui-bar-fill") && c.dataset.pct) match = true;
+              if (sel === ".slash-item" && c.className.includes("slash-item")) match = true;
+              if (sel === ".fence-block" && c.className.includes("fence-block")) match = true;
+              if (sel === ".copy-all-btn" && c.classList.contains("copy-all-btn")) match = true;
+              if (sel === ".inbox-filter-btn" && c.className.includes("inbox-filter-btn")) match = true;
+              if (sel === 'div[data-role="thoughts"]' && c.dataset.role === "thoughts") match = true;
+              if (match) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+        focus() {},
+      };
+      Object.defineProperty(el, "innerHTML", {
+        get() { return el._innerHTML; },
+        set(v) {
+          el._innerHTML = String(v);
+          el.children = [];
+          for (const m of el._innerHTML.matchAll(/data-pct="(\d+)"/g)) {
+            const bar = makeEl("div");
+            bar.classList.add("openui-bar-fill");
+            bar.dataset.pct = m[1];
+            el.children.push(bar);
           }
-          class FakeAbortController {
-            constructor() { this.signal = { aborted: false }; }
-            abort() { this.signal.aborted = true; }
+        },
+      });
+      return el;
+    }
+
+    const ids = [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","feed","jump-latest","composer-form","paste-chips","media-file-input",
+      "slash-menu","chat-input","composer-size","btn-attach-media","btn-slash-cmds","btn-send","btn-cancel"
+    ];
+    const elements = {};
+    ids.forEach(id => { elements[id] = makeEl("div", id); });
+    const storage = {};
+    const patchCalls = [];
+    const copiedTexts = [];
+    const esList = [];
+    let promptShouldFail = false;
+
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; esList.push(this); }
+      addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+      emit(ev, data) { (this.listeners[ev] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+      close() { this.readyState = 2; }
+    }
+
+    const session1 = { session_id: "s1", harness: "agy", title: "Test", updated_at: "2026-12-17T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false };
+    const session2 = { session_id: "s2", harness: "agy", title: "Second", updated_at: "2026-12-17T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false };
+    const sessionState = {
+      session: session1,
+      commands: [
+        { name: "usage", description: "Quota", input_hint: "" },
+        { name: "plan", description: "Plan", input_hint: "<topic>" },
+      ],
+      messages: [
+        {
+          message_id: "m1",
+          role: "assistant",
+          content: '```openui-lang\nroot = BarChart(["A", "B"], [Series("S", [25, 50])])\n```\n```mermaid\ngraph TD\nA-->B\n```\n````markdown\ninner ```js\ncode\n```\n````',
+          thoughts: "",
+        }
+      ],
+      in_flight: false,
+      pending: null,
+    };
+
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      isFinite, encodeURIComponent, AbortController: class { constructor(){ this.signal={}; } abort(){} },
+      EventSource: FakeEventSource,
+      setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+      localStorage: {
+        getItem: k => (k in storage ? storage[k] : null),
+        setItem: (k, v) => { storage[k] = String(v); },
+        removeItem: k => { delete storage[k]; },
+      },
+      addEventListener() {},
+      navigator: { clipboard: { writeText(t) { copiedTexts.push(t); return Promise.resolve(); } } },
+      document: {
+        hidden: false,
+        documentElement: { setAttribute() {} },
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: t => makeEl("span"),
+        addEventListener() {},
+      },
+      mermaid: { initialize() {}, render() { return Promise.resolve({ svg: "<svg></svg>" }); } },
+      OpenUIPreview: require("./tools/prompt-composer/openui-preview.js"),
+      BrainViewerSegmenter: segMod,
+      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      fetch(url, opts) {
+        if (opts && opts.method === "PATCH") {
+          patchCalls.push({ url, body: JSON.parse(opts.body) });
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: Object.assign({}, session1, JSON.parse(opts.body)) })) });
+        }
+        if (url === "/api/sessions/s1/prompt" && opts && opts.method === "POST") {
+          if (promptShouldFail) {
+            return Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({ error: "boom" })) });
           }
-          const sandbox = {
-            console, URL, URLSearchParams, Map, Set, Array, Number, String, JSON, Math, Error,
-            Promise, encodeURIComponent, AbortController: FakeAbortController, EventSource: FakeEventSource,
-            setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
-            navigator: {},
-            document: {
-              hidden: false, documentElement: { scrollHeight: 100, scrollTop: 0 },
-              getElementById(id) { return elements[id] || null; },
-              createElement(tag) { return makeEl(tag); },
-              addEventListener() {},
-            },
-            fetch(url, opts) { fetchCalls.push({ url, opts }); return setup.fetch(url, opts); },
-            BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: c }] },
-            BrainViewerMarkdown: { renderSafeMarkdown: (c) => c, sanitizeHtmlAllowlist: (c) => c },
-          };
-          sandbox.window = sandbox;
-          sandbox.globalThis = sandbox;
-          sandbox.innerHeight = 800;
-          sandbox.scrollTo = () => {};
-          sandbox.addEventListener = (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); };
-          sandbox.localStorage = {
-            getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
-            setItem(k, v) { storage[k] = String(v); },
-          };
-          Object.defineProperty(sandbox, "location", {
-            get() { const u = new URL(historyStack[historyIdx].url); return { href: u.toString(), search: u.search }; },
-          });
-          sandbox.history = {
-            pushState(state, _, url) { historyStack.splice(historyIdx + 1); historyStack.push({ state, url }); historyIdx = historyStack.length - 1; },
-            replaceState(state, _, url) { historyStack[historyIdx] = { state, url }; },
-          };
-          vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
-          return { elements, esInstances, fetchCalls, winListeners, setHistoryIdx: (i) => { historyIdx = i; } };
+          return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ user_message: { message_id: "u1" }, session: session1 })) });
         }
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: [session1, session2] })) });
+        if (url === "/api/sessions/s1") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(sessionState)) });
+        if (url === "/api/sessions/s2") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: session2, commands: [], messages: [], in_flight: false, pending: null })) });
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
 
-        async function flush() {
-          for (let i = 0; i < 30; i++) await new Promise(r => setImmediate(r));
-        }
+    (async () => {
+      await new Promise(r => setImmediate(r));
+      // 1. Real OpenUIPreview + real safe-markdown preserves 0/50/100 data-pct and strips malicious data-pct.
+      const bars = elements["feed"].querySelectorAll(".openui-bar-fill[data-pct]");
+      assert(bars.length === 2, "2 BarChart bars rendered");
+      assert.strictEqual(bars[0].style.width, "50%");
+      assert.strictEqual(bars[1].style.width, "100%");
+      const sanitizedValid = sandbox.BrainViewerMarkdown.sanitizeHtmlAllowlist('<div data-pct="0"></div><div data-pct="100"></div>');
+      assert(sanitizedValid.includes('data-pct="0"') && sanitizedValid.includes('data-pct="100"'));
+      const sanitizedBad = sandbox.BrainViewerMarkdown.sanitizeHtmlAllowlist('<div data-pct="50;alert(1)"></div><div data-pct="101"></div><div data-pct="-1"></div><div data-pct="javascript:1"></div>');
+      assert(!sanitizedBad.includes("data-pct"), "malicious/out-of-range data-pct must be stripped");
 
-        (async () => {
-          // 1) Initial load picks first available project when URL/storage are empty.
-          const a = boot({
-            initialUrl: "http://127.0.0.1:8110/",
-            fetch(url) {
-              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
-              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "alpha", latest_event_seq: 3 }] }) });
-              return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 3, latest_event_seq: 3 }) });
-            },
-          });
-          await flush();
-          const fA = a.fetchCalls.find(c => c.url.startsWith("/api/messages"));
-          if (!fA || !fA.url.includes("project=alpha")) { console.error("expected alpha initial load", fA); process.exit(2); }
-          if (!a.esInstances[0] || !a.esInstances[0].url.includes("project=alpha")) { console.error("expected alpha SSE"); process.exit(3); }
+      // 2. All 3 fence blocks rendered collapsed by default, and Copy all fences uses 4 backticks for inner triple backticks.
+      const fences = elements["feed"].querySelectorAll(".fence-block");
+      assert.strictEqual(fences.length, 3, "3 fence blocks (openui, mermaid, markdown)");
+      assert(fences.every(f => !f.open), "all fences collapsed by default");
+      const copyAllBtn = elements["feed"].querySelectorAll(".copy-all-btn")[0];
+      assert(copyAllBtn, "Copy all fences rendered");
+      copyAllBtn.click();
+      await new Promise(r => setImmediate(r));
+      assert(copiedTexts[0].includes("````markdown\ninner ```js\ncode\n```\n````"), "inner triple backticks wrapped in 4 backticks");
 
-          // 2) Switch resets source-filters, Back returns to default, stale onerror does not kill new SSE, logout hides nav.
-          const b = boot({
-            initialUrl: "http://127.0.0.1:8110/",
-            fetch(url) {
-              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
-              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "default", latest_event_seq: 2 }, { project: "beta", latest_event_seq: 1 }] }) });
-              if (url.includes("project=default")) return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [
-                { message_id: "m1", created_seq: 1, event_seq: 1, source: "agy-brain", title: "T1", content: "d1", status: "done", project: "default" },
-                { message_id: "m2", created_seq: 2, event_seq: 2, source: "grok-brain", title: "T2", content: "d2", status: "done", project: "default" },
-              ], latest_seq: 2, latest_event_seq: 2 }) });
-              if (url.includes("project=beta")) return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 2, latest_event_seq: 2 }) });
-              if (url === "/api/auth/logout") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ ok: true }) });
-            },
-          });
-          await flush();
-          if (b.elements["source-filters"].hidden) { console.error("expected 2 sources visible"); process.exit(4); }
-          const oldEs = b.esInstances[0];
-          b.elements["project-nav"].children.find(btn => btn.dataset.project === "beta").click();
-          await flush();
-          if (!b.elements["source-filters"].hidden) { console.error("source-filters leaked on switch"); process.exit(5); }
-          const newEs = b.esInstances[1];
-          oldEs.emit("error", {});
-          if (newEs.closed) { console.error("stale EventSource.onerror killed new EventSource"); process.exit(6); }
-          b.setHistoryIdx(0);
-          (b.winListeners.popstate || []).forEach(fn => fn());
-          await flush();
-          const lastFetch = b.fetchCalls.filter(c => c.url.startsWith("/api/messages")).pop();
-          if (!lastFetch.url.includes("project=default")) { console.error("popstate did not return to default", lastFetch); process.exit(7); }
-          b.elements["btn-logout"].click();
-          await flush();
-          if (!b.elements["project-nav"].hidden || b.elements["project-nav"].children.length !== 0) { console.error("logout leaked project-nav"); process.exit(8); }
-          if (!b.elements["source-filters"].hidden || b.elements["feed"].children.length !== 0) { console.error("logout leaked feed/sources"); process.exit(9); }
+      // 3. Slash command menu: zero-arg /usage -> no trailing space; /plan <topic> -> trailing space.
+      assert.strictEqual(elements["btn-slash-cmds"].hidden, false, "slash button visible");
+      elements["chat-input"].value = "/us";
+      (elements["chat-input"].listeners.input || []).forEach(fn => fn());
+      assert.strictEqual(elements["slash-menu"].hidden, false, "slash menu opened");
+      elements["slash-menu"].querySelectorAll(".slash-item")[0].click();
+      assert.strictEqual(elements["chat-input"].value, "/usage", "zero-arg /usage has no trailing space");
+      elements["chat-input"].value = "/pl";
+      (elements["chat-input"].listeners.input || []).forEach(fn => fn());
+      elements["slash-menu"].querySelectorAll(".slash-item")[0].click();
+      assert.strictEqual(elements["chat-input"].value, "/plan ", "/plan with input_hint has trailing space");
 
-          // 3) Unknown project URL stays isolated and shows zero cards from other projects.
-          const c = boot({
-            initialUrl: "http://127.0.0.1:8110/?project=ghost",
-            fetch(url) {
-              if (url === "/api/auth/me") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ csrf_token: "t" }) });
-              if (url === "/api/projects") return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ projects: [{ project: "alpha", latest_event_seq: 5 }] }) });
-              return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({ messages: [], latest_seq: 5, latest_event_seq: 5 }) });
-            },
-          });
-          await flush();
-          const fC = c.fetchCalls.find(x => x.url.startsWith("/api/messages"));
-          if (!fC || !fC.url.includes("project=ghost") || c.elements["feed"].children.length !== 0) { console.error("ghost isolation failed", fC); process.exit(10); }
-        })().catch(err => { console.error(err); process.exit(99); });
-        """
-    )
-    proc = subprocess.run(
-        ["node", "-e", script, str(STATIC / "viewer.js")],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode == 0, proc.stderr + proc.stdout
+      // 4. Per-session JSON drafts isolate pastes across s1/s2, survive 500 error, clear only on 202.
+      (elements["chat-input"].listeners.paste || []).forEach(fn => fn({
+        clipboardData: { getData: () => "X".repeat(4500) },
+        preventDefault() {},
+      }));
+      assert(JSON.parse(storage["bv_draft:s1"]).pastes.length === 1, "s1 paste chip saved in draft");
+      // Switch to s2 -> s1 draft saved, s2 has empty pastes.
+      const tabBtns = elements["session-tabs"].querySelectorAll(".session-tab-btn");
+      // Find second tab button via DOM tree
+      const rows = elements["session-tabs"].children;
+      rows[1].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["paste-chips"].hidden, true, "s1 paste chip must not leak into s2");
+      // Switch back to s1 -> paste chip restored.
+      rows[0].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["paste-chips"].hidden, false, "s1 paste chip restored");
+
+      // Failed 500 prompt preserves draft; 202 clears it.
+      promptShouldFail = true;
+      elements["btn-send"].click();
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault() {} }));
+      await new Promise(r => setImmediate(r));
+      assert(storage["bv_draft:s1"], "500 failure must preserve draft");
+      promptShouldFail = false;
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault() {} }));
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(storage["bv_draft:s1"], undefined, "202 Accepted clears draft");
+
+      // 5. Pin, inline rename, and archive PATCH calls + logout cleanup.
+      const actRow = elements["session-tabs"].children[0].children[1].children;
+      actRow[0].click(); // Pin
+      actRow[1].click(); // Inline rename
+      const renameInput = elements["session-tabs"].children[0].children[0].children[0].children[0].children[0];
+      renameInput.value = "Renamed Chat";
+      (renameInput.listeners.keydown || []).forEach(fn => fn({ key: "Enter", stopPropagation() {}, preventDefault() {} }));
+      actRow[2].click(); // Archive active s1
+      await new Promise(r => setImmediate(r));
+      assert(patchCalls.some(c => c.body.pinned === true), "pin PATCH sent");
+      assert(patchCalls.some(c => c.body.title === "Renamed Chat"), "inline rename PATCH sent");
+      assert(patchCalls.some(c => c.body.archived === true), "archive PATCH sent");
+
+      // 6. Logout hides #btn-slash-cmds and clears commands.
+      elements["btn-logout"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["btn-slash-cmds"].hidden, true, "logout hides slash button");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
+    """Verify ACP prompt_capabilities image/audio capture, dispatch, and validation."""
+    import base64
+    from acp_bridge import AcpBridgeManager
+    from server import create_app
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "media.sqlite"
+    recorded_prompts: list[list[object]] = []
+    caps_flag = {"image": True, "audio": True}
+
+    class _FakeMediaConn:
+        async def initialize(self, **_kw):
+            return SimpleNamespace(
+                agent_info=SimpleNamespace(name="agy", version="1.0"),
+                agent_capabilities=s.AgentCapabilities(
+                    prompt_capabilities=s.PromptCapabilities(
+                        image=caps_flag["image"],
+                        audio=caps_flag["audio"],
+                    )
+                ),
+            )
+
+        async def new_session(self, **_kw):
+            return SimpleNamespace(session_id="acp-m1", config_options=[], modes=None)
+
+        async def prompt(self, *, prompt, session_id):
+            recorded_prompts.append(list(prompt))
+            return SimpleNamespace(stop_reason="end_turn", usage=None)
+
+        async def cancel(self, **_kw):
+            return None
+
+    async def _fake_connect(_spec, _client, _cwd):
+        return _FakeMediaConn(), None, AsyncExitStack()
+
+    app = create_app(db_path=db_file, users_path=users_file)
+    app.state.acp_bridge._connector = _fake_connect
+
+    b64_png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii")
+    b64_wav = base64.b64encode(b"RIFF\x00\x00\x00\x00WAVE").decode("ascii")
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                assert (await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})).status_code == 200
+                created = await client.post("/api/sessions", json={"harness": "agy"})
+                assert created.status_code == 201
+                sess = created.json()["session"]
+                assert sess["meta"]["prompt_capabilities"] == {"image": True, "audio": True}
+                sid = sess["session_id"]
+
+                # Negative: malformed attachments -> 400 (M3: bad bytes, mismatched MIME, invalid base64).
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": "bad"})).status_code == 400
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "video", "mime_type": "video/mp4", "data_b64": b64_png}]})).status_code == 400
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": ""}]})).status_code == 400
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": b64_png, "bytes": "abc"}]})).status_code == 400
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "text/html", "data_b64": b64_png}]})).status_code == 400
+                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": "!!!not-base64!!!"}]})).status_code == 400
+
+                # Happy: valid image + audio attachments dispatch image_block + audio_block,
+                # and spoofed bytes is overwritten by server-computed decoded byte length.
+                q = app.state.hub.subscribe(sid)
+                try:
+                    ok = await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "Describe image and audio",
+                            "pastes": [],
+                            "attachments": [
+                                {"kind": "image", "name": "shot.png", "mime_type": "image/png", "data_b64": b64_png, "bytes": 999999},
+                                {"kind": "audio", "name": "voice.wav", "mime_type": "audio/wav", "data_b64": b64_wav, "bytes": 12},
+                            ],
+                        },
+                    )
+                    assert ok.status_code == 202
+                    chips = ok.json()["user_message"]["pastes"]
+                    assert chips[0]["bytes"] == 8
+                    assert chips[1]["bytes"] == 12
+                    while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q)
+
+    asyncio.run(_run())
+
+    assert any(getattr(b, "type", None) == "image" and getattr(b, "mime_type", None) == "image/png" for b in recorded_prompts[0])
+    assert any(getattr(b, "type", None) == "audio" and getattr(b, "mime_type", None) == "audio/wav" for b in recorded_prompts[0])
+
+    # Boundary: agent advertising image=False rejects image attachment via turn_error cleanly,
+    # and non-Pydantic SimpleNamespace capabilities fallback works (M4b).
+    caps_flag["image"] = False
+    caps_flag["audio"] = False
+    mgr2 = AcpBridgeManager(tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_connect)
+
+    class _NsCapsConn(_FakeMediaConn):
+        async def initialize(self, **_kw):
+            return SimpleNamespace(
+                agent_info=SimpleNamespace(name="ns-agent", version="1.0"),
+                agent_capabilities=SimpleNamespace(
+                    prompt_capabilities=SimpleNamespace(image=True, audio=False)
+                ),
+            )
+
+    async def _fake_ns_connect(_spec, _client, _cwd):
+        return _NsCapsConn(), None, AsyncExitStack()
+
+    mgr3 = AcpBridgeManager(tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_ns_connect)
+
+    async def _check_unsupported():
+        acp_sid, _ = await mgr2.open_session("local-u", "agy")
+        with pytest.raises(ValueError, match="image prompt capability"):
+            await mgr2.send_prompt(
+                "local-u",
+                "agy",
+                acp_sid,
+                "Check",
+                attachments=[{"kind": "image", "mime_type": "image/png", "data_b64": b64_png}],
+            )
+        await mgr2.shutdown()
+
+        await mgr3.open_session("local-ns", "agy")
+        assert mgr3.get_session_meta("local-ns")["prompt_capabilities"] == {"image": True, "audio": False}
+        await mgr3.shutdown()
+
+    asyncio.run(_check_unsupported())
+
+
+def test_node_viewer_js_incremental_streaming_no_dom_rebuild_and_logout_paste_clear():
+    """Verify O(delta) appendData streaming, bounded thought tail, and logout paste/input reset (M1 + M4a)."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+
+    script = r"""
+    const assert = require("assert");
+    const fs = require("fs");
+    const vm = require("vm");
+
+    function makeEl(tag, id) {
+      const el = {
+        tagName: tag.toUpperCase(),
+        id: id || "",
+        className: "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        _textContent: "",
+        _innerHTML: "",
+        children: [],
+        dataset: {},
+        style: {},
+        listeners: {},
+        parentNode: null,
+        replaceChildrenCount: 0,
+        querySelectorCount: 0,
+        classList: {
+          _set: new Set(),
+          add(c) { this._set.add(c); },
+          remove(c) { this._set.delete(c); },
+          toggle(c, force) {
+            if (force === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); }
+            else if (force) this._set.add(c); else this._set.delete(c);
+          },
+          contains(c) { return this._set.has(c); },
+        },
+        setAttribute(k, v) { if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        click() { (this.listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {}, target: this })); },
+        appendChild(ch) { ch.parentNode = this; this.children.push(ch); return ch; },
+        removeChild(ch) { this.children = this.children.filter(x => x !== ch); ch.parentNode = null; },
+        replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) { this.children[i] = n; n.parentNode = this; } },
+        replaceChildren(...args) { this.replaceChildrenCount++; this.children = []; args.forEach(a => this.appendChild(a)); },
+        contains(target) { return target === this || this.children.some(c => c.contains && c.contains(target)); },
+        querySelector(sel) { this.querySelectorCount++; return this.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = node => {
+            if (!node || !node.children) return;
+            for (const c of node.children) {
+              if (!c.tagName) continue;
+              let match = false;
+              if (sel === '.stream-status[data-role="status"]' && c.dataset.role === "status") match = true;
+              if (sel === '.thought-block[data-role="thoughts"]' && c.dataset.role === "thoughts") match = true;
+              if (sel === ".msg-body" && c.className && c.className.includes("msg-body")) match = true;
+              if (sel === ".openui-bar-fill[data-pct]" && c.classList.contains("openui-bar-fill") && c.dataset.pct) match = true;
+              if (sel === ".fence-block" && c.className && c.className.includes("fence-block")) match = true;
+              if (match) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+        focus() {},
+      };
+      Object.defineProperty(el, "textContent", {
+        get() {
+          if (el.children.length && el.children[0].isTextNode) return el.children[0].data;
+          return el._textContent;
+        },
+        set(v) { el._textContent = String(v); },
+      });
+      Object.defineProperty(el, "firstElementChild", {
+        get() { return el.children.find(c => c.tagName) || null; },
+      });
+      Object.defineProperty(el, "innerHTML", {
+        get() { return el._innerHTML; },
+        set(v) { el._innerHTML = String(v); },
+      });
+      return el;
+    }
+
+    const ids = [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","feed","jump-latest","composer-form","paste-chips","media-file-input",
+      "slash-menu","chat-input","composer-size","btn-attach-media","btn-slash-cmds","btn-send","btn-cancel"
+    ];
+    const elements = {};
+    ids.forEach(id => { elements[id] = makeEl("div", id); });
+    const storage = {};
+    const timers = new Map();
+    const rafs = new Map();
+    let nextId = 1;
+    const esList = [];
+
+    function flushRenderTicks() {
+      for (const [id, fn] of Array.from(timers.entries())) {
+        timers.delete(id);
+        fn();
+      }
+      for (const [id, fn] of Array.from(rafs.entries())) {
+        rafs.delete(id);
+        fn();
+      }
+    }
+
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; esList.push(this); }
+      addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+      emit(ev, data) { (this.listeners[ev] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+      close() { this.readyState = 2; }
+    }
+
+    const realOpenUI = require("./tools/prompt-composer/openui-preview.js");
+    let openuiCalls = 0;
+    const wrappedOpenUI = {
+      renderOpenUIHtml(raw) {
+        openuiCalls++;
+        return realOpenUI.renderOpenUIHtml(raw);
+      },
+    };
+
+    const session1 = { session_id: "s1", harness: "agy", title: "Stream", updated_at: "2026-12-17T00:00:00Z", config_options: [], meta: {}, pinned: false, archived: false };
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      isFinite, encodeURIComponent, AbortController: class { constructor(){ this.signal={}; } abort(){} },
+      EventSource: FakeEventSource,
+      setTimeout(fn) { const id = nextId++; timers.set(id, fn); return id; },
+      clearTimeout(id) { timers.delete(id); },
+      setInterval: () => 1, clearInterval: () => {},
+      requestAnimationFrame(fn) { const id = nextId++; rafs.set(id, fn); return id; },
+      cancelAnimationFrame(id) { rafs.delete(id); },
+      localStorage: { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); }, removeItem: k => { delete storage[k]; } },
+      addEventListener() {},
+      navigator: {},
+      document: {
+        hidden: false,
+        documentElement: { setAttribute() {} },
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: t => ({ isTextNode: true, data: String(t || ""), appendData(s) { this.data += s; } }),
+        addEventListener() {},
+      },
+      mermaid: { initialize() {}, render() { return Promise.resolve({ svg: "<svg></svg>" }); } },
+      OpenUIPreview: wrappedOpenUI,
+      BrainViewerSegmenter: require("./mcp-brain-viewer/static/segmenter.js"),
+      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      fetch(url) {
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: [session1] })) });
+        if (url === "/api/sessions/s1") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: session1, commands: [], messages: [], in_flight: false, pending: null })) });
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    (async () => {
+      await new Promise(r => setImmediate(r));
+      const es = esList[0];
+      assert(es, "SSE connected");
+
+      // Turn thoughts ON and emit 200 chunks (~6 KB mixed Markdown + OpenUI) + 2,000 thought chunks (~18 KB).
+      elements["toggle-thoughts"].checked = true;
+      (elements["toggle-thoughts"].listeners.change || []).forEach(fn => fn());
+
+      es.emit("status", { session_id: "s1", message: "Thinking..." });
+      const card = elements["feed"].children[0];
+      const msgBody = card.querySelector(".msg-body");
+      const thoughtEl = card.querySelector('.thought-block[data-role="thoughts"]');
+      const baseReplaceCount = msgBody.replaceChildrenCount;
+      const baseQueryCount = card.querySelectorCount;
+
+      const replyPayload = 'Intro\n```openui-lang\nroot = Stack([CardHeader("Title")])\n```\n' + "word ".repeat(1100);
+      const step = Math.ceil(replyPayload.length / 200);
+      for (let i = 0; i < replyPayload.length; i += step) {
+        es.emit("chunk", { session_id: "s1", text: replyPayload.slice(i, i + step) });
+        if ((i / step) % 40 === 0) flushRenderTicks();
+      }
+      flushRenderTicks();
+
+      assert.strictEqual(openuiCalls, 0, "OpenUIPreview must NOT run during streaming");
+      assert.strictEqual(msgBody.replaceChildrenCount, baseReplaceCount, ".msg-body replaceChildren must NOT run during chunk ticks");
+      assert.strictEqual(card.querySelectorCount, baseQueryCount, "streamingCard.querySelector must NOT repeat per chunk");
+
+      for (let i = 0; i < 2000; i++) {
+        es.emit("thought", { session_id: "s1", text: "t" + String(i).padStart(4, "0") + " " });
+      }
+      flushRenderTicks();
+      assert(thoughtEl.textContent.startsWith("...\n"), "live thought must be tail-capped");
+      assert(thoughtEl.textContent.includes("t1999 "), "live thought tail includes newest chunk");
+      assert(thoughtEl.textContent.length <= 8200, "live thought display stays bounded");
+
+      es.emit("done", {
+        session_id: "s1",
+        message: { message_id: "m1", role: "assistant", content: replyPayload, thoughts: "full" },
+        session: session1,
+      });
+      assert.strictEqual(openuiCalls, 1, "done renders full OpenUI exactly once");
+
+      // M4a: paste chip + input cleared on logout.
+      (elements["chat-input"].listeners.paste || []).forEach(fn => fn({
+        clipboardData: { getData: () => "Z".repeat(4500) },
+        preventDefault() {},
+      }));
+      elements["chat-input"].value = "unsent";
+      assert.strictEqual(elements["paste-chips"].hidden, false);
+      elements["btn-logout"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["paste-chips"].hidden, true, "logout clears paste chips");
+      assert.strictEqual(elements["chat-input"].value, "", "logout clears composer input");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediately(tmp_path):
+    """Verify 50ms SSE coalescing preserves order and UserStore stat-cache invalidates on disable (M2)."""
+    from starlette.requests import Request
+    from server import create_app
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "sse-coal.sqlite"
+
+    async def _run():
+        app = create_app(db_path=db_file, users_path=users_file)
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                assert login.status_code == 200
+                cookie = login.cookies["bv_session"]
+
+            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/events",
+                "query_string": b"session_id=s-coal",
+                "headers": [(b"cookie", f"bv_session={cookie}".encode("ascii"))],
+                "client": ("127.0.0.1", 12345),
+            }
+            resp = await route.endpoint(Request(scope))
+            it = resp.body_iterator
+            try:
+                assert await asyncio.wait_for(it.__anext__(), timeout=2.0) == "retry: 2000\n\n"
+                assert await asyncio.wait_for(it.__anext__(), timeout=2.0) == "event: ping\ndata: {}\n\n"
+
+                for i in range(30):
+                    app.state.hub.publish("thought", {"session_id": "s-coal", "text": f"th{i}-"})
+                for i in range(30):
+                    app.state.hub.publish("chunk", {"session_id": "s-coal", "text": f"ch{i}-"})
+                app.state.hub.publish("done", {"session_id": "s-coal", "message": {"message_id": "m1"}})
+
+                frames = []
+                while True:
+                    frame = await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                    frames.append(frame)
+                    if frame.startswith("event: done\n"):
+                        break
+
+                thought_frames = [f for f in frames if f.startswith("event: thought\n")]
+                chunk_frames = [f for f in frames if f.startswith("event: chunk\n")]
+                assert 0 < len(thought_frames) < 30
+                assert 0 < len(chunk_frames) < 30
+                thought_text = "".join(json.loads(f.split("data: ", 1)[1])["text"] for f in thought_frames)
+                chunk_text = "".join(json.loads(f.split("data: ", 1)[1])["text"] for f in chunk_frames)
+                assert thought_text == "".join(f"th{i}-" for i in range(30))
+                assert chunk_text == "".join(f"ch{i}-" for i in range(30))
+                assert frames[-1].startswith("event: done\n")
+
+                # Disable user in planner-users.json -> stat cache invalidates and stream closes cleanly.
+                _write_users(tmp_path, enabled=False)
+                app.state.hub.publish("chunk", {"session_id": "s-coal", "text": "after-revoke"})
+                with pytest.raises(StopAsyncIteration):
+                    await asyncio.wait_for(it.__anext__(), timeout=2.0)
+            finally:
+                await it.aclose()
+
+    asyncio.run(_run())

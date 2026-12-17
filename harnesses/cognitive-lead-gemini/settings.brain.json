@@ -1,17 +1,7 @@
 {
-  "mcpServers": {
-    "brain-viewer": {
-      "httpUrl": "http://127.0.0.1:8110/mcp",
-      "trust": true,
-      "timeout": 30000
-    }
-  },
   "tools": {
     "core": [],
-    "mcp": [
-      "brain-viewer__render_output",
-      "brain-viewer__viewer_status"
-    ]
+    "mcp": []
   },
   "context": {
     "fileName": [

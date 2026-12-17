@@ -4,8 +4,8 @@
   <!--
     Prompt Composer — Cognitive Lead AI
     Standalone web tool that automates the Brain<->Hands copy-paste workflow.
-    Design: Graphite Desk (DESIGN.md). Styling: Bootstrap 5.3 vendored locally
-    under vendor/ plus theme.css; no network requests at runtime.
+    Design: Graphite Desk (DESIGN.md). Styles: local Bootstrap CSS plus theme.css.
+    Bootstrap JS loads from a pinned jsDelivr URL. OpenUI preview stays local.
   -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -21,7 +21,10 @@
         <h1 class="h5 mb-0 fw-semibold">Prompt Composer</h1>
         <p class="text-muted small mb-0">Automate the Brain ↔ Hands copy-paste workflow.</p>
       </div>
-      <span class="badge text-bg-secondary">Cognitive Lead AI</span>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" id="composer-theme-btn" class="btn btn-sm btn-outline-secondary" aria-label="Toggle color theme">Light</button>
+        <span class="badge text-bg-secondary">Cognitive Lead AI</span>
+      </div>
     </div>
   </header>
 
@@ -172,7 +175,7 @@
     </div>
   </dialog>
 
-  <script src="vendor/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
   <script src="openui-preview.js"></script>
   <script>
     /**
@@ -456,6 +459,30 @@
       });
       const openuiInput = document.getElementById('openui-input');
       if (openuiInput) openuiInput.addEventListener('input', renderOpenUIPreview);
+
+      function applyComposerTheme(theme) {
+        document.documentElement.setAttribute('data-bs-theme', theme);
+        const btn = document.getElementById('composer-theme-btn');
+        if (btn) btn.textContent = theme === 'light' ? 'Dark' : 'Light';
+      }
+      function toggleComposerTheme() {
+        const cur = document.documentElement.getAttribute('data-bs-theme') === 'light' ? 'light' : 'dark';
+        const next = cur === 'light' ? 'dark' : 'light';
+        try { localStorage.setItem('gd_theme', next); } catch (e) {}
+        applyComposerTheme(next);
+      }
+      // Bind theme toggle via addEventListener (avoid global scope closure issue).
+      const themeBtn = document.getElementById('composer-theme-btn');
+      if (themeBtn) themeBtn.addEventListener('click', toggleComposerTheme);
+      window.toggleComposerTheme = toggleComposerTheme;
+      (function initComposerTheme() {
+        let saved = null;
+        try { saved = localStorage.getItem('gd_theme'); } catch (e) {}
+        if (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+          saved = 'light';
+        }
+        applyComposerTheme(saved === 'light' ? 'light' : 'dark');
+      })();
       if (!appState.projects[appState.activeProject]['system-prompt']) fetchSystemPrompt();
     });
   </script>

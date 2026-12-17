@@ -177,40 +177,17 @@ def _raw_agent(frontmatter: str, body: str) -> str:
     return f"{frontmatter}\n{body}"
 
 
-BRAIN_VIEWER_OUTPUT_CONTRACT = """<brain_viewer_output_contract>
-You are a prompt-only Cognitive Lead Brain. Your ONLY tool surface is the `brain-viewer` MCP server (`render_output` and `viewer_status`); you have ZERO filesystem, bash, git, editor, or other-MCP tools.
-- For every substantive response (architectural plans, blueprints, diagrams, comparison tables, QA/code reviews, structured explanations, or fenced Hands XML handoffs), call `render_output(content=..., title=..., source="{source_name}", final=True)` so the Manager reads the cleanly rendered output in the browser.
-- Combine clean Markdown with fenced ```openui blocks (OpenUI Lang 1.0, `root = Stack([...])`) whenever charts, tables, KPI cards, forms, checklists, or visual layouts improve clarity, plus optional fenced ```mermaid diagrams and verbatim fenced ```xml Hands handoffs.
-- For long responses, stream chunk-by-chunk: first call with final=False, then mode="append" with the returned message_id, finishing with final=True.
-- Keep the terminal reply short: 2-3 lines confirming the response was rendered to Brain Viewer.
-- Graceful fallback: if `render_output` returns an error or the viewer is unreachable, print the complete response directly in the terminal instead of stalling.
-</brain_viewer_output_contract>
-"""
-
-
-def _brain_viewer_prompt_body(source_name: str) -> str:
-    """Assemble the viewer Brain prompt: manual body, viewer contract, then the OpenUI skill body.
-
-    source_name is the concrete launcher id written into render_output, such as agy-brain.
-    """
-    contract = BRAIN_VIEWER_OUTPUT_CONTRACT.replace("{source_name}", source_name)
-    if "<harness-name>" in contract or "{source_name}" in contract:
-        raise SystemExit(f"unresolved viewer source placeholder for {source_name}")
+def _brain_prompt_body() -> str:
+    """Assemble the zero-tool Brain prompt: manual body plus the OpenUI skill body."""
     manual_body = _manual_prompt_body()
     if not OPENUI_SKILL.is_file():
         raise SystemExit(f"missing OpenUI skill source: {OPENUI_SKILL}")
     _, skill_body = _split_frontmatter(
         OPENUI_SKILL.read_text(encoding="utf-8"), OPENUI_SKILL
     )
-    combined = (
-        f"{manual_body.rstrip()}\n\n"
-        f"{contract.strip()}\n\n"
-        f"{skill_body.lstrip()}"
-    )
-    # Reject unresolved mode tags, MiniJinja delimiters, and Gemini tokens
-    # before any harness promptMode/substitution layer sees the body.
+    combined = f"{manual_body.rstrip()}\n\n{skill_body.lstrip()}"
     if "<!--MODE:" in combined or "<!--/MODE:" in combined:
-        raise SystemExit(f"{OPENUI_SKILL}: unresolved MODE tag found in viewer prompt")
+        raise SystemExit(f"{OPENUI_SKILL}: unresolved MODE tag found in brain prompt")
     if "${{" in combined:
         raise SystemExit(
             f"{OPENUI_SKILL}: contains MiniJinja delimiter unsafe for Grok promptMode: full"
@@ -225,16 +202,12 @@ def _brain_viewer_prompt_body(source_name: str) -> str:
 
 AGY_BRAIN_FRONTMATTER = """---
 name: cognitive-brain
-description: Prompt-only Cognitive Lead Brain (brain-viewer MCP only, manual system prompt).
+description: Prompt-only Cognitive Lead Brain (zero tools, manual system prompt).
 tools: []
 mainAgent: true
 subagent: false
 model: inherit
 inheritMcp: false
-mcpServers:
-  - name: brain-viewer
-    serverUrl: http://127.0.0.1:8110/mcp
-    timeoutSeconds: 30
 inheritCustomizations: false
 commandExecutionPolicy: "off"
 excludeDefaultComponents: true
@@ -243,28 +216,20 @@ excludeDefaultComponents: true
 
 GROK_BRAIN_FRONTMATTER = """---
 name: cognitive-brain
-description: Prompt-only Cognitive Lead Brain (brain-viewer MCP only, manual system prompt).
+description: Prompt-only Cognitive Lead Brain (zero tools, manual system prompt).
 promptMode: full
-tools:
-  - "brain-viewer__render_output"
-  - "brain-viewer__viewer_status"
+tools: []
 agentsMd: false
 ---
 """
 
 OPENCODE_BRAIN_FRONTMATTER = """---
-description: Prompt-only Cognitive Lead Brain (brain-viewer MCP only, manual system prompt).
+description: Prompt-only Cognitive Lead Brain (zero tools, manual system prompt).
 mode: primary
 permissions:
   - action: "*"
     resource: "*"
     effect: deny
-  - action: "brain-viewer_*"
-    resource: "*"
-    effect: allow
-  - action: "brain_viewer_*"
-    resource: "*"
-    effect: allow
 ---
 """
 
@@ -273,13 +238,6 @@ OPENCODE_BRAIN_CONFIG_JSON = (
         {
             "$schema": "https://opencode.ai/config.json",
             "default_agent": "cognitive-brain",
-            "mcp": {
-                "brain-viewer": {
-                    "type": "remote",
-                    "url": "http://127.0.0.1:8110/mcp",
-                    "enabled": True,
-                }
-            },
         },
         indent=2,
     )
@@ -289,19 +247,9 @@ OPENCODE_BRAIN_CONFIG_JSON = (
 GEMINI_BRAIN_SETTINGS_JSON = (
     json.dumps(
         {
-            "mcpServers": {
-                "brain-viewer": {
-                    "httpUrl": "http://127.0.0.1:8110/mcp",
-                    "trust": True,
-                    "timeout": 30000,
-                }
-            },
             "tools": {
                 "core": [],
-                "mcp": [
-                    "brain-viewer__render_output",
-                    "brain-viewer__viewer_status",
-                ],
+                "mcp": [],
             },
             "context": {
                 "fileName": ["__cognitive_brain_no_context__.md"],
@@ -318,8 +266,8 @@ CLAUDE_LAUNCH_BRAIN_SH = """#!/usr/bin/env bash
 # Generated by scripts/build_antigravity_plugin.py; the prompt copy under prompts/ is generated from system-prompt.manual.md.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROMPT_FILE="$SCRIPT_DIR/../prompts/brain-viewer.md"
-exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --allowedTools "mcp__brain-viewer__*" --strict-mcp-config --mcp-config '{"mcpServers":{"brain-viewer":{"type":"http","url":"http://127.0.0.1:8110/mcp"}}}' --setting-sources "" "$@"
+PROMPT_FILE="$SCRIPT_DIR/../prompts/brain.md"
+exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --strict-mcp-config --setting-sources "" "$@"
 """
 
 
@@ -336,6 +284,14 @@ name: cognitive-executor
 description: Primary Hands agent for the Cognitive Lead AI HQ. Executes XML task blocks from the Brain, runs the Kanban lifecycle and verification, and enforces zero-autonomous-commit rules in Cursor CLI and cursor-agent acp.
 model: inherit
 readonly: false
+---
+"""
+
+CURSOR_BRAIN_FRONTMATTER = """---
+name: cognitive-brain
+description: Zero-tool Cognitive Lead AI Brain planner, QA engineer, and code reviewer. Plans and reviews strictly from pasted context without touching files or running commands.
+model: inherit
+readonly: true
 ---
 """
 
@@ -448,7 +404,7 @@ def expected_files() -> dict[Path, bytes]:
         DISCOVERY_FRONTMATTER, ROOT / "agents" / "cognitive-discovery.md"
     ).encode("utf-8")
     out[PLUGIN / "agents" / "cognitive-brain.md"] = _raw_agent(
-        AGY_BRAIN_FRONTMATTER, _brain_viewer_prompt_body("agy-brain")
+        AGY_BRAIN_FRONTMATTER, _brain_prompt_body()
     ).encode("utf-8")
     for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
         if not (skill_dir / "SKILL.md").is_file():
@@ -481,7 +437,7 @@ def expected_opencode_files() -> dict[Path, bytes]:
         ROOT / "agents" / "cognitive-discovery.md"
     ).read_bytes()
     brain_bytes = _raw_agent(
-        OPENCODE_BRAIN_FRONTMATTER, _brain_viewer_prompt_body("oc-brain")
+        OPENCODE_BRAIN_FRONTMATTER, _brain_prompt_body()
     ).encode("utf-8")
     out[OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"] = brain_bytes
     out[OPENCODE_PLUGIN / "brain-profile" / "agents" / "cognitive-brain.md"] = (
@@ -520,6 +476,10 @@ def expected_cursor_files() -> dict[Path, bytes]:
         f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
     ).encode("utf-8")
     out[CURSOR_PLUGIN / "agents" / "cognitive-executor.md"] = executor_agent_bytes
+
+    out[CURSOR_PLUGIN / "agents" / "cognitive-brain.md"] = _raw_agent(
+        CURSOR_BRAIN_FRONTMATTER, _brain_prompt_body()
+    ).encode("utf-8")
 
     out[CURSOR_PLUGIN / "skills" / "cognitive-executor" / "SKILL.md"] = (
         f"{CURSOR_EXECUTOR_SKILL_FRONTMATTER}\n{CURSOR_BANNER}\n"
@@ -634,7 +594,7 @@ def expected_grok_files() -> dict[Path, bytes]:
         f"{_body(ROOT / 'agents' / 'cognitive-executor.md')}"
     ).encode("utf-8")
     out[GROK_PLUGIN / "agents" / "cognitive-brain.md"] = _raw_agent(
-        GROK_BRAIN_FRONTMATTER, _brain_viewer_prompt_body("grok-brain")
+        GROK_BRAIN_FRONTMATTER, _brain_prompt_body()
     ).encode("utf-8")
     _copy_unsplit_skills(GROK_PLUGIN, out)
     shared_guard = PLUGIN / "scripts" / "zac_guard.py"
@@ -661,8 +621,8 @@ def expected_gemini_files() -> dict[Path, bytes]:
     out[GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
         _manual_prompt_body().encode("utf-8")
     )
-    out[GEMINI_PLUGIN / "prompts" / "brain-viewer.md"] = (
-        _brain_viewer_prompt_body("gemini-brain").encode("utf-8")
+    out[GEMINI_PLUGIN / "prompts" / "brain.md"] = (
+        _brain_prompt_body().encode("utf-8")
     )
     out[GEMINI_PLUGIN / "settings.brain.json"] = GEMINI_BRAIN_SETTINGS_JSON.encode(
         "utf-8"
@@ -689,8 +649,8 @@ def expected_claude_files() -> dict[Path, bytes]:
     out[CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
         _manual_prompt_body().encode("utf-8")
     )
-    out[CLAUDE_PLUGIN / "prompts" / "brain-viewer.md"] = (
-        _brain_viewer_prompt_body("claude-brain").encode("utf-8")
+    out[CLAUDE_PLUGIN / "prompts" / "brain.md"] = (
+        _brain_prompt_body().encode("utf-8")
     )
     out[CLAUDE_PLUGIN / "scripts" / "launch-brain.sh"] = CLAUDE_LAUNCH_BRAIN_SH.encode(
         "utf-8"
@@ -700,12 +660,22 @@ def expected_claude_files() -> dict[Path, bytes]:
 
 def expected_codex_files() -> dict[Path, bytes]:
     """Generate synced files for `harnesses/cognitive-lead-codex/`."""
-    return _expected_scaffold_files(CODEX_PLUGIN)
+    out = _expected_scaffold_files(CODEX_PLUGIN)
+    out[CODEX_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
+        _manual_prompt_body().encode("utf-8")
+    )
+    out[CODEX_PLUGIN / "prompts" / "brain.md"] = _brain_prompt_body().encode("utf-8")
+    return out
 
 
 def expected_muse_files() -> dict[Path, bytes]:
     """Generate synced files for `harnesses/cognitive-lead-muse/`."""
-    return _expected_scaffold_files(MUSE_PLUGIN)
+    out = _expected_scaffold_files(MUSE_PLUGIN)
+    out[MUSE_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
+        _manual_prompt_body().encode("utf-8")
+    )
+    out[MUSE_PLUGIN / "prompts" / "brain.md"] = _brain_prompt_body().encode("utf-8")
+    return out
 
 
 HARNESS_REGISTRY: dict[str, HarnessSpec] = {
@@ -797,7 +767,7 @@ HARNESS_REGISTRY: dict[str, HarnessSpec] = {
         acp_entrypoint="codex-acp",
         tier="scaffold",
         generator=expected_codex_files,
-        stale_roots=(),
+        stale_roots=(CODEX_PLUGIN / "prompts",),
     ),
     "muse": HarnessSpec(
         harness_id="muse",
@@ -808,7 +778,7 @@ HARNESS_REGISTRY: dict[str, HarnessSpec] = {
         acp_entrypoint="muse-code-acp",
         tier="scaffold",
         generator=expected_muse_files,
-        stale_roots=(),
+        stale_roots=(MUSE_PLUGIN / "prompts",),
     ),
 }
 

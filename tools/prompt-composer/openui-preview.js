@@ -425,7 +425,9 @@
                 " · " +
                 escapeHtml(s.name) +
                 "</span>" +
-                '<div class="openui-bar-track"><div class="openui-bar-fill" style="width:' +
+                '<div class="openui-bar-track"><div class="openui-bar-fill" data-pct="' +
+                pct +
+                '" style="width:' +
                 pct +
                 '%"></div></div>' +
                 '<span class="openui-bar-val mono">' +

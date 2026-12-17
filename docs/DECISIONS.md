@@ -169,3 +169,17 @@
 - **Decision:** `docs/antigravity.md` records the stream-json stdin command, the resume flag, and the headless-only `--dangerously-skip-permissions` exception. Interactive brain launchers stay free of that flag. Global `settings.json` stays untouched. Viewer cards stay Markdown because Mermaid renders as escaped source.
 - **Consequences:** The same contract is generated into every harness executor copy from `agents/cognitive-executor.md`.
 - **Rollback:** Remove the subsection and regenerate the harnesses.
+
+## [2026-12-16] ADR-025: Third-party JavaScript loads from jsDelivr
+
+- **Context:** The repo stored Bootstrap 5.3.3, jalaali-js 1.2.6, and Mermaid 12.4.1 as downloaded scripts. The Manager asked for external CDN URLs instead of downloaded JavaScript.
+- **Decision:** Those three libraries load from version-pinned jsDelivr URLs with sha384 SRI. Stylesheets stay in each surface's `vendor/` directory. First-party scripts stay on the app origin. Brain ACP Chat `script-src` allows `'self'` and `https://cdn.jsdelivr.net` only, with no `unsafe-eval`.
+- **Consequences:** The repo no longer stores those `.min.js` files. A CDN outage leaves Mermaid on the Copy fallback and leaves Bootstrap widgets unloaded. OpenUI preview stays the local `openui-preview.js`.
+- **Rollback:** Restore the script files from git and point the script tags at those local paths.
+
+## [2026-12-16] ADR-026: ACP Brain Chat replaces Brain Viewer MCP and Projects
+
+- **Context:** The Manager replaced the read-only `mcp-brain-viewer` MCP server (`render_output`, `viewer_status`, `/mcp`) and project feeds with an interactive, multi-tab ACP Brain chat on port `8110` and removed the executor's headless `render_output` pipe.
+- **Decision:** Remove FastMCP and `/mcp` from `mcp-brain-viewer/server.py`, add `acp_bridge.py` (`agent-client-protocol`) spawning zero-tool `cognitive-brain` subprocesses (`agy`, `opencode`, `gemini`) with `mcp_servers=[]` and fail-closed `DeniedOutcome` permissions, dispatch turns asynchronously (`202 Accepted` + SSE `done`/`turn_error`), and convert `>= 4 KB` pastes into `Pasted file` chips + ACP `resource` blocks.
+- **Consequences:** `cognitive-brain` profiles carry zero tools and zero MCP servers across all harnesses; `agents/cognitive-executor.md` stays manual by default (or `brain_turn` in automatic mode).
+- **Rollback:** Restore `mcp-brain-viewer/` MCP server and `agents/cognitive-executor.md` headless section from git and regenerate harnesses.

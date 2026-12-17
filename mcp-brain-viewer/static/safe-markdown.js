@@ -186,6 +186,13 @@
         name === "target" || name === "title" || name === "alt" || name === "id" ||
         name.startsWith("data-") || name.startsWith("aria-");
       if (!allowed) continue;
+      if (name === "data-pct") {
+        // Strictly allow integer percentages 0..100 for BarChart width hydration.
+        const pct = value.trim();
+        if (!/^(?:100|[1-9]?\d)$/.test(pct)) continue;
+        attrs.push(' data-pct="' + pct + '"');
+        continue;
+      }
       if (name === "href" || name === "src") {
         const safe = sanitizeUrl(value);
         if (!safe) continue;

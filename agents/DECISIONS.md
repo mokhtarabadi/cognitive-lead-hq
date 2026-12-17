@@ -36,6 +36,15 @@ Decision: Document the headless turn in `agents/cognitive-executor.md`. Pass `--
 Consequences: Regenerated harness executor copies carry the same contract. Viewer output stays Markdown because Mermaid renders as escaped source.
 Rollback: Remove the headless section and regenerate the harnesses.
 
+## Remove headless `render_output` Brain pipe from executor
+
+Date: 2026-12-16
+Status: accepted
+Context: Task 484 replaced the `mcp-brain-viewer` MCP server (`render_output`, `viewer_status`, `/mcp`) with a loopback ACP Brain chat UI where the Manager talks directly to zero-tool `cognitive-brain` subprocesses (`agy`, `opencode`, `gemini`) and copies XML fences into Hands.
+Decision: Remove `## Headless External Brain Turns (Manual Mode CLI Path)` from `agents/cognitive-executor.md` and remove `brain-viewer` MCP wiring from `scripts/build_antigravity_plugin.py`, regenerating all 8 harnesses. Keep manual mode as the default courier workflow and existing MCP `brain_turn` for automatic mode.
+Consequences: Regenerated executor and brain copies carry zero `brain-viewer` or `render_output` references. `system-prompt.md`, `system-prompt.manual.md`, and `mcp-brain-bridge/` stay byte-identical.
+Rollback: Restore the headless section in `agents/cognitive-executor.md` and `brain-viewer` wiring in `scripts/build_antigravity_plugin.py`, then regenerate harnesses.
+
 # Architectural Decisions: agents
 
 ## Discovery-fed retries must ground with bodies, not prose

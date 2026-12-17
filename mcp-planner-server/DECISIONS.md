@@ -215,3 +215,10 @@ not initialized`.
 - **Decision:** `@_project_tool` decorates `sprint_stats` again and `_week_range` stays a plain internal helper; a regression test pins the exact 11-tool FastMCP catalog. `PLANNER_DAILY_TARGET` now defaults to 10 via `_parse_daily_target` / `_effective_daily_target` (blank, unset, invalid, or negative values fall back to 10; explicit `0` disables quota enforcement). Both `sprint_check_daily_quota` and the `/api/status` `today` payload require `open_work == 0 and target > 0 and finished_today >= target` for `DAILY_QUOTA_REACHED` / `quota_reached`.
 - **Consequences:** the documented tool surface matches the live catalog, an empty board below target no longer claims a completed day, and a malformed env value cannot crash the singleton at startup. Clients that relied on the empty-board signal must now read the finished/target counts. The installed global copy is synced and the daemon restarted only in the later wave step, so the live service keeps the old behaviour until then.
 - **Rollback:** move `@_project_tool` back above `_week_range`, restore the `int(... or 3)` daily-target line and the open-work-only quota rule, and revert the catalog/quota tests; single-file change with no data migration.
+
+## [2026-12-16] ADR-017: Dashboard scripts load from a pinned CDN
+
+- **Context:** `static/vendor/` stored downloaded copies of Bootstrap 5.3.3 JS and jalaali-js 1.2.6. The Manager asked downloaded JavaScript to load from a CDN.
+- **Decision:** Those two scripts load from version-pinned jsDelivr URLs with sha384 SRI. `bootstrap.min.css` stays in `static/vendor/`. The dashboard markup stays in `static/index.html`.
+- **Consequences:** The repo and the installed copy under `~/.config/opencode/mcp-planner-server/` no longer store those two `.min.js` files. A CDN miss leaves date conversion on the Gregorian fallback only when the page already handles a missing `jalaali` global, and leaves Bootstrap widgets unloaded. The stylesheet still paints.
+- **Rollback:** Restore the two script files and the local script tags, then copy them into the installed static directory and restart the planner service.

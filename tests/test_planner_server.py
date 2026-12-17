@@ -50,6 +50,26 @@ _PLANNER_SPEC = importlib.util.spec_from_file_location(
 planner = importlib.util.module_from_spec(_PLANNER_SPEC)
 _PLANNER_SPEC.loader.exec_module(planner)
 
+_ORIG_PLANNER_PBKDF2_ITERATIONS = planner._PBKDF2_ITERATIONS
+TEST_PBKDF2_ITERATIONS = 1_000
+
+
+@pytest.fixture(autouse=True)
+def _fast_planner_pbkdf2(monkeypatch):
+    """Speed up PBKDF2 in planner tests without altering production 600_000 defaults."""
+    monkeypatch.setattr(planner, "_PBKDF2_ITERATIONS", TEST_PBKDF2_ITERATIONS)
+
+
+def test_planner_production_pbkdf2_iterations_pinned_at_600k():
+    """Guard against accidental weakening of production PBKDF2 iterations in planner server & manage_users."""
+    assert _ORIG_PLANNER_PBKDF2_ITERATIONS == 600_000
+    spec = importlib.util.spec_from_file_location(
+        "_manage_users_prod_check", PLANNER_DIR / "manage_users.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.PBKDF2_ITERATIONS == 600_000
+
 
 def _write_task(
     tmp_path,
@@ -1715,6 +1735,19 @@ def test_dashboard_static_assets_serve_when_auth_disabled(open_client, tmp_path)
     assert resp.status_code == 200
 
 
+def test_dashboard_third_party_scripts_use_pinned_cdn():
+    """Bootstrap and jalaali load from jsDelivr. The dashboard stores no copy."""
+    html = (PLANNER_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    assert "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" in html
+    assert "https://cdn.jsdelivr.net/npm/jalaali-js@1.2.6/dist/jalaali.min.js" in html
+    assert "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" in html
+    assert "sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3" in html
+    assert "/static/vendor/bootstrap.bundle.min.js" not in html
+    assert "/static/vendor/jalaali.min.js" not in html
+    assert not (PLANNER_DIR / "static" / "vendor" / "bootstrap.bundle.min.js").exists()
+    assert not (PLANNER_DIR / "static" / "vendor" / "jalaali.min.js").exists()
+
+
 def test_mcp_route_exists_when_auth_disabled(open_client):
     # The /mcp route is present regardless of auth mode.
     resp = open_client.post(
@@ -1746,6 +1779,8 @@ def _load_manage_users():
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # Match the fast test-only PBKDF2 count so in-process CLI hashes verify against planner._verify_password.
+    module.PBKDF2_ITERATIONS = TEST_PBKDF2_ITERATIONS
     return module
 
 

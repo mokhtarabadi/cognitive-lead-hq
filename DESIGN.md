@@ -53,6 +53,15 @@ Semantic tokens only. Components never hard-code hex; they reference these names
 
 State colors appear as text and 1px borders on a 10% tint of themselves, never as a saturated fill.
 
+### Light Theme (`[data-bs-theme="light"]`) & Responsive Breakpoints
+
+All surfaces support both `[data-bs-theme="dark"]` (above) and `[data-bs-theme="light"]` via `--gd-*` tokens (never hardcoded hex in components):
+
+- **Paper** `#F6F8FB` (`--gd-bg`), **Surface** `#FFFFFF` (`--gd-surface`), **Raised** `#EEF2F7` (`--gd-raised`), **Border** `#D0D8E2` (`--gd-border`).
+- **Ink** `#111827` (`--gd-text`), **Slate Muted** `#4B5563` (`--gd-muted`), **Accent Teal** `#0F766E` (`--gd-accent`), **Accent Hover** `#115E59` (`--gd-accent-hover`), **Accent Ink** `#FFFFFF` (`--gd-accent-ink`).
+- **States (WCAG AA >= 4.5:1):** `--gd-success` `#047857`, `--gd-warning` `#B45309`, `--gd-danger` `#B91C1C`, `--gd-info` `#0369A1`.
+- **Responsive Breakpoints:** `<= 859px` collapses sidebars into a slide-over drawer (`min(85vw, 300px)`) with backdrop; `<= 520px` compacts header controls, uses `16px` composer input font-size to prevent mobile zoom, respects `env(safe-area-inset-bottom)`, and keeps all interactive targets `>= 24x24px`.
+
 ## 3. Typography Rules
 
 ### Hierarchy & Weights
@@ -76,7 +85,7 @@ Line-height is 1.2 for ≥20px headings and 1.45 for body, never both on the sam
 
 ### Implementation baseline — Bootstrap 5.3 (vendored)
 
-Both surfaces load `vendor/bootstrap.min.css` and `theme.css` from their own directory. No CDN, no build step, no node toolchain. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
+Both surfaces load `vendor/bootstrap.min.css` and `theme.css` from their own directory. Third-party scripts load from pinned jsDelivr URLs with SRI. No build step and no node toolchain. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
 
 ### Buttons
 

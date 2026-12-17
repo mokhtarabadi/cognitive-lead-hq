@@ -100,7 +100,9 @@ def test_openui_preview_js_parser_and_xss_safe_renderer():
     assert "openui-preview.js" in composer_html
     assert "openui-input" in composer_html
     assert "openui-render-output" in composer_html
-    assert "cdn.jsdelivr.net" not in composer_html
+    assert "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" in composer_html
+    assert "vendor/bootstrap.bundle.min.js" not in composer_html
+    assert "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" in composer_html
 
 
 def test_openui_preview_js_handles_empty_malformed_and_non_numeric_inputs():
@@ -125,3 +127,25 @@ def test_openui_preview_js_handles_empty_malformed_and_non_numeric_inputs():
     assert "openui-callout-warning" in data["emptyHtml"]
     assert any(e["code"] == "parse-failed" for e in data["badParse"]["errors"])
     assert "NaN" not in data["nanChart"]
+
+
+def test_openui_barchart_data_pct_and_composer_theme_binding():
+    """Verify BarChart emits data-pct and Prompt Composer binds theme toggle via addEventListener."""
+    probe_code = """
+    const mod = require('./tools/prompt-composer/openui-preview.js');
+    const html = mod.renderOpenUIHtml('root = BarChart(["A", "B"], [Series("S", [25, 50])])');
+    console.log(html);
+    """
+    run = subprocess.run(
+        ["node", "-e", probe_code],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO),
+    )
+    assert run.returncode == 0, run.stderr
+    assert 'data-pct="50"' in run.stdout
+    assert 'data-pct="100"' in run.stdout
+
+    composer_html = COMPOSER_HTML.read_text(encoding="utf-8")
+    assert 'onclick="toggleComposerTheme()"' not in composer_html
+    assert "getElementById('composer-theme-btn')" in composer_html

@@ -3,82 +3,135 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Brain Viewer</title>
+    <title>Brain ACP Chat</title>
     <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/composer/theme.css" />
-    <link rel="stylesheet" href="/static/viewer.css" />
+    <link rel="stylesheet" href="/static/viewer.css?v=7" />
   </head>
   <body>
-    <header class="app-header">
-      <h1>Brain Viewer</h1>
-      <nav id="project-nav" class="project-nav" aria-label="Projects" hidden></nav>
-      <p id="project-status" class="project-status" aria-live="polite"></p>
-      <span id="conn-badge" class="badge badge-idle" aria-live="polite"
-        >Offline</span
-      >
-      <div id="source-filters" class="source-filters" hidden></div>
-      <div class="header-actions">
-        <button type="button" id="btn-reconnect" class="btn btn-sm header-btn">
-          Reconnect
-        </button>
-        <button type="button" id="btn-clear" class="btn btn-sm header-btn">
-          Clear view
-        </button>
-        <button type="button" id="btn-logout" class="btn btn-sm header-btn">
-          Logout
-        </button>
-      </div>
-    </header>
-
-    <main>
+    <main class="app-root">
       <section id="login-view" class="login-view">
         <form id="login-form" class="login-card" autocomplete="on">
-          <h2>Sign in</h2>
+          <h2>Brain ACP Chat</h2>
           <label for="login-username">Username</label>
-          <input
-            id="login-username"
-            name="username"
-            type="text"
-            autocomplete="username"
-            required
-          />
+          <input id="login-username" name="username" type="text" autocomplete="username" required />
           <label for="login-password">Password</label>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-          />
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required />
           <div id="login-error" class="login-error" role="alert" hidden></div>
           <button type="submit" class="btn login-submit">Login</button>
         </form>
       </section>
 
-      <section id="viewer-view" hidden>
-        <div id="feed-error" class="feed-error" hidden>
-          <p id="feed-error-text">Could not load this project.</p>
-          <button type="button" id="feed-error-retry" class="btn btn-sm header-btn">
-            Retry
-          </button>
+      <section id="viewer-view" class="chat-workspace" hidden>
+        <aside id="inbox-sidebar" class="inbox-sidebar" aria-label="Chat inbox">
+          <div class="inbox-top">
+            <select id="harness-select" class="form-select form-select-sm control-select" aria-label="Brain harness"></select>
+            <button type="button" id="btn-new-chat" class="btn btn-sm btn-primary new-chat-btn">+ New Chat</button>
+          </div>
+          <div class="inbox-search-wrap">
+            <input
+              id="session-search"
+              type="search"
+              class="form-control form-control-sm inbox-search"
+              placeholder="Filter chats..."
+              aria-label="Filter chats"
+            />
+          </div>
+          <div id="inbox-filters" class="inbox-filters" role="group" aria-label="Session filter">
+            <button type="button" class="inbox-filter-btn active" data-filter="all">All</button>
+            <button type="button" class="inbox-filter-btn" data-filter="pinned">Pinned</button>
+            <button type="button" class="inbox-filter-btn" data-filter="archived">Archived</button>
+          </div>
+          <nav
+            id="session-tabs"
+            class="session-tabs"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label="Chat sessions"
+          ></nav>
+        </aside>
+        <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+        <div class="chat-stage">
+          <header class="app-header">
+            <button
+              type="button"
+              id="btn-sidebar-toggle"
+              class="btn btn-sm header-btn"
+              aria-label="Toggle chat inbox"
+              aria-expanded="true"
+              hidden
+            >
+              Chats
+            </button>
+            <h1>Brain ACP Chat</h1>
+            <span id="active-chat-title" class="active-chat-title"></span>
+            <div id="session-controls" class="session-controls" hidden>
+              <div id="config-controls" class="config-controls"></div>
+              <label class="thought-toggle">
+                <input type="checkbox" id="toggle-thoughts" />
+                <span>Show thoughts</span>
+              </label>
+            </div>
+            <span id="conn-badge" class="badge badge-idle" aria-live="polite">Offline</span>
+            <div class="header-actions">
+              <button type="button" id="btn-theme-toggle" class="btn btn-sm header-btn" aria-label="Switch color theme">Light</button>
+              <button type="button" id="btn-logout" class="btn btn-sm header-btn" hidden>Logout</button>
+            </div>
+          </header>
+          <div id="acp-meta-bar" class="acp-meta-bar" aria-live="polite" hidden></div>
+
+          <div id="feed-viewport" class="feed-viewport">
+            <div id="feed-loading" class="feed-loading" hidden>Loading chat history...</div>
+            <div id="feed-error" class="feed-error" hidden>
+              <p id="feed-error-text">Could not load session.</p>
+              <button type="button" id="btn-retry-load" class="btn btn-sm header-btn">Retry</button>
+            </div>
+            <div id="waiting-state" class="waiting-state">
+              <h2>Zero-Tool ACP Brain</h2>
+              <p>Start a new ACP Brain chat tab to talk directly to a zero-tool Brain.</p>
+              <button type="button" id="btn-empty-new-chat" class="btn btn-sm btn-primary">+ Start New Chat</button>
+            </div>
+            <div id="feed" class="feed"></div>
+            <button type="button" id="jump-latest" class="jump-latest" hidden>Jump to latest ↓</button>
+          </div>
+
+          <form id="composer-form" class="composer-box">
+            <div id="paste-chips" class="paste-chips" hidden></div>
+            <input type="file" id="media-file-input" accept="image/*,audio/*" multiple hidden />
+            <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
+            <textarea
+              id="chat-input"
+              class="composer-input"
+              rows="2"
+              placeholder="Message the zero-tool Brain..."
+              aria-label="Chat message"
+            ></textarea>
+            <div class="composer-footer">
+              <span id="composer-hint" class="composer-hint">
+                Enter to send · Shift+Enter newline · >=4 KB attaches as file
+              </span>
+              <span id="composer-size" class="composer-size"></span>
+              <div class="composer-buttons">
+                <button type="button" id="btn-attach-media" class="btn btn-sm header-btn" title="Attach image or audio" hidden>+ Media</button>
+                <button type="button" id="btn-slash-cmds" class="btn btn-sm header-btn" title="ACP Slash Commands" hidden>/</button>
+                <button type="button" id="btn-cancel" class="btn btn-sm header-btn" hidden>Stop</button>
+                <button type="submit" id="btn-send" class="btn btn-sm btn-primary">Send</button>
+              </div>
+            </div>
+          </form>
         </div>
-        <div id="waiting-state" class="waiting-state">
-          <p>
-            Waiting for Brain output. Terminal <code>*-brain</code> agents
-            render here via the <code>brain-viewer</code> MCP tools.
-          </p>
-        </div>
-        <div id="feed" class="feed"></div>
       </section>
     </main>
 
-    <button type="button" id="jump-latest" class="jump-latest" hidden>
-      Jump to latest
-    </button>
-
-    <script src="/composer/openui-preview.js"></script>
-    <script src="/static/safe-markdown.js"></script>
-    <script src="/static/segmenter.js"></script>
-    <script src="/static/viewer.js"></script>
+    <script src="/composer/openui-preview.js?v=7"></script>
+    <script src="/static/safe-markdown.js?v=7"></script>
+    <script src="/static/segmenter.js?v=7"></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
+      integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
+      crossorigin="anonymous"
+    ></script>
+    <script src="/static/viewer.js?v=7"></script>
   </body>
 </html>
