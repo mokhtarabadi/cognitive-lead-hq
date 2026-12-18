@@ -16,34 +16,13 @@ Check that the following tools are installed:
 - **Node.js (v20+ LTS)** and **npm** — required for npm-based tools and other dependencies
 - **GitHub CLI (`gh`)** — for GitHub operations (issues, PRs, CI runs, API queries)
 - **uv** — fast Python package manager (required by the MCP servers)
-- **FFmpeg (`ffmpeg`)** — required by BrainViewer (`mcp-brain-viewer/audio.py`) for voice-recording transcoding (`pcm_s16le` and `libmp3lame` encoders); `~/.local/bin/ffmpeg` or system `PATH` is discovered automatically, or pin via `BRAIN_VIEWER_FFMPEG`
+- **FFmpeg (`ffmpeg`)** — required by BrainViewer (`brain-viewer/audio.py`) for voice-recording transcoding (`pcm_s16le` and `libmp3lame` encoders); `~/.local/bin/ffmpeg` or system `PATH` is discovered automatically, or pin via `BRAIN_VIEWER_FFMPEG`
 - **RTK (`rtk`)** — token-trimming test-runner wrapper (required by `docs/opencode-shell-strategy.md` §8; agents run test suites via `rtk test`, not raw `pytest`)
-- **tmux + ttyd + clipboard helpers** — for web-shell copy/paste (Grok TUI blue-link copy needs the OSC52 bridge, not X11 alone; full runbook `docs/web-shell.md`)
-
-### Installing web-shell clipboard prerequisites (if missing)
-
-Debian/Ubuntu (verified on 26.04, tmux 3.6, ttyd 1.7.7):
-
-```bash
-sudo apt-get install -y tmux xclip xsel wl-clipboard
-which tmux xclip xsel wl-copy ttyd
-tmux set-option -g allow-passthrough on
-tmux set-option -g set-clipboard on
-tmux set-option -as terminal-features ',xterm*:clipboard'
-```
-
-Notes: `xclip`/`xsel` cover X11 native fallback, `wl-copy` covers
-Wayland native fallback. Headless ttyd sessions (`XDG_SESSION_TYPE=tty`,
-no `DISPLAY`) cannot use native copy — programmatic TUI copy (Grok,
-Antigravity) goes through OSC52. Serve ttyd with the custom
-`scripts/web-shell-osc52.js` index (`scripts/web-shell.sh` does this),
-open it via `https` or `http://127.0.0.1` (plain LAN `http` blocks the
-Clipboard API, copy falls back to the toast button), keep payloads under
-1 MiB.
+- **Optional fallback (`web-shell`):** if you enable `services/web-shell.service` instead of `code-server` or Zed ACP, see `docs/web-shell.md` for `tmux + ttyd + clipboard` (`xclip`/`xsel`/`wl-clipboard`) prerequisites.
 
 ### Installing FFmpeg (if missing, required for BrainViewer voice recording)
 
-BrainViewer (`mcp-brain-viewer/audio.py`) converts browser `MediaRecorder` captures into canonical `audio/wav` (default 24 kHz mono PCM16, or `BRAIN_VIEWER_AUDIO_FORMAT=mp3` for 192 kbps MP3):
+BrainViewer (`brain-viewer/audio.py`) converts browser `MediaRecorder` captures into canonical `audio/wav` (default 24 kHz mono PCM16, or `BRAIN_VIEWER_AUDIO_FORMAT=mp3` for 192 kbps MP3):
 
 ```bash
 sudo apt-get install -y ffmpeg   # or place a static binary at ~/.local/bin/ffmpeg
@@ -526,10 +505,10 @@ The `cli.json` `plugins` entry enables the todolist TUI sidebar strip.
 The config in Step 7 points at services — they must be running before OpenCode connects. Full reference: `docs/services.md`.
 
 ```bash
-# Python singletons (Linux): install + start the 7 systemd user units (services/web-shell.service is optional)
+# Python singletons (Linux): install + start the 7 systemd user units + brain-viewer (services/web-shell.service and services/code-server.service are optional)
 # (run from your clone of this repo — services/ ships in the clone, no /tmp copy needed)
 mkdir -p ~/.config/systemd/user
-cp services/mcp-*.service services/zen-bridge.service ~/.config/systemd/user/
+cp services/mcp-*.service services/zen-bridge.service services/brain-viewer.service ~/.config/systemd/user/
 
 # Sync frozen venvs from committed uv.lock BEFORE starting the units
 for srv in mcp-lint-server mcp-context-server mcp-memory-server mcp-brain-bridge mcp-planner-server; do
@@ -554,6 +533,10 @@ done
 cd ~/.config/opencode/zen-bridge && uv venv .venv
 systemctl --user enable --now zen-bridge
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/health   # 200
+
+# brain-viewer: loopback Brain ACP Chat UI + stdio bridge on 127.0.0.1:8110
+systemctl --user enable --now brain-viewer.service
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8110/api/health   # 200
 
 # Blowsh runs with direct egress by default. Proxy support is opt-in and
 # backend-agnostic: point PROXY_TYPE/PROXY_HOST/PROXY_PORT at any HTTP proxy
@@ -774,8 +757,6 @@ Enable the todolist sidebar strip via `~/.config/opencode/cli.json`:
 
 Restart OpenCode after install, then smoke-test: ask the agent to make a todo list (`todowrite`) and read it back (`todoread`); the TUI sidebar shows the live strip.
 
-This writes the spec into `plugins` in `~/.config/opencode/opencode.json`; OpenCode loads it at startup. `opencode plugin add` accepts npm registry packages or Git specs only — a bare local directory path is rejected, so use the Git spec (or list the directory in `plugins` and restart) while developing. It needs registry access: if the machine's `~/.npmrc` points at a dead proxy, remove the `proxy`/`https-proxy` lines first — direct registry access works and the install otherwise fails with `NPMInstallFailedError`.
-
 The V1-era `magic-compact` package does not load on OpenCode V2 (it exports the V1 plugin shape); `smart-compact` is the V2-native replacement, so do not add `magic-compact` to `plugins`.
 
 Native OpenCode compaction stays enabled as the automatic safety net (the `compaction` block in Step 7). Full guide: [`docs/compaction.md`](docs/compaction.md).
@@ -798,6 +779,31 @@ systemctl --user enable --now acp-opencode.service acp-agy.service acp-grok.serv
 ```
 
 Zed Panel agents: `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, `Gemini CLI (Hands)`. Verify all five daemons report `RUNNING`. Full runbook (disconnect guarantees, matrix, daily workflow, rollback): `docs/zed-acp.md`.
+
+## 7.9. Browser IDE (`code-server`) + Side-by-Side Hands Terminal (Optional)
+
+Run VS Code in the browser via `code-server` on loopback `127.0.0.1:8080` so you can inspect code/diffs on the left and run `agy-hands`, `oc-hands`, or `grok-hands` in the integrated right-side terminal alongside Brain ACP Chat (`http://127.0.0.1:8110`). Full runbook (install, SSH/Cloudflare tunnel, upgrade, uninstall): `docs/code-server.md`.
+
+```bash
+CODE_SERVER_VER="4.151.0"  # replace with latest release from github.com/coder/code-server/releases
+mkdir -p ~/.local/lib ~/.local/bin ~/.config/code-server ~/.config/systemd/user
+curl -fsSL "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VER}/code-server-${CODE_SERVER_VER}-linux-amd64.tar.gz" \
+  | tar -xz -C ~/.local/lib
+ln -sfn "$HOME/.local/lib/code-server-${CODE_SERVER_VER}-linux-amd64" "$HOME/.local/lib/code-server"
+ln -sfn "$HOME/.local/lib/code-server/bin/code-server" "$HOME/.local/bin/code-server"
+chmod 700 ~/.config/code-server
+cat > ~/.config/code-server/config.yaml <<'EOF'
+bind-addr: 127.0.0.1:8080
+auth: password
+password: <your-generated-password>
+cert: false
+EOF
+chmod 600 ~/.config/code-server/config.yaml
+cp services/code-server.service ~/.config/systemd/user/code-server.service
+systemctl --user daemon-reload
+systemctl --user enable --now code-server.service
+sudo loginctl enable-linger "$USER"
+```
 
 ## 7.11. Antigravity Global Install (Optional — Second Hands)
 
@@ -1013,6 +1019,8 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/agents/` holds ONLY those two agent files (no `DECISIONS.md` / `README.md`)
 - [ ] `~/.config/opencode/opencode.json` exists with **absolute paths** (not `~` or relative paths) and 7 `mcp` entries (`custom_context`, `project_memory`, `lint`, `brain`, `blowsh`, `telegram`, `planner`) + `blowsh_*`/`telegram_*`/`brain_turn` permissions, no former browser entry
 - [ ] `~/.config/opencode/mcp-planner-server/` holds `server.py`, `uv.lock`, and `static/index.html`; `systemctl --user is-active mcp-planner` reports `active`; `curl http://127.0.0.1:8108/api/status` returns a non-zero task count for this repo
+- [ ] `systemctl --user is-active brain-viewer.service` reports `active`, `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8110/api/health` returns `200`, and `~/.local/state/brain-viewer/acp-chat.sqlite` is initialized
+- [ ] (optional) `code-server`: `systemctl --user is-active code-server.service` reports `active` on `127.0.0.1:8080` (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/healthz` → `200` or `302`)
 - [ ] `~/.config/opencode/scripts/{acp_daemon.py,acp-hands.sh}` exist and are executable, and `~/.config/zed/settings.json` carries all five `agent_servers` entries (`OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, `Gemini CLI (Hands)`)
 - [ ] `systemctl --user is-active acp-opencode acp-agy acp-grok acp-cursor acp-gemini` reports `active` for all five and `~/.config/opencode/scripts/acp-hands.sh status` shows all five `RUNNING`
 - [ ] `~/.config/opencode/opencode.json` `plugins` carries `smart-compact` plus `opencode-goal-plugin` plus `opencode-todolist`, and `~/.config/opencode/cli.json` `plugins` carries `opencode-todolist` for the sidebar strip

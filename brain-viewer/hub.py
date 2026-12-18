@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """In-memory async pub/sub hub fanning out ACP stream chunks and session updates to SSE clients."""
 
 from __future__ import annotations

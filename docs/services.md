@@ -14,8 +14,10 @@ One supervised instance of each MCP server, shared across all sessions and proje
 | telegram            | 8106 | mcp-telegram                                                                                               |
 | blowsh              | 8107 | blowsh-singleton (Docker)                                                                                  |
 | planner             | 8108 | mcp-planner                                                                                                |
-| zen-bridge          | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                            |
-| web-shell           | 7681 | web-shell (`ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
+| zen-bridge          | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                                                |
+| brain-viewer        | 8110 | brain-viewer (Brain ACP Chat UI + stdio bridge; see `docs/brain-viewer.md`)                                                     |
+| code-server         | 8080 | code-server (browser VS Code IDE, optional; see `docs/code-server.md`)                                                          |
+| web-shell           | 7681 | web-shell (optional legacy fallback: `ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
 
 `planner` is the capacity-aware, QA-gated planning layer over `tasks/`
 Markdown. It serves the MCP Streamable HTTP endpoint at `/mcp` and a

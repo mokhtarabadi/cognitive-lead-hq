@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """4-Category Test Matrix for the loopback ACP Brain chat bridge, store, and UI."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pytest
 from starlette.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
-VIEWER_DIR = ROOT / "mcp-brain-viewer"
+VIEWER_DIR = ROOT / "brain-viewer"
 STATIC = VIEWER_DIR / "static"
 
 if str(VIEWER_DIR) not in sys.path:
@@ -34,7 +34,7 @@ TEST_PBKDF2_ITERATIONS = 1_000
 
 @pytest.fixture(autouse=True)
 def _fast_viewer_pbkdf2(monkeypatch):
-    """Speed up PBKDF2 in tests without weakening mcp-brain-viewer/auth.py production defaults."""
+    """Speed up PBKDF2 in tests without weakening brain-viewer/auth.py production defaults."""
     import auth as viewer_auth
 
     monkeypatch.setattr(viewer_auth, "PBKDF2_ITERATIONS", TEST_PBKDF2_ITERATIONS)
@@ -817,6 +817,12 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert "focus-restore-bar" in index_html and "focus-restore-bar" in viewer_js
     assert "btn-exit-focus" in index_html and "btn-exit-focus" in viewer_js
     assert "session-more-btn" in viewer_js
+    assert "selection-comment-popover" in index_html and "selection-comment-popover" in viewer_js
+    assert "btn-selection-comment" in index_html and "btn-selection-comment" in viewer_js
+    assert "review-comments-tray" in index_html and "review-comments-tray" in viewer_js
+    assert "review-comments-list" in index_html and "review-comments-list" in viewer_js
+    assert "btn-clear-review-comments" in index_html and "btn-clear-review-comments" in viewer_js
+    assert "?v=11" in index_html
     assert "width: 196px" in viewer_css
     assert "padding-top: 4.25rem" in viewer_css
     assert "Copy XML" in viewer_js
@@ -1050,7 +1056,7 @@ def test_node_viewer_js_thought_throttling_incremental_poll_and_theme_toggle():
     };
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
-    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
 
     (async () => {
       await new Promise(r => setImmediate(r));
@@ -1364,7 +1370,7 @@ def test_segmenter_generic_code_fences_and_viewer_js_final_pass():
     const fs = require("fs");
     const vm = require("vm");
 
-    const segMod = require("./mcp-brain-viewer/static/segmenter.js");
+    const segMod = require("./brain-viewer/static/segmenter.js");
     const segs = segMod.segmentBrainOutput(
       "Intro\n```bash\necho hi\n```\n```\nplain\n```\n```xml\n<hands_discovery_task></hands_discovery_task>\n```"
     );
@@ -1512,7 +1518,7 @@ def test_segmenter_generic_code_fences_and_viewer_js_final_pass():
       mermaid: { initialize() {}, render() { return Promise.resolve({ svg: "<svg></svg>" }); } },
       OpenUIPreview: require("./tools/prompt-composer/openui-preview.js"),
       BrainViewerSegmenter: segMod,
-      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      BrainViewerMarkdown: require("./brain-viewer/static/safe-markdown.js"),
       fetch(url, opts) {
         if (opts && opts.method === "PATCH") {
           patchCalls.push({ url, body: JSON.parse(opts.body) });
@@ -1534,7 +1540,7 @@ def test_segmenter_generic_code_fences_and_viewer_js_final_pass():
     };
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
-    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
 
     (async () => {
       await new Promise(r => setImmediate(r));
@@ -1904,8 +1910,8 @@ def test_node_viewer_js_incremental_streaming_no_dom_rebuild_and_logout_paste_cl
       },
       mermaid: { initialize() {}, render() { return Promise.resolve({ svg: "<svg></svg>" }); } },
       OpenUIPreview: wrappedOpenUI,
-      BrainViewerSegmenter: require("./mcp-brain-viewer/static/segmenter.js"),
-      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      BrainViewerSegmenter: require("./brain-viewer/static/segmenter.js"),
+      BrainViewerMarkdown: require("./brain-viewer/static/safe-markdown.js"),
       fetch(url) {
         if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
         if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
@@ -1916,7 +1922,7 @@ def test_node_viewer_js_incremental_streaming_no_dom_rebuild_and_logout_paste_cl
     };
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
-    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
 
     (async () => {
       await new Promise(r => setImmediate(r));
@@ -2139,7 +2145,7 @@ def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup(
     const fs = require("fs");
     const vm = require("vm");
 
-    const viewerSrc = fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8");
+    const viewerSrc = fs.readFileSync("brain-viewer/static/viewer.js", "utf8");
     assert(!viewerSrc.includes("STREAM_PLAIN_THRESHOLD"), "STREAM_PLAIN_THRESHOLD must be removed");
     assert(!viewerSrc.includes("function renderStreamingBody"), "renderStreamingBody must be removed");
     assert(!viewerSrc.includes("function renderMermaid("), "renderMermaid must be removed");
@@ -2310,8 +2316,8 @@ def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup(
       },
       FileReader: FakeFileReader,
       OpenUIPreview: require("./tools/prompt-composer/openui-preview.js"),
-      BrainViewerSegmenter: require("./mcp-brain-viewer/static/segmenter.js"),
-      BrainViewerMarkdown: require("./mcp-brain-viewer/static/safe-markdown.js"),
+      BrainViewerSegmenter: require("./brain-viewer/static/segmenter.js"),
+      BrainViewerMarkdown: require("./brain-viewer/static/safe-markdown.js"),
       fetch(url) {
         fetchLog.push(url);
         if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
@@ -3142,7 +3148,7 @@ def test_node_viewer_js_voice_recording_preview_delete_send_and_races():
     sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
     sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
     sandbox.globalThis = sandbox;
-    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
 
     (async () => {
       await new Promise(r => setImmediate(r));
@@ -3479,7 +3485,7 @@ def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
     }
 
     (async () => {
-      const code = fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8");
+      const code = fs.readFileSync("brain-viewer/static/viewer.js", "utf8");
       vm.runInNewContext(code, sandbox);
       for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
 
@@ -3675,6 +3681,615 @@ def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
       resolvePendingFullscreen();
       for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
       assert.strictEqual(docObj2.fullscreenElement, null, "pending fullscreen exits automatically after logout");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_default_db_path_prefers_brain_viewer_with_legacy_wal_fallback(tmp_path, monkeypatch, capsys):
+    """Verify _default_db_path() handles fresh, legacy WAL fallback, migrated, and env override paths."""
+    spec = importlib.util.spec_from_file_location("_bv_server_db_check", VIEWER_DIR / "server.py")
+    assert spec and spec.loader
+    server_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server_mod)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("BRAIN_VIEWER_DB_PATH", raising=False)
+
+    # 1. Fresh install: neither exists -> canonical brain-viewer path
+    canonical = tmp_path / "brain-viewer" / "acp-chat.sqlite"
+    legacy = tmp_path / "mcp-brain-viewer" / "acp-chat.sqlite"
+    assert server_mod._default_db_path() == canonical
+
+    # 2. Legacy fallback: only legacy exists -> returns legacy and logs notice to stderr
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"sqlite")
+    assert server_mod._default_db_path() == legacy
+    err = capsys.readouterr().err
+    assert "legacy state DB" in err and str(legacy) in err
+
+    # 3. Migrated: both exist -> prefers canonical brain-viewer path
+    canonical.parent.mkdir(parents=True, exist_ok=True)
+    canonical.write_bytes(b"sqlite")
+    assert server_mod._default_db_path() == canonical
+
+    # 4. Explicit override (and blank whitespace treated as unset) + legacy BRAIN_VIEWER_DB fallback
+    custom = tmp_path / "custom.sqlite"
+    legacy_env = tmp_path / "legacy_env.sqlite"
+    monkeypatch.setenv("BRAIN_VIEWER_DB", str(legacy_env))
+    assert server_mod._default_db_path() == legacy_env
+    monkeypatch.setenv("BRAIN_VIEWER_DB_PATH", "   ")
+    assert server_mod._default_db_path() == legacy_env
+    monkeypatch.setenv("BRAIN_VIEWER_DB_PATH", str(custom))
+    assert server_mod._default_db_path() == custom
+    monkeypatch.delenv("BRAIN_VIEWER_DB", raising=False)
+    monkeypatch.setenv("BRAIN_VIEWER_DB_PATH", "   ")
+    assert server_mod._default_db_path() == canonical
+
+
+def test_node_viewer_js_inline_selection_comments():
+    """Verify viewer.js inline selection commenting across Markdown & OpenUI (Happy, Boundary, Negative, Race)."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    const innerHtmlWrites = [];
+    function makeEl(idOrTag) {
+      const classes = new Set();
+      const listeners = {};
+      const attrs = {};
+      let _innerHTML = "";
+      const el = {
+        id: idOrTag || "",
+        tagName: String(idOrTag || "").toUpperCase(),
+        nodeType: 1,
+        hidden: false,
+        disabled: false,
+        value: "",
+        src: "",
+        textContent: "",
+        tabIndex: 0,
+        scrollHeight: 20,
+        scrollTop: 0,
+        clientHeight: 200,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        attrs,
+        scrolledCalls: 0,
+        get innerHTML() { return _innerHTML; },
+        set innerHTML(v) {
+          _innerHTML = String(v || "");
+          if (el.id === "selection-comment-quote" || el.id === "review-comments-list" || el.id === "review-comments-tray") {
+            innerHtmlWrites.push({ id: el.id, html: _innerHTML });
+          }
+        },
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+        appendChild: c => { c.parentNode = el; el.children.push(c); return c; },
+        insertBefore: (c, ref) => { c.parentNode = el; const i = ref ? el.children.indexOf(ref) : -1; if (i >= 0) el.children.splice(i, 0, c); else el.children.push(c); return c; },
+        replaceChild: (n, o) => { const i = el.children.indexOf(o); if (i !== -1) { el.children[i] = n; n.parentNode = el; o.parentNode = null; } return o; },
+        removeChild: c => { const i = el.children.indexOf(c); if (i !== -1) { el.children.splice(i, 1); c.parentNode = null; } return c; },
+        replaceChildren: (...nodes) => { el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        getAttribute: k => attrs[k] || null,
+        removeAttribute: attr => { delete attrs[attr]; if (attr === "src") el.src = ""; },
+        querySelector: sel => {
+          const stack = [...el.children];
+          while (stack.length) {
+            const cur = stack.shift();
+            if (sel.startsWith(".") && cur.classList && cur.classList.contains(sel.slice(1))) return cur;
+            if (cur.tagName && cur.tagName.toLowerCase() === sel.toLowerCase()) return cur;
+            if (cur.children) stack.push(...cur.children);
+          }
+          return null;
+        },
+        querySelectorAll: sel => {
+          const out = [];
+          const stack = [...el.children];
+          while (stack.length) {
+            const cur = stack.shift();
+            if (sel.startsWith(".") && cur.classList && cur.classList.contains(sel.slice(1))) out.push(cur);
+            if (cur.children) stack.push(...cur.children);
+          }
+          return out;
+        },
+        contains: node => {
+          let cur = node;
+          while (cur) {
+            if (cur === el) return true;
+            cur = cur.parentNode;
+          }
+          return false;
+        },
+        getBoundingClientRect: () => ({ left: 120, top: 200, right: 260, bottom: 224, width: 140, height: 24 }),
+        scrollIntoView: () => { el.scrolledCalls += 1; },
+        focus: () => {},
+        pause: () => {},
+        click: () => { (listeners.click || []).forEach(fn => fn({ target: el, preventDefault: () => {}, stopPropagation: () => {} })); },
+      };
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+      "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title",
+      "session-search", "inbox-filters", "session-controls", "harness-select",
+      "btn-new-chat", "btn-empty-new-chat", "config-controls", "toggle-thoughts",
+      "conn-badge", "btn-theme-toggle", "btn-logout", "acp-meta-bar", "session-tabs",
+      "btn-focus-mode", "btn-fullscreen-toggle", "focus-restore-bar", "btn-exit-focus", "btn-focus-fullscreen",
+      "selection-comment-popover", "btn-selection-comment", "selection-comment-editor",
+      "selection-comment-location", "selection-comment-quote", "selection-comment-input",
+      "selection-comment-error", "btn-selection-comment-save", "btn-selection-comment-cancel",
+      "review-comments-tray", "review-comments-count", "btn-clear-review-comments", "review-comments-list",
+      "feed-viewport", "feed-loading", "feed-error", "feed-error-text", "btn-retry-load",
+      "waiting-state", "load-older-bar", "btn-load-older", "load-older-status",
+      "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot", "voice-status",
+      "voice-timer", "voice-preview-audio", "voice-meta", "btn-voice-stop", "btn-voice-cancel",
+      "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input",
+      "btn-attach-media", "btn-record-voice", "slash-menu", "chat-input", "composer-size",
+      "btn-slash-cmds", "btn-send", "btn-cancel"
+    ].forEach(id => { elements[id] = makeEl(id); });
+    elements["selection-comment-popover"].hidden = true;
+    elements["selection-comment-editor"].hidden = true;
+    elements["selection-comment-error"].hidden = true;
+    elements["review-comments-tray"].hidden = true;
+    elements["slash-menu"].hidden = true;
+
+    const storage = {};
+    const docListeners = {};
+    let currentSelection = null;
+    let promptBodies = [];
+    let nextPromptStatus = 202;
+    let holdPromptResolve = null;
+    let rejectPrompt500 = null;
+    let mockRectTop = 220;
+    let mockRectBottom = 240;
+
+    const sessionsData = [
+      { session_id: "s1", harness: "agy", title: "Review Chat", in_flight: false, pinned: false, archived: false, meta: {}, selected_config: {} },
+      { session_id: "s2", harness: "agy", title: "Other Chat", in_flight: false, pinned: false, archived: false, meta: {}, selected_config: {} },
+    ];
+    const s1Messages = [
+      { message_id: "m1", created_seq: 1, role: "assistant", content: "## Phase 2\nInline review target text here." },
+      { message_id: "m2", created_seq: 2, role: "assistant", content: "Second assistant message." },
+    ];
+
+    const docObj = {
+      documentElement: { dir: "ltr", setAttribute: () => {}, removeAttribute: () => {} },
+      hidden: false,
+      getElementById: id => elements[id] || makeEl(id),
+      createElement: tag => makeEl(tag),
+      createTextNode: text => ({ nodeType: 3, textContent: text, appendData: () => {} }),
+      addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+    };
+
+    const sandbox = {
+      console,
+      Date,
+      document: docObj,
+      window: {
+        isSecureContext: true,
+        innerWidth: 1200,
+        innerHeight: 800,
+        addEventListener: () => {},
+        getSelection: () => currentSelection,
+        localStorage: {
+          getItem: k => (k in storage ? storage[k] : null),
+          setItem: (k, v) => { storage[k] = String(v); },
+          removeItem: k => { delete storage[k]; },
+        },
+        BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+        BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+      },
+      navigator: {},
+      AbortController: class { abort() {} },
+      EventSource: class { close() {} },
+      TextEncoder: global.TextEncoder,
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+      fetch: (url, opts) => {
+        if (url === "/api/session") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        }
+        if (url === "/api/harnesses") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "agy" }] })) });
+        }
+        if (url === "/api/sessions") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: sessionsData })) });
+        }
+        if (url.startsWith("/api/sessions/s1/prompt") && opts && opts.method === "POST") {
+          promptBodies.push(JSON.parse(opts.body));
+          if (holdPromptResolve === "hold") {
+            return new Promise(resolve => {
+              holdPromptResolve = () => resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ accepted: true })) });
+            });
+          }
+          if (rejectPrompt500 === "hold") {
+            return new Promise(resolve => {
+              rejectPrompt500 = () => resolve({ ok: false, status: 500, text: () => Promise.resolve(JSON.stringify({ detail: "Server error" })) });
+            });
+          }
+          if (nextPromptStatus !== 202) {
+            const st = nextPromptStatus;
+            nextPromptStatus = 202;
+            return Promise.resolve({ ok: false, status: st, text: () => Promise.resolve(JSON.stringify({ detail: "Server error" })) });
+          }
+          return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ accepted: true })) });
+        }
+        if (url.startsWith("/api/sessions/s1") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessionsData[0], messages: s1Messages, has_more: false, oldest_seq: 1, total_messages: 2 })) });
+        }
+        if (url.startsWith("/api/sessions/s2") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessionsData[1], messages: [], has_more: false, oldest_seq: null, total_messages: 0 })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval: () => {},
+      requestAnimationFrame: fn => setTimeout(fn, 0),
+    };
+    sandbox.window.fetch = sandbox.fetch;
+    sandbox.window.document = docObj;
+
+    function fireDoc(ev, payload) {
+      (docListeners[ev] || []).forEach(fn => fn(payload));
+    }
+
+    function fireFeed(ev, payload) {
+      (elements["feed"].listeners[ev] || []).forEach(fn => fn(payload));
+    }
+
+    function makeSelection(text, startNode, endNode) {
+      return {
+        isCollapsed: !text,
+        rangeCount: 1,
+        toString: () => text,
+        getRangeAt: () => ({
+          startContainer: startNode,
+          endContainer: endNode || startNode,
+          getBoundingClientRect: () => ({ left: 140, top: mockRectTop, right: 280, bottom: mockRectBottom, width: 140, height: 20 }),
+        }),
+        removeAllRanges: () => { currentSelection = null; },
+      };
+    }
+
+    (async () => {
+      const code = fs.readFileSync("brain-viewer/static/viewer.js", "utf8");
+      vm.runInNewContext(code, sandbox);
+      for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r));
+
+      // Build structured Markdown + OpenUI DOM inside rendered assistant msgCard 0
+      const msgCard1 = elements["feed"].children[0];
+      const msgCard2 = elements["feed"].children[1];
+      assert(msgCard1 && msgCard1.classList.contains("msg-assistant"));
+      const bodyEl1 = msgCard1.querySelector(".msg-body");
+
+      const mdBody = makeEl("div");
+      mdBody.className = "md-body";
+      const h2 = makeEl("h2");
+      h2.textContent = "Phase 2";
+      const pEl = makeEl("p");
+      const mdTextNode = { nodeType: 3, textContent: "Inline review target text here.", parentNode: pEl };
+      pEl.appendChild(mdTextNode);
+      mdBody.appendChild(h2);
+      mdBody.appendChild(pEl);
+
+      const openuiBody = makeEl("div");
+      openuiBody.className = "openui-body";
+      const surface = makeEl("div");
+      surface.className = "openui-surface";
+      const cardHdr = makeEl("div");
+      cardHdr.className = "openui-card-header";
+      const titleDiv = makeEl("div");
+      titleDiv.className = "openui-title";
+      titleDiv.textContent = "Blueprint Summary";
+      cardHdr.appendChild(titleDiv);
+      const tbl = makeEl("table");
+      tbl.className = "openui-table";
+      const td = makeEl("td");
+      const openuiTextNode = { nodeType: 3, textContent: "Fallback to legacy DB", parentNode: td };
+      td.appendChild(openuiTextNode);
+      tbl.appendChild(td);
+
+      const stepsWrap = makeEl("div");
+      stepsWrap.className = "openui-steps";
+      const step1 = makeEl("div");
+      step1.className = "openui-step";
+      const step1Body = makeEl("div");
+      step1Body.className = "openui-step-body";
+      const step1Strong = makeEl("strong");
+      step1Strong.textContent = "Step One";
+      step1Body.appendChild(step1Strong);
+      step1.appendChild(step1Body);
+      const step2 = makeEl("div");
+      step2.className = "openui-step";
+      const step2Body = makeEl("div");
+      step2Body.className = "openui-step-body";
+      const step2Strong = makeEl("strong");
+      step2Strong.textContent = "Step Two";
+      const step2Text = { nodeType: 3, textContent: "Step two details", parentNode: step2Body };
+      step2Body.appendChild(step2Strong);
+      step2Body.appendChild(step2Text);
+      step2.appendChild(step2Body);
+      stepsWrap.appendChild(step1);
+      stepsWrap.appendChild(step2);
+
+      surface.appendChild(stepsWrap);
+      surface.appendChild(cardHdr);
+      surface.appendChild(tbl);
+      openuiBody.appendChild(surface);
+
+      bodyEl1.replaceChildren(mdBody, openuiBody);
+
+      // 1. Happy: Markdown selection -> popover -> editor -> save -> tray + localStorage
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, false, "popover opens on Markdown selection");
+      assert.strictEqual(elements["btn-selection-comment"].hidden, false);
+
+      // Trailing document click right after mouseup must NOT close newly opened popover
+      fireDoc("click", { target: pEl });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, false, "trailing click does not close popover");
+
+      // Subsequent outside click closes popover
+      fireDoc("click", { target: elements["feed"] });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "outside click closes popover");
+
+      // Re-open, click Comment trigger, add comment
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      assert.strictEqual(elements["selection-comment-editor"].hidden, false);
+      assert(elements["selection-comment-location"].textContent.includes("Markdown"), "location includes Markdown");
+      assert(elements["selection-comment-location"].textContent.includes("Phase 2"), "location includes Phase 2");
+      assert(elements["selection-comment-quote"].textContent.includes("Inline review target text"));
+      elements["selection-comment-input"].value = "Split into two helpers";
+      elements["btn-selection-comment-save"].click();
+
+      assert.strictEqual(elements["review-comments-tray"].hidden, false, "tray visible with 1 comment");
+      assert(elements["review-comments-count"].textContent.includes("(1)"));
+      assert(JSON.parse(storage["bv_review_comments:s1"]).length === 1);
+
+      // Happy: OpenUI selection -> second comment -> count (2)
+      currentSelection = makeSelection("Fallback to legacy DB", openuiTextNode);
+      fireFeed("mouseup", { target: td });
+      elements["btn-selection-comment"].click();
+      assert(elements["selection-comment-location"].textContent.includes("OpenUI"), "location includes OpenUI");
+      assert(elements["selection-comment-location"].textContent.includes("Blueprint Summary"), "location includes OpenUI card title");
+      elements["selection-comment-input"].value = "Add WAL size metric";
+      elements["btn-selection-comment-save"].click();
+      assert(elements["review-comments-count"].textContent.includes("(2)"));
+
+      // 2. Boundary: <2-char selection ignored; >1200-char clipped; Edit updates in place; Jump scrolls; session switch isolates
+      currentSelection = makeSelection("a", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "<2 char selection ignored");
+
+      const longText = "x".repeat(1350);
+      currentSelection = makeSelection(longText, mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      assert(elements["selection-comment-quote"].textContent.length <= 1203, ">1200 char selection clipped");
+      elements["btn-selection-comment-cancel"].click();
+
+      // V3: Multi-widget OpenUI anchor: step2 resolves "Step Two", while table td resolves "Blueprint Summary" (not "Step One")
+      currentSelection = makeSelection("Step two details", step2Text);
+      fireFeed("mouseup", { target: step2Body });
+      elements["btn-selection-comment"].click();
+      assert(elements["selection-comment-location"].textContent.includes("Step Two"), "step2 resolves Step Two");
+      elements["btn-selection-comment-cancel"].click();
+
+      // V4: Bottom-of-viewport editor clamping (vh=800, rect.top=750 -> top <= 520)
+      mockRectTop = 750;
+      mockRectBottom = 770;
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      assert(parseInt(elements["selection-comment-popover"].style.top, 10) <= 520, "editor clamped above bottom edge");
+      elements["btn-selection-comment-cancel"].click();
+      mockRectTop = 220;
+      mockRectBottom = 240;
+
+      // Edit 1st comment in place with real click bubbling check (V5)
+      const item0 = elements["review-comments-list"].children[0];
+      const jumpBtn = item0.children[0].children[1].children[0];
+      const editBtn = item0.children[0].children[1].children[1];
+      jumpBtn.click();
+      assert.strictEqual(msgCard1.scrolledCalls, 1, "Jump calls scrollIntoView on target card");
+      let editStopped = false;
+      (editBtn.listeners.click || []).forEach(fn => fn({ target: editBtn, preventDefault: () => {}, stopPropagation: () => { editStopped = true; } }));
+      if (!editStopped) fireDoc("click", { target: editBtn });
+      assert.strictEqual(editStopped, true, "editBtn calls stopPropagation");
+      assert.strictEqual(elements["selection-comment-editor"].hidden, false, "editor stays open after editBtn click");
+      elements["selection-comment-input"].value = "Split into two pure helpers";
+      elements["btn-selection-comment-save"].click();
+      assert(elements["review-comments-count"].textContent.includes("(2)"), "Edit updates in place without duplicating");
+
+      // V5: Deleting a comment currently open in the editor closes #selection-comment-popover
+      (editBtn.listeners.click || []).forEach(fn => fn({ target: editBtn, preventDefault: () => {}, stopPropagation: () => {} }));
+      assert.strictEqual(elements["selection-comment-popover"].hidden, false);
+      const item0Del = elements["review-comments-list"].children[0].children[0].children[1].children[2];
+      item0Del.click();
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "deleting edited comment closes popover");
+      // Re-add the 1st comment so remaining assertions see 2 comments
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "Split into two pure helpers";
+      elements["btn-selection-comment-save"].click();
+      assert(elements["review-comments-count"].textContent.includes("(2)"));
+
+      // Session switch s1 -> s2 -> s1 isolates and restores
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, true, "s2 has no queued comments");
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, false, "s1 restores queued comments");
+      assert(elements["review-comments-count"].textContent.includes("(2)"));
+
+      // 3. Negative: user card / streaming / button / cross-card selections ignored; blank comment error; XSS textContent only; Escape order
+      const userCard = makeEl("div");
+      userCard.className = "msg-card msg-user";
+      const userBody = makeEl("div");
+      userBody.className = "msg-body";
+      const userText = { nodeType: 3, textContent: "User prompt text", parentNode: userBody };
+      userBody.appendChild(userText);
+      userCard.appendChild(userBody);
+      currentSelection = makeSelection("User prompt text", userText);
+      fireFeed("mouseup", { target: userBody });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "user card selection ignored");
+
+      const streamPre = makeEl("pre");
+      streamPre.className = "streaming-plain";
+      const streamText = { nodeType: 3, textContent: "Streaming text", parentNode: streamPre };
+      streamPre.appendChild(streamText);
+      bodyEl1.appendChild(streamPre);
+      currentSelection = makeSelection("Streaming text", streamText);
+      fireFeed("mouseup", { target: streamPre });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "streaming-plain selection ignored");
+      bodyEl1.removeChild(streamPre);
+
+      const btnEl = makeEl("button");
+      const btnText = { nodeType: 3, textContent: "Button text", parentNode: btnEl };
+      btnEl.appendChild(btnText);
+      bodyEl1.appendChild(btnEl);
+      currentSelection = makeSelection("Button text", btnText);
+      fireFeed("mouseup", { target: btnEl });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "BUTTON selection ignored");
+      bodyEl1.removeChild(btnEl);
+
+      const card2Body = msgCard2.querySelector(".msg-body");
+      const card2Text = { nodeType: 3, textContent: "Second card", parentNode: card2Body };
+      card2Body.appendChild(card2Text);
+      currentSelection = makeSelection("Cross card", mdTextNode, card2Text);
+      fireFeed("mouseup", { target: pEl });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "cross-card selection ignored");
+
+      // Blank comment error
+      currentSelection = makeSelection("<img src=x onerror=alert(1)>", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "   ";
+      elements["btn-selection-comment-save"].click();
+      assert.strictEqual(elements["selection-comment-error"].hidden, false, "blank comment shows error");
+      assert.strictEqual(elements["selection-comment-editor"].hidden, false, "editor stays open on blank comment");
+
+      // Escape closes selectionPopoverOpen BEFORE slash-menu
+      elements["slash-menu"].hidden = false;
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "1st Escape closes selection popover");
+      assert.strictEqual(elements["slash-menu"].hidden, false, "slash-menu stays open until next Escape");
+      elements["slash-menu"].hidden = true;
+
+      // XSS payload stored in textContent only (zero innerHTML writes)
+      currentSelection = makeSelection("<img src=x onerror=alert(1)>", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "<script>alert(1)</script>";
+      elements["btn-selection-comment-save"].click();
+      assert.strictEqual(innerHtmlWrites.length, 0, "no innerHTML writes in quote or comment tray");
+
+      // Remove the 3rd XSS comment so we test clean 2-comment submission
+      elements["review-comments-list"].children[2].children[0].children[1].children[2].click();
+      assert(elements["review-comments-count"].textContent.includes("(2)"));
+
+      // 4. Concurrency/Race: HTTP 500 restores comments for retry; 202 clears tray & storage; late cross-tab 202 does not clobber s2
+      nextPromptStatus = 500;
+      elements["chat-input"].value = "";
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault: () => {} }));
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, false, "500 error restores comments tray");
+      assert(elements["review-comments-count"].textContent.includes("(2)"));
+
+      // Happy submit with empty chat-input -> 202 Accepted
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault: () => {} }));
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      const sent = promptBodies[promptBodies.length - 1];
+      assert(sent.text.includes("### Manager Inline Review Comments"), "payload has review header");
+      assert(sent.text.includes("> **MANAGER REVIEW:** Split into two pure helpers"), "payload has 1st comment");
+      assert(sent.text.includes("> **MANAGER REVIEW:** Add WAL size metric"), "payload has 2nd comment");
+      assert(sent.text.includes("Fallback to legacy DB"), "payload has OpenUI quote");
+      assert.strictEqual(elements["review-comments-tray"].hidden, true, "202 hides tray");
+      assert.strictEqual(storage["bv_review_comments:s1"], undefined, "202 clears storage");
+
+      // Cross-tab late 202 from s1 does NOT clobber s2's active queued comments
+      elements["btn-send"].disabled = false;
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "Late s1 comment";
+      elements["btn-selection-comment-save"].click();
+      holdPromptResolve = "hold";
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault: () => {} }));
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      // Queue a comment on s2 while s1's POST is in flight
+      const s2Card = makeEl("div");
+      s2Card.className = "msg-card msg-assistant";
+      const s2Body = makeEl("div");
+      s2Body.className = "msg-body";
+      const s2Text = { nodeType: 3, textContent: "S2 assistant text", parentNode: s2Body };
+      s2Body.appendChild(s2Text);
+      s2Card.appendChild(s2Body);
+      elements["feed"].appendChild(s2Card);
+      currentSelection = makeSelection("S2 assistant text", s2Text);
+      fireFeed("mouseup", { target: s2Body });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "Keep s2 comment";
+      elements["btn-selection-comment-save"].click();
+      assert(elements["review-comments-count"].textContent.includes("(1)"));
+      holdPromptResolve();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, false, "late s1 202 did not clobber s2 tray");
+      assert(elements["review-comments-count"].textContent.includes("(1)"));
+      assert.strictEqual(storage["bv_review_comments:s1"], undefined, "s1 storage cleared on late 202");
+
+      // V2: Cross-tab HTTP 500 error isolation (s1 500 while viewing s2 must not leak s1 comments into s2)
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      elements["btn-send"].disabled = false;
+      currentSelection = makeSelection("Inline review target text", mdTextNode);
+      fireFeed("mouseup", { target: pEl });
+      elements["btn-selection-comment"].click();
+      elements["selection-comment-input"].value = "S1 500 isolated comment";
+      elements["btn-selection-comment-save"].click();
+      rejectPrompt500 = "hold";
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault: () => {} }));
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      // Clear s2's prior queued comment before s1 500 resolves
+      elements["btn-clear-review-comments"].click();
+      assert.strictEqual(elements["review-comments-tray"].hidden, true);
+      rejectPrompt500();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, true, "s1 500 did not leak comments into s2");
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, false, "s1 restores comment after switching back");
+
+      // Logout clears pendingComments, hides tray, closes popover
+      elements["btn-logout"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["review-comments-tray"].hidden, true, "logout hides review tray");
+      assert.strictEqual(elements["selection-comment-popover"].hidden, true, "logout closes selection popover");
     })().catch(err => { console.error(err); process.exit(1); });
     """
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)

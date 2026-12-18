@@ -1,0 +1,15 @@
+[Unit]
+Description=code-server (VS Code in the browser)
+Documentation=https://coder.com/docs/code-server
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/code-server
+Restart=always
+RestartSec=3
+Environment=XDG_CONFIG_HOME=%h/.config
+
+[Install]
+WantedBy=default.target

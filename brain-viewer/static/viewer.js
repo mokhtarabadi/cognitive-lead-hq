@@ -1,4 +1,4 @@
-/* Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+/* Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
    Multi-tab ACP Brain chat client: two-pane inbox, slow-network resilience, Light/Dark theme, telemetry, Markdown, OpenUI, Mermaid 12.4.1, and copyable XML. */
 (function () {
   "use strict";
@@ -16,6 +16,11 @@
   var THEME_STORAGE_KEY = "bv_theme";
   var FOCUS_STORAGE_KEY = "bv_focus_mode";
   var DRAFT_PREFIX = "bv_draft:";
+  var REVIEW_COMMENTS_PREFIX = "bv_review_comments:";
+  var MAX_REVIEW_COMMENTS_BYTES = 64 * 1024;
+  var MAX_COMMENT_QUOTE_CHARS = 1200;
+  var MAX_COMMENT_PREVIEW_CHARS = 160;
+  var MAX_QUEUED_COMMENTS = 25;
 
   var loginViewEl = document.getElementById("login-view");
   var viewerViewEl = document.getElementById("viewer-view");
@@ -43,6 +48,19 @@
   var focusRestoreBarEl = document.getElementById("focus-restore-bar");
   var btnExitFocusEl = document.getElementById("btn-exit-focus");
   var btnFocusFullscreenEl = document.getElementById("btn-focus-fullscreen");
+  var selectionPopoverEl = document.getElementById("selection-comment-popover");
+  var btnSelectionCommentEl = document.getElementById("btn-selection-comment");
+  var selectionEditorEl = document.getElementById("selection-comment-editor");
+  var selectionLocationEl = document.getElementById("selection-comment-location");
+  var selectionQuoteEl = document.getElementById("selection-comment-quote");
+  var selectionInputEl = document.getElementById("selection-comment-input");
+  var selectionErrorEl = document.getElementById("selection-comment-error");
+  var btnSelectionSaveEl = document.getElementById("btn-selection-comment-save");
+  var btnSelectionCancelEl = document.getElementById("btn-selection-comment-cancel");
+  var reviewCommentsTrayEl = document.getElementById("review-comments-tray");
+  var reviewCommentsCountEl = document.getElementById("review-comments-count");
+  var btnClearReviewCommentsEl = document.getElementById("btn-clear-review-comments");
+  var reviewCommentsListEl = document.getElementById("review-comments-list");
   var btnThemeToggleEl = document.getElementById("btn-theme-toggle");
   var btnLogoutEl = document.getElementById("btn-logout");
   var acpMetaBarEl = document.getElementById("acp-meta-bar");
@@ -97,6 +115,14 @@
   var swipeGesture = null;
   var suppressNextTabClick = false;
   var suppressClickTimer = null;
+  var pendingComments = [];
+  var commentCounter = 0;
+  var activeSelectionDraft = null;
+  var editingCommentId = null;
+  var selectionPopoverOpen = false;
+  var suppressPopoverOutsideClick = false;
+  var selectionDebounceTimer = null;
+  var commentJumpTimer = null;
   var sse = null;
   var streamingCard = null;
   var streamingPreEl = null;
@@ -531,6 +557,17 @@
     applyFocusMode(false, { ephemeral: true });
     exitBrowserFullscreen();
     setOpenActionSession(null);
+    closeSelectionPopover();
+    if (selectionDebounceTimer) {
+      clearTimeout(selectionDebounceTimer);
+      selectionDebounceTimer = null;
+    }
+    if (commentJumpTimer) {
+      clearTimeout(commentJumpTimer);
+      commentJumpTimer = null;
+    }
+    pendingComments = [];
+    renderReviewCommentsTray();
     swipeGesture = null;
     suppressNextTabClick = false;
     if (suppressClickTimer) {
@@ -620,6 +657,7 @@
       // Close any open drawers or popovers so no backdrop or menu stays stranded in focus mode.
       setMobileDrawer(false);
       setOpenActionSession(null);
+      closeSelectionPopover();
       hideSlashMenu();
     }
     if (focusRestoreBarEl) {
@@ -2093,6 +2131,8 @@
     setBusy(false);
     renderTabs();
     loadDraft(sessionId);
+    closeSelectionPopover();
+    loadReviewComments(sessionId);
     feedEl.replaceChildren();
     feedErrorEl.hidden = true;
     if (feedLoadingEl) feedLoadingEl.hidden = false;
@@ -2249,8 +2289,12 @@
     var originalPastes = pendingPastes.slice();
     var originalAttachments = pendingAttachments.slice();
     var originalVoiceClip = pendingVoiceClip;
+    var originalComments = pendingComments.slice();
     var text = originalDraft;
-    if (!text.trim() && !originalPastes.length && !originalAttachments.length && !originalVoiceClip) return;
+    if (!text.trim() && !originalPastes.length && !originalAttachments.length && !originalVoiceClip && !originalComments.length) return;
+    if (originalComments.length) {
+      text = formatReviewCommentsMarkdown(originalComments, text);
+    }
     if (originalVoiceClip && originalAttachments.length + 1 > 4) {
       showMediaError("Maximum of 4 media attachments per prompt.");
       return;
@@ -2273,10 +2317,13 @@
     function dispatchPrompt(attachments) {
       chatInputEl.value = "";
       hideSlashMenu();
+      closeSelectionPopover();
       pendingPastes = [];
       pendingAttachments = [];
+      pendingComments = [];
       autoResizeInput();
       renderPasteChips();
+      renderReviewCommentsTray();
       waitingEl.hidden = true;
       feedErrorEl.hidden = true;
 
@@ -2299,13 +2346,22 @@
         if (userCard.parentNode === feedEl) feedEl.removeChild(userCard);
         if (streamingCard && streamingCard.parentNode === feedEl) feedEl.removeChild(streamingCard);
         resetStreamingState();
-        if (!chatInputEl.value && !pendingPastes.length && !pendingAttachments.length) {
+        if (
+          activeSessionId === targetSessionId &&
+          !chatInputEl.value &&
+          !pendingPastes.length &&
+          !pendingAttachments.length &&
+          !pendingComments.length
+        ) {
           chatInputEl.value = originalDraft;
           pendingPastes = originalPastes.slice();
           pendingAttachments = originalAttachments.slice();
+          pendingComments = originalComments.slice();
           autoResizeInput();
           saveDraft(targetSessionId);
+          saveReviewComments(targetSessionId);
           renderPasteChips();
+          renderReviewCommentsTray();
         }
         if (originalVoiceClip) {
           pendingVoiceClip = originalVoiceClip;
@@ -2331,6 +2387,7 @@
           }
           // Only clear saved draft and revoke voice preview URL after 202 Accepted.
           clearDraft(targetSessionId);
+          clearReviewCommentsStorage(targetSessionId);
           if (originalVoiceClip) {
             revokeVoiceClipUrl(originalVoiceClip);
             // Only clear live tray state when this clip is still the active tray clip (prevents clobbering another tab's recording).
@@ -3116,7 +3173,563 @@
   document.addEventListener("fullscreenchange", handleFullscreenChange);
   document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
 
+  /** Build the per-session localStorage key for queued inline review comments. */
+  function reviewCommentsKey(sessionId) {
+    return REVIEW_COMMENTS_PREFIX + (sessionId || "__none__");
+  }
+
+  /** Persist queued inline review comments for a session, bounded by MAX_REVIEW_COMMENTS_BYTES. */
+  function saveReviewComments(sessionId) {
+    if (!sessionId) return;
+    var key = reviewCommentsKey(sessionId);
+    try {
+      if (!pendingComments.length) {
+        window.localStorage.removeItem(key);
+        return;
+      }
+      var serialized = JSON.stringify(pendingComments);
+      if (utf8Bytes(serialized) <= MAX_REVIEW_COMMENTS_BYTES) {
+        window.localStorage.setItem(key, serialized);
+      }
+    } catch (err) {
+      // Ignore storage quota errors cleanly.
+    }
+  }
+
+  /** Load queued inline review comments for a session from localStorage and render the tray. */
+  function loadReviewComments(sessionId) {
+    pendingComments = [];
+    if (!sessionId) {
+      renderReviewCommentsTray();
+      return;
+    }
+    try {
+      var raw = window.localStorage.getItem(reviewCommentsKey(sessionId));
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          pendingComments = parsed.slice(0, MAX_QUEUED_COMMENTS).filter(function (c) {
+            return c && typeof c.quote === "string" && typeof c.comment === "string";
+          });
+        }
+      }
+    } catch (err) {
+      pendingComments = [];
+    }
+    renderReviewCommentsTray();
+  }
+
+  /** Remove persisted inline review comments for a session from localStorage. */
+  function clearReviewCommentsStorage(sessionId) {
+    if (!sessionId) return;
+    try {
+      window.localStorage.removeItem(reviewCommentsKey(sessionId));
+    } catch (err) {
+      // Ignore storage cleanup errors cleanly.
+    }
+  }
+
+  /** Normalize a DOM Text or Element node to its nearest Element node. */
+  function asDomElement(node) {
+    var cur = node;
+    while (cur && cur.nodeType !== 1) {
+      cur = cur.parentNode;
+    }
+    return cur || null;
+  }
+
+  /** Return true if element carries the specified CSS class. */
+  function elHasClass(el, cls) {
+    return Boolean(el && el.classList && el.classList.contains(cls));
+  }
+
+  /** Walk up parentNode chain until predicate(el) matches or stopAt is reached. */
+  function findAncestorEl(node, predicate, stopAt) {
+    var cur = asDomElement(node);
+    while (cur && cur !== stopAt) {
+      if (predicate(cur)) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  /** Detect whether a selection sits in OpenUI, Code, or Markdown and extract a concise section label. */
+  function extractSelectionLocation(startEl, card, bodyEl) {
+    var openuiEl = findAncestorEl(startEl, function (el) { return elHasClass(el, "openui-body"); }, card);
+    if (openuiEl) {
+      var surface = findAncestorEl(startEl, function (el) { return elHasClass(el, "openui-surface"); }, openuiEl) || openuiEl;
+      var sectionEl = null;
+      var stepEl = findAncestorEl(startEl, function (el) { return elHasClass(el, "openui-step"); }, openuiEl);
+      if (stepEl && stepEl.querySelector) {
+        sectionEl = stepEl.querySelector("strong");
+      }
+      if (!sectionEl) {
+        var calloutEl = findAncestorEl(startEl, function (el) { return elHasClass(el, "openui-callout"); }, openuiEl);
+        if (calloutEl && calloutEl.querySelector) {
+          sectionEl = calloutEl.querySelector(".openui-callout-title");
+        }
+      }
+      if (!sectionEl) {
+        var kvEl = findAncestorEl(startEl, function (el) { return elHasClass(el, "openui-kv-card"); }, openuiEl);
+        if (kvEl && kvEl.querySelector) {
+          sectionEl = kvEl.querySelector(".label");
+        }
+      }
+      if (!sectionEl && surface.querySelector) {
+        sectionEl = surface.querySelector(".openui-title") || surface.querySelector("th");
+      }
+      var openuiSec = sectionEl && sectionEl.textContent ? String(sectionEl.textContent).trim().slice(0, 60) : "";
+      return { blockKind: "OpenUI", section: openuiSec };
+    }
+    var fenceEl = findAncestorEl(startEl, function (el) {
+      return elHasClass(el, "fence-block") || String(el.tagName || "").toUpperCase() === "PRE";
+    }, bodyEl);
+    if (fenceEl) {
+      var langEl = fenceEl.querySelector ? (fenceEl.querySelector(".fence-lang") || fenceEl.querySelector("summary")) : null;
+      var codeSec = langEl && langEl.textContent ? String(langEl.textContent).trim().slice(0, 40) : "";
+      return { blockKind: "Code", section: codeSec };
+    }
+    var mdEl = findAncestorEl(startEl, function (el) { return elHasClass(el, "md-body"); }, bodyEl) || bodyEl;
+    var headingText = "";
+    if (mdEl && mdEl.children) {
+      for (var i = 0; i < mdEl.children.length; i++) {
+        var child = mdEl.children[i];
+        var tag = String(child && child.tagName || "").toUpperCase();
+        if (/^H[1-6]$/.test(tag) && child.textContent) {
+          headingText = String(child.textContent).trim().slice(0, 60);
+        }
+        if (child === startEl || (typeof child.contains === "function" && child.contains(startEl))) {
+          break;
+        }
+      }
+    }
+    return { blockKind: "Markdown", section: headingText };
+  }
+
+  /** Format a human-readable location header from message sequence, block kind, and section. */
+  function formatCommentLocation(item) {
+    var parts = [];
+    if (item.msgSeq) parts.push("Msg #" + item.msgSeq);
+    parts.push(item.blockKind || "Markdown");
+    if (item.section) parts.push(item.section);
+    return parts.join(" · ");
+  }
+
+  /** Validate and extract an assistant-message selection suitable for inline review commenting. */
+  function extractAssistantSelection() {
+    if (!authenticated || !activeSessionId || !feedEl) return null;
+    var sel = window && typeof window.getSelection === "function" ? window.getSelection() : null;
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    var normalized = String(sel.toString() || "").replace(/\s+/g, " ").trim();
+    if (normalized.length < 2) return null;
+
+    var range = sel.getRangeAt(0);
+    if (!range) return null;
+    var startEl = asDomElement(range.startContainer);
+    var endEl = asDomElement(range.endContainer);
+    if (!startEl || !endEl) return null;
+
+    var isExcluded = function (el) {
+      var tag = String(el.tagName || "").toUpperCase();
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "BUTTON" ||
+        tag === "SELECT" ||
+        elHasClass(el, "streaming-plain") ||
+        elHasClass(el, "msg-toolbar")
+      );
+    };
+    if (findAncestorEl(startEl, isExcluded, feedEl) || findAncestorEl(endEl, isExcluded, feedEl)) {
+      return null;
+    }
+
+    var startCard = findAncestorEl(startEl, function (el) { return elHasClass(el, "msg-card"); }, feedEl);
+    var endCard = findAncestorEl(endEl, function (el) { return elHasClass(el, "msg-card"); }, feedEl);
+    if (!startCard || startCard !== endCard || !elHasClass(startCard, "msg-assistant")) {
+      return null;
+    }
+
+    var startBody = findAncestorEl(startEl, function (el) { return elHasClass(el, "msg-body"); }, startCard);
+    var endBody = findAncestorEl(endEl, function (el) { return elHasClass(el, "msg-body"); }, startCard);
+    if (!startBody || !endBody || startBody !== endBody) {
+      return null;
+    }
+
+    var quote = normalized.length > MAX_COMMENT_QUOTE_CHARS
+      ? normalized.slice(0, MAX_COMMENT_QUOTE_CHARS) + "..."
+      : normalized;
+    var loc = extractSelectionLocation(startEl, startCard, startBody);
+    var rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+    return {
+      messageId: startCard.dataset && startCard.dataset.messageId ? startCard.dataset.messageId : "",
+      msgSeq: startCard.dataset && startCard.dataset.createdSeq ? startCard.dataset.createdSeq : "",
+      blockKind: loc.blockKind,
+      section: loc.section,
+      quote: quote,
+      rect: rect,
+    };
+  }
+
+  /** Clamp and position the floating selection comment popover near the selection bounding rect. */
+  function positionCommentPopover(rect, isEditor) {
+    if (!selectionPopoverEl || !selectionPopoverEl.style) return;
+    var vw = window && typeof window.innerWidth === "number" ? window.innerWidth : 1024;
+    var vh = window && typeof window.innerHeight === "number" ? window.innerHeight : 768;
+    var popW = isEditor ? Math.min(360, Math.max(240, vw - 16)) : 112;
+    var popH = isEditor ? 280 : 56;
+    var left = rect && typeof rect.left === "number" ? rect.left : 24;
+    var top = rect && typeof rect.top === "number" ? rect.top - (isEditor ? 12 : 42) : 72;
+    if (top < 8) {
+      top = rect && typeof rect.bottom === "number" ? rect.bottom + 8 : 56;
+    }
+    var maxLeft = Math.max(8, vw - popW - 8);
+    var maxTop = Math.max(8, vh - popH - 8);
+    left = Math.max(8, Math.min(maxLeft, left));
+    top = Math.max(8, Math.min(maxTop, top));
+    selectionPopoverEl.style.left = Math.round(left) + "px";
+    selectionPopoverEl.style.top = Math.round(top) + "px";
+  }
+
+  /** Close the floating selection comment popover and reset transient editor state. */
+  function closeSelectionPopover() {
+    selectionPopoverOpen = false;
+    activeSelectionDraft = null;
+    editingCommentId = null;
+    suppressPopoverOutsideClick = false;
+    if (selectionErrorEl) {
+      selectionErrorEl.hidden = true;
+      selectionErrorEl.textContent = "";
+    }
+    if (selectionEditorEl) selectionEditorEl.hidden = true;
+    if (btnSelectionCommentEl) btnSelectionCommentEl.hidden = false;
+    if (selectionPopoverEl) selectionPopoverEl.hidden = true;
+  }
+
+  /** Open the compact floating Comment trigger pill for a valid assistant selection. */
+  function openSelectionTrigger(draft) {
+    if (!selectionPopoverEl || !draft) return;
+    activeSelectionDraft = draft;
+    editingCommentId = null;
+    selectionPopoverOpen = true;
+    if (btnSelectionCommentEl) btnSelectionCommentEl.hidden = false;
+    if (selectionEditorEl) selectionEditorEl.hidden = true;
+    if (selectionErrorEl) {
+      selectionErrorEl.hidden = true;
+      selectionErrorEl.textContent = "";
+    }
+    selectionPopoverEl.hidden = false;
+    positionCommentPopover(draft.rect, false);
+    // Prevent the trailing click event after drag-select mouseup from closing the popover immediately.
+    suppressPopoverOutsideClick = true;
+    setTimeout(function () {
+      suppressPopoverOutsideClick = false;
+    }, 0);
+  }
+
+  /** Open the inline comment editor inside the floating popover for adding or editing a comment. */
+  function openSelectionEditor(draft, existingComment) {
+    if (!selectionPopoverEl || !selectionEditorEl || !draft) return;
+    activeSelectionDraft = draft;
+    editingCommentId = existingComment ? existingComment.id : null;
+    selectionPopoverOpen = true;
+    if (btnSelectionCommentEl) btnSelectionCommentEl.hidden = true;
+    selectionEditorEl.hidden = false;
+    if (selectionLocationEl) selectionLocationEl.textContent = formatCommentLocation(draft);
+    if (selectionQuoteEl) selectionQuoteEl.textContent = draft.quote || "";
+    if (selectionInputEl) selectionInputEl.value = existingComment ? existingComment.comment : "";
+    if (selectionErrorEl) {
+      selectionErrorEl.hidden = true;
+      selectionErrorEl.textContent = "";
+    }
+    if (btnSelectionSaveEl) btnSelectionSaveEl.textContent = existingComment ? "Save" : "Add";
+    selectionPopoverEl.hidden = false;
+    positionCommentPopover(draft.rect, true);
+    if (selectionInputEl && typeof selectionInputEl.focus === "function") {
+      selectionInputEl.focus();
+    }
+  }
+
+  /** Validate and commit the active comment from the popover editor into the session review tray. */
+  function commitSelectionComment() {
+    if (!activeSelectionDraft || !selectionInputEl) return;
+    var text = String(selectionInputEl.value || "").trim();
+    if (!text) {
+      if (selectionErrorEl) {
+        selectionErrorEl.textContent = "Enter a comment before adding.";
+        selectionErrorEl.hidden = false;
+      }
+      return;
+    }
+    if (editingCommentId) {
+      var target = pendingComments.find(function (c) { return c.id === editingCommentId; });
+      if (target) {
+        target.comment = text;
+      }
+    } else {
+      if (pendingComments.length >= MAX_QUEUED_COMMENTS) {
+        if (selectionErrorEl) {
+          selectionErrorEl.textContent = "Maximum of " + MAX_QUEUED_COMMENTS + " queued comments reached.";
+          selectionErrorEl.hidden = false;
+        }
+        return;
+      }
+      commentCounter += 1;
+      pendingComments.push({
+        id: "rc-" + commentCounter,
+        messageId: activeSelectionDraft.messageId || "",
+        msgSeq: activeSelectionDraft.msgSeq || "",
+        blockKind: activeSelectionDraft.blockKind || "Markdown",
+        section: activeSelectionDraft.section || "",
+        quote: activeSelectionDraft.quote || "",
+        comment: text,
+      });
+    }
+    saveReviewComments(activeSessionId);
+    renderReviewCommentsTray();
+    try {
+      var sel = window && typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (sel && typeof sel.removeAllRanges === "function") sel.removeAllRanges();
+    } catch (err) {
+      // Ignore selection clearing errors in headless/VM contexts.
+    }
+    closeSelectionPopover();
+  }
+
+  /** Scroll to and briefly highlight the assistant message card associated with a queued comment. */
+  function jumpToCommentMessage(messageId, msgSeq) {
+    if (!feedEl || !feedEl.children) return;
+    var target = null;
+    for (var i = 0; i < feedEl.children.length; i++) {
+      var card = feedEl.children[i];
+      if (!card || !card.dataset) continue;
+      if (messageId && card.dataset.messageId === messageId) {
+        target = card;
+        break;
+      }
+      if (!messageId && msgSeq && String(card.dataset.createdSeq || "") === String(msgSeq)) {
+        target = card;
+        break;
+      }
+    }
+    if (!target) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (target.classList) {
+      target.classList.add("comment-jump-highlight");
+      if (commentJumpTimer) clearTimeout(commentJumpTimer);
+      commentJumpTimer = setTimeout(function () {
+        target.classList.remove("comment-jump-highlight");
+        commentJumpTimer = null;
+      }, 1200);
+    }
+  }
+
+  /** Render the composer review-comments tray exclusively via safe DOM nodes and textContent. */
+  function renderReviewCommentsTray() {
+    if (!reviewCommentsTrayEl || !reviewCommentsListEl || !reviewCommentsCountEl) return;
+    reviewCommentsListEl.replaceChildren();
+    if (!pendingComments.length) {
+      reviewCommentsTrayEl.hidden = true;
+      reviewCommentsCountEl.textContent = "Review comments (0)";
+      return;
+    }
+    reviewCommentsTrayEl.hidden = false;
+    reviewCommentsCountEl.textContent = "Review comments (" + pendingComments.length + ")";
+    pendingComments.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "review-comment-item";
+
+      var top = document.createElement("div");
+      top.className = "review-comment-item-top";
+
+      var loc = document.createElement("span");
+      loc.className = "review-comment-item-loc";
+      loc.textContent = formatCommentLocation(item);
+
+      var actions = document.createElement("div");
+      actions.className = "review-comment-item-actions";
+
+      var jumpBtn = document.createElement("button");
+      jumpBtn.type = "button";
+      jumpBtn.className = "review-comment-act-btn";
+      jumpBtn.textContent = "Jump";
+      jumpBtn.setAttribute("aria-label", "Jump to commented message");
+      jumpBtn.addEventListener("click", function () {
+        jumpToCommentMessage(item.messageId, item.msgSeq);
+      });
+
+      var editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "review-comment-act-btn";
+      editBtn.textContent = "Edit";
+      editBtn.setAttribute("aria-label", "Edit review comment");
+      editBtn.addEventListener("click", function (evt) {
+        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+        var rect = reviewCommentsTrayEl && typeof reviewCommentsTrayEl.getBoundingClientRect === "function"
+          ? reviewCommentsTrayEl.getBoundingClientRect()
+          : null;
+        openSelectionEditor(
+          {
+            messageId: item.messageId,
+            msgSeq: item.msgSeq,
+            blockKind: item.blockKind,
+            section: item.section,
+            quote: item.quote,
+            rect: rect,
+          },
+          item
+        );
+      });
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "review-comment-act-btn";
+      delBtn.textContent = "×";
+      delBtn.setAttribute("aria-label", "Remove review comment");
+      delBtn.addEventListener("click", function () {
+        if (editingCommentId === item.id) {
+          closeSelectionPopover();
+        }
+        pendingComments = pendingComments.filter(function (c) { return c.id !== item.id; });
+        saveReviewComments(activeSessionId);
+        renderReviewCommentsTray();
+      });
+
+      actions.appendChild(jumpBtn);
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+      top.appendChild(loc);
+      top.appendChild(actions);
+
+      var quoteEl = document.createElement("div");
+      quoteEl.className = "review-comment-item-quote";
+      quoteEl.textContent = item.quote.length > MAX_COMMENT_PREVIEW_CHARS
+        ? item.quote.slice(0, MAX_COMMENT_PREVIEW_CHARS) + "..."
+        : item.quote;
+
+      var bodyEl = document.createElement("div");
+      bodyEl.className = "review-comment-item-body";
+      bodyEl.textContent = item.comment;
+
+      row.appendChild(top);
+      row.appendChild(quoteEl);
+      row.appendChild(bodyEl);
+      reviewCommentsListEl.appendChild(row);
+    });
+  }
+
+  /** Format queued inline review comments plus optional composer notes into structured Brain feedback. */
+  function formatReviewCommentsMarkdown(comments, extraText) {
+    var lines = ["### Manager Inline Review Comments", ""];
+    comments.forEach(function (item, idx) {
+      var loc = formatCommentLocation(item);
+      var singleLineQuote = String(item.quote || "").replace(/\s+/g, " ").trim();
+      lines.push((idx + 1) + ". **Location:** " + loc);
+      lines.push('   > "' + singleLineQuote + '"');
+      lines.push("   > **MANAGER REVIEW:** " + String(item.comment || "").replace(/\r?\n/g, "\n   > "));
+      lines.push("");
+    });
+    var note = String(extraText || "").trim();
+    if (note) {
+      lines.push("### Additional Notes");
+      lines.push("");
+      lines.push(note);
+    }
+    return lines.join("\n").trim();
+  }
+
+  function handleSelectionEvaluation() {
+    if (selectionPopoverOpen && selectionEditorEl && !selectionEditorEl.hidden) {
+      return;
+    }
+    var draft = extractAssistantSelection();
+    if (draft) {
+      openSelectionTrigger(draft);
+    } else if (selectionPopoverOpen) {
+      closeSelectionPopover();
+    }
+  }
+
+  if (feedEl) {
+    feedEl.addEventListener("mouseup", handleSelectionEvaluation);
+    feedEl.addEventListener("keyup", function (evt) {
+      if (evt && (evt.shiftKey || (window && typeof window.getSelection === "function" && window.getSelection()))) {
+        handleSelectionEvaluation();
+      }
+    });
+  }
+
+  document.addEventListener("selectionchange", function () {
+    if (selectionPopoverOpen && selectionEditorEl && !selectionEditorEl.hidden) return;
+    if (selectionDebounceTimer) clearTimeout(selectionDebounceTimer);
+    selectionDebounceTimer = setTimeout(function () {
+      selectionDebounceTimer = null;
+      handleSelectionEvaluation();
+    }, 120);
+  });
+
+  if (btnSelectionCommentEl) {
+    btnSelectionCommentEl.addEventListener("click", function (evt) {
+      if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+      if (activeSelectionDraft) {
+        openSelectionEditor(activeSelectionDraft, null);
+      }
+    });
+  }
+
+  if (btnSelectionSaveEl) {
+    btnSelectionSaveEl.addEventListener("click", function (evt) {
+      if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+      commitSelectionComment();
+    });
+  }
+
+  if (btnSelectionCancelEl) {
+    btnSelectionCancelEl.addEventListener("click", function (evt) {
+      if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+      closeSelectionPopover();
+    });
+  }
+
+  if (selectionInputEl) {
+    selectionInputEl.addEventListener("keydown", function (evt) {
+      if (!evt) return;
+      if (evt.key === "Escape") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        closeSelectionPopover();
+      } else if (evt.key === "Enter" && !evt.shiftKey) {
+        evt.preventDefault();
+        commitSelectionComment();
+      }
+    });
+  }
+
+  if (btnClearReviewCommentsEl) {
+    btnClearReviewCommentsEl.addEventListener("click", function () {
+      if (editingCommentId) {
+        closeSelectionPopover();
+      }
+      pendingComments = [];
+      clearReviewCommentsStorage(activeSessionId);
+      renderReviewCommentsTray();
+    });
+  }
+
   document.addEventListener("click", function (evt) {
+    if (selectionPopoverOpen) {
+      if (suppressPopoverOutsideClick) {
+        suppressPopoverOutsideClick = false;
+      } else if (
+        selectionPopoverEl &&
+        typeof selectionPopoverEl.contains === "function" &&
+        !selectionPopoverEl.contains(evt && evt.target)
+      ) {
+        closeSelectionPopover();
+      }
+    }
     if (!openActionSessionId) return;
     var row = findSessionRowEl(evt && evt.target);
     if (!row || row.dataset.sessionId !== openActionSessionId) {
@@ -3140,7 +3753,11 @@
       return;
     }
     if (evt.key !== "Escape") return;
-    // Strict Escape unwind order: inline rename (stops propagation) -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    if (selectionPopoverOpen) {
+      closeSelectionPopover();
+      return;
+    }
     if (slashMenuEl && !slashMenuEl.hidden) {
       hideSlashMenu();
       return;

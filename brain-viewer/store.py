@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """SQLite WAL store for ACP Brain chat sessions, messages, paste metadata, and auth sessions."""
 
 from __future__ import annotations

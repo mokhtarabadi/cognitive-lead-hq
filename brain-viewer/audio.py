@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """Bounded async FFmpeg audio normalization for BrainViewer HTTP/ACP audio blocks.
 
 Converts browser MediaRecorder captures (typically audio/webm;codecs=opus,

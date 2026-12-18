@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """Loopback ACP stdio client bridge for zero-tool cognitive-brain harnesses."""
 
 from __future__ import annotations

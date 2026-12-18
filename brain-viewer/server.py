@@ -1,4 +1,4 @@
-# Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+# Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
 """Loopback ACP Brain chat bridge + authenticated web chat UI.
 
 Replaces the removed Brain Viewer MCP server. Speaks ACP JSON-RPC to zero-tool
@@ -220,10 +220,30 @@ class _SecurityHeadersMiddleware:
 
 
 def _default_db_path() -> Path:
-    return Path(
-        os.environ.get("BRAIN_VIEWER_DB")
-        or (Path.home() / ".local" / "state" / "mcp-brain-viewer" / "acp-chat.sqlite")
+    """Resolve SQLite state DB: explicit env -> canonical brain-viewer -> legacy mcp-brain-viewer fallback.
+
+    Preserves existing uncheckpointed WAL chat history under ~/.local/state/mcp-brain-viewer/
+    until the Manager performs the offline systemd + state-directory cutover.
+    """
+    override = (
+        os.environ.get("BRAIN_VIEWER_DB_PATH", "").strip()
+        or os.environ.get("BRAIN_VIEWER_DB", "").strip()
     )
+    if override:
+        return Path(override).expanduser()
+    xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
+    state_root = Path(xdg_state).expanduser() if xdg_state else (Path.home() / ".local" / "state")
+    canonical = state_root / "brain-viewer" / "acp-chat.sqlite"
+    if canonical.exists():
+        return canonical
+    legacy = state_root / "mcp-brain-viewer" / "acp-chat.sqlite"
+    if legacy.exists():
+        sys.stderr.write(
+            f"[brain-viewer] Notice: using legacy state DB at {legacy}; "
+            f"stop the unit and move {legacy.parent} -> {canonical.parent} to complete cutover.\n"
+        )
+        return legacy
+    return canonical
 
 
 def _default_users_path() -> Path:

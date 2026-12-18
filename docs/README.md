@@ -8,6 +8,9 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
 - `architecture.md` — Repository topology for Manual and Automatic modes and the prompt assembly pipeline.
+- `data_model.md` — Kanban task file schema, session transcripts, brain outputs, goal state, and memory shards.
+- `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
+- `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
 - `antigravity.md` — Antigravity as a Hands: plugin contents, native replacements for OpenCode plugins, install steps.
 - `cursor.md` — Cursor / Grok Build as a Hands: plugin bundle, `~/.cursor/` global setup, permissions, `grok` migration path.
 - `grok.md` — Grok Build Terminal UI (`grok`) as a Hands: `~/.grok/` config, `PreToolUse` ZAC hook, plain-Markdown rules, launcher wrapper.
@@ -19,12 +22,17 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `opencode-shell-strategy.md` — Shell execution strategy.
 - `services.md` — Service topology for MCP daemons.
 - `zed-acp.md` — Zed Editor over SSH Remote + persistent ACP daemons (`acp-opencode`, `acp-agy`, `acp-grok`) as the first-class Hands workspace.
+- `zen-bridge.md` — Loopback LiteLLM provider gateway (`zen-bridge.service`).
 - `setup.md` — Environment setup guide.
+- `kanban-board-manager-guide.md` — Manager guide for the Planner Kanban board and dashboard.
+- `kanban-policies.md` — Kanban lane rules, WIP limits, and capacity policies.
+- `planner-mcp-plan.md` — Architecture and roadmap for `mcp-planner-server`.
+- `web-shell.md` — Optional `ttyd` + `tmux` browser shell fallback (`web-shell.service`).
 - `telegram-setup.md` — Telegram sync setup.
 - `telegram-message-formatting.md` — Message formatting contract for the Telegram MCP (parse mode, length limit, ZWNJ, topic targeting).
 - `living-folder-docs-roadmap.md` — Rollout roadmap for Living Folder Docs.
 - `workflow-upgrade-v8.4.5.md` — Workflow upgrade notes.
-- `history/` — Per-milestone summaries (milestone-1 through milestone-23).
+- `history/` — Per-milestone summaries (milestone-1 through milestone-27).
 
 ## Key Risks & Invariants
 

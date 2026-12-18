@@ -183,3 +183,10 @@
 - **Decision:** Remove FastMCP and `/mcp` from `mcp-brain-viewer/server.py`, add `acp_bridge.py` (`agent-client-protocol`) spawning zero-tool `cognitive-brain` subprocesses (`agy`, `opencode`, `gemini`) with `mcp_servers=[]` and fail-closed `DeniedOutcome` permissions, dispatch turns asynchronously (`202 Accepted` + SSE `done`/`turn_error`), and convert `>= 4 KB` pastes into `Pasted file` chips + ACP `resource` blocks.
 - **Consequences:** `cognitive-brain` profiles carry zero tools and zero MCP servers across all harnesses; `agents/cognitive-executor.md` stays manual by default (or `brain_turn` in automatic mode).
 - **Rollback:** Restore `mcp-brain-viewer/` MCP server and `agents/cognitive-executor.md` headless section from git and regenerate harnesses.
+
+## [2026-12-18] ADR-027: `brain-viewer` Rename, `code-server` + Hands Workflow Docs, and SEO `README.md`
+
+- **Context:** After removing `/mcp` from BrainViewer and adding `code-server` + side-by-side Hands terminal workflows, the `mcp-brain-viewer/` name, `LLM.txt`, `docs/README.md`, `docs/services.md`, and root `README.md` needed to reflect the current architecture accurately without leaking local credentials.
+- **Decision:** Rename `mcp-brain-viewer` -> `brain-viewer` and `services/mcp-brain-viewer.service` -> `services/brain-viewer.service` (with WAL-safe legacy DB fallback), add `services/code-server.service` and `docs/code-server.md` using `<your-generated-password>` placeholders, sync `LLM.txt` (including `§7.9` for `code-server` and `brain-viewer.service` in `§7.5`), update `docs/services.md`, `docs/brain-viewer.md`, and `docs/README.md`, and rewrite root `README.md` into a concise, SEO-focused landing page while preserving all test-asserted anchors and keeping active empty Kanban/runtime directories untouched.
+- **Consequences:** Documentation, service units, and repository structure match the current Brain ACP Chat + `code-server`/Zed ACP workflows with zero real secrets and zero broken local links.
+- **Rollback:** Revert `README.md`, `LLM.txt`, `docs/`, and `services/code-server.service` changes and restore `mcp-brain-viewer` names.

@@ -6,7 +6,7 @@
     <title>Brain ACP Chat</title>
     <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/composer/theme.css" />
-    <link rel="stylesheet" href="/static/viewer.css?v=10" />
+    <link rel="stylesheet" href="/static/viewer.css?v=11" />
   </head>
   <body>
     <main class="app-root">
@@ -72,6 +72,41 @@
           >
             Fullscreen
           </button>
+        </div>
+
+        <div
+          id="selection-comment-popover"
+          class="selection-comment-popover"
+          role="dialog"
+          aria-label="Add review comment"
+          hidden
+        >
+          <button
+            type="button"
+            id="btn-selection-comment"
+            class="btn btn-sm btn-primary selection-comment-trigger"
+            aria-label="Add review comment on selection"
+          >
+            Comment
+          </button>
+          <div id="selection-comment-editor" class="selection-comment-editor" hidden>
+            <div class="selection-comment-meta">
+              <span id="selection-comment-location" class="selection-comment-location"></span>
+            </div>
+            <blockquote id="selection-comment-quote" class="selection-comment-quote"></blockquote>
+            <textarea
+              id="selection-comment-input"
+              class="selection-comment-input"
+              rows="2"
+              placeholder="Write review feedback on this snippet..."
+              aria-label="Review comment text"
+            ></textarea>
+            <div id="selection-comment-error" class="selection-comment-error" role="alert" hidden></div>
+            <div class="selection-comment-actions">
+              <button type="button" id="btn-selection-comment-cancel" class="btn btn-sm header-btn">Cancel</button>
+              <button type="button" id="btn-selection-comment-save" class="btn btn-sm btn-primary">Add</button>
+            </div>
+          </div>
         </div>
 
         <div class="chat-stage">
@@ -160,6 +195,19 @@
                 <button type="button" id="btn-voice-send" class="btn btn-sm btn-primary" hidden>Send voice</button>
               </div>
             </div>
+            <div id="review-comments-tray" class="review-comments-tray" aria-label="Queued review comments" hidden>
+              <div class="review-comments-header">
+                <span id="review-comments-count" class="review-comments-count" aria-live="polite">Review comments (0)</span>
+                <button
+                  type="button"
+                  id="btn-clear-review-comments"
+                  class="btn btn-sm header-btn review-comments-clear"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div id="review-comments-list" class="review-comments-list"></div>
+            </div>
             <div id="paste-chips" class="paste-chips" hidden></div>
             <input type="file" id="media-file-input" accept="image/*,audio/*" multiple hidden />
             <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
@@ -197,14 +245,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=10"></script>
-    <script src="/static/safe-markdown.js?v=10"></script>
-    <script src="/static/segmenter.js?v=10"></script>
+    <script src="/composer/openui-preview.js?v=11"></script>
+    <script src="/static/safe-markdown.js?v=11"></script>
+    <script src="/static/segmenter.js?v=11"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=10"></script>
+    <script src="/static/viewer.js?v=11"></script>
   </body>
 </html>

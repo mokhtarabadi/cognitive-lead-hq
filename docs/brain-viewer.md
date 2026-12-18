@@ -1,14 +1,27 @@
 # Brain ACP Chat Operator Guide
 
-`mcp-brain-viewer` serves the loopback ACP Brain chat bridge and authenticated multi-tab web UI on `127.0.0.1:8110` (replaces the removed Brain Viewer MCP server).
+`brain-viewer` serves the loopback ACP Brain chat bridge and authenticated multi-tab web UI on `127.0.0.1:8110` (replaces the removed Brain Viewer MCP server).
 
 ## Run
 
 ```bash
-uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python mcp-brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
+uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
 ```
 
-Production runs via `services/mcp-brain-viewer.service` (user unit). State lives at `~/.local/state/mcp-brain-viewer/acp-chat.sqlite`.
+Production runs via `services/brain-viewer.service` (user unit). Canonical state lives at `~/.local/state/brain-viewer/acp-chat.sqlite`. When only the legacy `~/.local/state/mcp-brain-viewer/acp-chat.sqlite` exists, `_default_db_path()` falls back to it automatically without dropping uncheckpointed WAL history.
+
+Offline host cutover for existing installations:
+
+```bash
+systemctl --user stop mcp-brain-viewer.service 2>/dev/null || true
+systemctl --user disable mcp-brain-viewer.service 2>/dev/null || true
+rm -f ~/.config/systemd/user/mcp-brain-viewer.service
+mkdir -p ~/.local/state
+mv ~/.local/state/mcp-brain-viewer ~/.local/state/brain-viewer
+cp services/brain-viewer.service ~/.config/systemd/user/brain-viewer.service
+systemctl --user daemon-reload
+systemctl --user enable --now brain-viewer.service
+```
 
 ## Auth & Security
 
@@ -19,15 +32,22 @@ Production runs via `services/mcp-brain-viewer.service` (user unit). State lives
 ## Voice Recording & FFmpeg Transcoding
 
 - **Browser capture (`#btn-record-voice`, `#voice-tray`):** Shown on sessions whose ACP harness advertises `prompt_capabilities.audio = true`. Requires HTTPS or `localhost` secure context (`navigator.mediaDevices.getUserMedia` + `MediaRecorder`), enforces a `3:00` (`180s`) clip ceiling and `10 MiB` cap, provides an inline `<audio controls>` `blob:` preview (`media-src 'self' blob:` CSP) with Delete/Cancel and retry-preserving `Send voice`, and releases `MediaStreamTrack`s and object URLs on stop, delete, tab switch, logout, and `202 Accepted`.
-- **Server normalization (`mcp-brain-viewer/audio.py`):** `POST /api/sessions/{id}/prompt` validates `audio/*` MIME codec parameters (`normalize_media_mime`), fast-fails when `prompt_capabilities.audio` is `false`, passes clean canonical uploads (`audio/wav`, `audio/mpeg`, `audio/ogg`, `audio/flac`, `audio/aac` with `transcode=False`) through untouched, and normalizes browser recordings via FFmpeg to `audio/wav` (24 kHz mono PCM16, default) or `audio/mpeg` (192 kbps MP3 when `BRAIN_VIEWER_AUDIO_FORMAT=mp3`).
+- **Server normalization (`brain-viewer/audio.py`):** `POST /api/sessions/{id}/prompt` validates `audio/*` MIME codec parameters (`normalize_media_mime`), fast-fails when `prompt_capabilities.audio` is `false`, passes clean canonical uploads (`audio/wav`, `audio/mpeg`, `audio/ogg`, `audio/flac`, `audio/aac` with `transcode=False`) through untouched, and normalizes browser recordings via FFmpeg to `audio/wav` (24 kHz mono PCM16, default) or `audio/mpeg` (192 kbps MP3 when `BRAIN_VIEWER_AUDIO_FORMAT=mp3`).
 - **Hardening & errors:** Uses `asyncio.create_subprocess_exec` (no `shell=True`) with `-protocol_whitelist file` and magic-byte container demuxer allowlisting (`detect_audio_demuxer`) before `-i`, `-map 0:a:0 -vn -sn -dn -t 200` anti-bomb cap, `15s` timeout + `SIGKILL`, `asyncio.Semaphore(2)`, and `TemporaryDirectory` cleanup. Override binary path with `BRAIN_VIEWER_FFMPEG`. Surfaces HTTP `503` (missing FFmpeg), `422` (unrecognized/corrupt audio), `504` (timeout), and `413` (`> 10.5 MB` output).
 
 ## Focus Mode, Fullscreen & Sidebar Actions
 
 - **Focus Mode (`#btn-focus-mode`, `Alt+Shift+F`):** Collapses `#inbox-sidebar`, `.app-header`, and `#acp-meta-bar` via `.chat-workspace.focus-mode`, expands `.feed` and `.composer-box` to `980px`, persists the preference in `localStorage` (`bv_focus_mode`), and keeps the floating `#focus-restore-bar` (`#btn-exit-focus`, `#btn-focus-fullscreen`) pinned at the top-end corner so controls are always reachable.
 - **Browser Fullscreen (`#btn-fullscreen-toggle`):** Pairs `.focus-mode` with `document.documentElement.requestFullscreen()` and syncs on `fullscreenchange`. If the Fullscreen API is unavailable or rejected, it falls back cleanly to CSS Focus Mode without throwing.
-- **Escape & Shortcuts:** `Alt+Shift+F` toggles Focus Mode while authenticated; `Escape` unwinds strictly in order: inline rename -> `#slash-menu` -> open sidebar row actions -> mobile sidebar drawer -> Focus Mode + Browser Fullscreen.
+- **Escape & Shortcuts:** `Alt+Shift+F` toggles Focus Mode while authenticated; `Escape` unwinds strictly in order: inline rename -> `#selection-comment-popover` -> `#slash-menu` -> open sidebar row actions -> mobile sidebar drawer -> Focus Mode + Browser Fullscreen.
 - **Swipe-to-Reveal & `⋯` Row Actions:** Each sidebar session row exposes a `⋯` (`.session-more-btn`) toggle and supports horizontal touch swipe-left (open) / swipe-right (close) with a vertical-scroll guard (`|dx| > |dy| * 1.2`) and single-open exclusivity.
+
+## Inline Selection Commenting (Markdown & OpenUI)
+
+- **Floating trigger (`#selection-comment-popover`):** Selecting `>= 2` characters inside any rendered assistant `.msg-body` (Markdown, OpenUI, or Code fences) opens a floating `Comment` pill clamped to the viewport. Selections inside `.msg-user`, `.streaming-plain`, interactive controls, or spanning multiple message cards are ignored.
+- **Location anchors & editor:** Clicking `Comment` opens `#selection-comment-editor` with the resolved location (`Msg #seq · OpenUI|Markdown|Code · <section>`), the quoted snippet (clipped at `1200` chars), and a comment textarea (`Enter` submits, `Shift+Enter` inserts newline, `Escape` closes).
+- **Review tray (`#review-comments-tray`):** Comments accumulate per session in `localStorage` (`bv_review_comments:<session_id>`, up to `25` items / `64 KiB`), with `Jump` (scrolls and highlights the target message card), `Edit`, `×`, and `Clear all`.
+- **Structured submission:** Submitting `#composer-form` formats queued comments into `### Manager Inline Review Comments` with `> **MANAGER REVIEW:**` lines (followed by `### Additional Notes` if composer text is present), restores comments on HTTP failure, and clears them on `202 Accepted`.
 
 ## Edge Routing
 

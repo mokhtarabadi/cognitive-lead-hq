@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=%h/cognitive-lead-hq
 Environment=PATH=%h/.local/bin:%h/.opencode/bin:%h/.nvm/versions/node/v26.13.1/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/home/mohammad/.local/bin/uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python mcp-brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
+ExecStart=%h/.local/bin/uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
 Restart=on-failure
 RestartSec=3
 

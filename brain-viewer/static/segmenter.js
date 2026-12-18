@@ -1,4 +1,4 @@
-/* Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+/* Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
    Browser twin of parser.segment_brain_output. Inner XML bytes stay unchanged. */
 (function (root, factory) {
   const api = factory();

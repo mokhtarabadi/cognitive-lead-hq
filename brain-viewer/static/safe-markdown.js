@@ -1,4 +1,4 @@
-/* Sibling Docs: mcp-brain-viewer/README.md | Decisions: mcp-brain-viewer/DECISIONS.md
+/* Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
    Escape-first Markdown renderer and an HTML allowlist for OpenUI output. */
 (function (root, factory) {
   const api = factory();

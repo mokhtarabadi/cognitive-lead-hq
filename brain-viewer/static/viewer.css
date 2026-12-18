@@ -1127,3 +1127,189 @@ a:focus-visible {
     transform: translateX(200px);
   }
 }
+
+.selection-comment-popover {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.5rem;
+  box-shadow: var(--bs-box-shadow-lg, 0 12px 30px rgba(0, 0, 0, 0.28));
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 0.35rem;
+  position: fixed;
+  z-index: 35;
+}
+
+.selection-comment-trigger {
+  border-radius: 999px;
+  font-size: 0.78rem;
+  min-height: 28px;
+  padding: 0.15rem 0.7rem;
+}
+
+.selection-comment-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: min(320px, calc(100vw - 32px));
+  padding: 0.25rem;
+}
+
+.selection-comment-meta {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.selection-comment-location {
+  color: var(--gd-accent, #5eead4);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.selection-comment-quote {
+  background: var(--gd-bg, #0b0e14);
+  border-inline-start: 2px solid var(--gd-accent, #5eead4);
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.78rem;
+  margin: 0;
+  max-height: 4.5rem;
+  overflow-y: auto;
+  padding: 0.3rem 0.5rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.selection-comment-input {
+  background: var(--gd-raised, #1b2430);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.375rem;
+  color: var(--gd-text, #e6ebf2);
+  font-family: inherit;
+  font-size: 0.85rem;
+  min-height: 54px;
+  padding: 0.4rem 0.55rem;
+  resize: vertical;
+  width: 100%;
+}
+
+.selection-comment-error {
+  color: var(--gd-danger, #f87171);
+  font-size: 0.76rem;
+}
+
+.selection-comment-actions {
+  display: flex;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
+.review-comments-tray {
+  background: var(--gd-raised, #1b2430);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.5rem;
+  margin-bottom: 0.45rem;
+  padding: 0.45rem 0.55rem;
+}
+
+.review-comments-header {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+
+.review-comments-count {
+  color: var(--gd-accent, #5eead4);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.review-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.review-comment-item {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.review-comment-item-top {
+  align-items: center;
+  display: flex;
+  gap: 0.35rem;
+  justify-content: space-between;
+}
+
+.review-comment-item-loc {
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-comment-item-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.2rem;
+}
+
+.review-comment-act-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.25rem;
+  color: var(--gd-muted, #8c99ab);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.72rem;
+  justify-content: center;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 0.35rem;
+}
+
+.review-comment-act-btn:hover {
+  border-color: var(--gd-accent, #5eead4);
+  color: var(--gd-accent, #5eead4);
+}
+
+.review-comment-item-quote {
+  border-inline-start: 2px solid var(--gd-accent, #5eead4);
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.75rem;
+  padding-inline-start: 0.45rem;
+  word-break: break-word;
+}
+
+.review-comment-item-body {
+  color: var(--gd-text, #e6ebf2);
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg-card.comment-jump-highlight {
+  outline: 2px solid var(--gd-accent, #5eead4);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .selection-comment-trigger,
+  .selection-comment-actions .btn,
+  .review-comments-clear,
+  .review-comment-act-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
