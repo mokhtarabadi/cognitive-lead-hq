@@ -789,6 +789,7 @@ def test_sse_stream_emits_retry_2000_hint(tmp_path):
 
 def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
     viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
     assert "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js" in index_html
     assert not (STATIC / "mermaid.min.js").exists()
@@ -811,6 +812,13 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'id="paste-chips"' in index_html
     assert "btn-record-voice" in index_html and "btn-record-voice" in viewer_js
     assert "voice-tray" in index_html and "voice-tray" in viewer_js
+    assert "btn-focus-mode" in index_html and "btn-focus-mode" in viewer_js
+    assert "btn-fullscreen-toggle" in index_html and "btn-fullscreen-toggle" in viewer_js
+    assert "focus-restore-bar" in index_html and "focus-restore-bar" in viewer_js
+    assert "btn-exit-focus" in index_html and "btn-exit-focus" in viewer_js
+    assert "session-more-btn" in viewer_js
+    assert "width: 196px" in viewer_css
+    assert "padding-top: 4.25rem" in viewer_css
     assert "Copy XML" in viewer_js
 
     node = shutil.which("node")
@@ -2845,6 +2853,8 @@ def test_node_viewer_js_voice_recording_preview_delete_send_and_races():
           toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
           contains: c => classes.has(c),
         },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
         appendChild: c => { c.parentNode = el; el.children.push(c); return c; },
         insertBefore: (c, ref) => { c.parentNode = el; const i = ref ? el.children.indexOf(ref) : -1; if (i >= 0) el.children.splice(i, 0, c); else el.children.push(c); return c; },
         replaceChild: (n, o) => { const i = el.children.indexOf(o); if (i !== -1) { el.children[i] = n; n.parentNode = el; o.parentNode = null; } return o; },
@@ -3274,6 +3284,397 @@ def test_node_viewer_js_voice_recording_preview_delete_send_and_races():
       elements["btn-logout"].click();
       for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
       assert.strictEqual(trackStops, stopsBeforeLogout + 1, "logout stops active microphone track");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
+    """Verify viewer.js Focus Mode, Fullscreen API + CSS fallback, swipe/more row actions, and Escape chain."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(idOrTag) {
+      const classes = new Set();
+      const listeners = {};
+      const attrs = {};
+      const el = {
+        id: idOrTag || "",
+        tagName: String(idOrTag || "").toUpperCase(),
+        hidden: false,
+        disabled: false,
+        value: "",
+        src: "",
+        textContent: "",
+        innerHTML: "",
+        tabIndex: 0,
+        scrollHeight: 20,
+        scrollTop: 0,
+        clientHeight: 200,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        attrs,
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+        appendChild: c => { c.parentNode = el; el.children.push(c); return c; },
+        insertBefore: (c, ref) => { c.parentNode = el; const i = ref ? el.children.indexOf(ref) : -1; if (i >= 0) el.children.splice(i, 0, c); else el.children.push(c); return c; },
+        replaceChild: (n, o) => { const i = el.children.indexOf(o); if (i !== -1) { el.children[i] = n; n.parentNode = el; o.parentNode = null; } return o; },
+        removeChild: c => { const i = el.children.indexOf(c); if (i !== -1) { el.children.splice(i, 1); c.parentNode = null; } return c; },
+        replaceChildren: (...nodes) => { el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        getAttribute: k => attrs[k] || null,
+        removeAttribute: attr => { delete attrs[attr]; if (attr === "src") el.src = ""; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        contains: () => false,
+        scrollIntoView: () => {},
+        focus: () => {},
+        pause: () => {},
+        click: () => { (listeners.click || []).forEach(fn => fn({ preventDefault: () => {}, stopPropagation: () => {} })); },
+      };
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+      "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title",
+      "session-search", "inbox-filters", "session-controls", "harness-select",
+      "btn-new-chat", "btn-empty-new-chat", "config-controls", "toggle-thoughts",
+      "conn-badge", "btn-theme-toggle", "btn-logout", "acp-meta-bar", "session-tabs",
+      "btn-focus-mode", "btn-fullscreen-toggle", "focus-restore-bar", "btn-exit-focus", "btn-focus-fullscreen",
+      "feed-viewport", "feed-loading", "feed-error", "feed-error-text", "btn-retry-load",
+      "waiting-state", "load-older-bar", "btn-load-older", "load-older-status",
+      "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot", "voice-status",
+      "voice-timer", "voice-preview-audio", "voice-meta", "btn-voice-stop", "btn-voice-cancel",
+      "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input",
+      "btn-attach-media", "btn-record-voice", "slash-menu", "chat-input", "composer-size",
+      "btn-slash-cmds", "btn-send", "btn-cancel"
+    ].forEach(id => { elements[id] = makeEl(id); });
+    elements["focus-restore-bar"].hidden = true;
+    elements["slash-menu"].hidden = true;
+
+    const storage = {};
+    const docListeners = {};
+    let fullscreenMode = "ok"; // "ok" | "reject" | "missing"
+    let requestFullscreenCalls = 0;
+    let exitFullscreenCalls = 0;
+    let holdFullscreen = false;
+    let resolvePendingFullscreen = null;
+    let deleteRequests = 0;
+
+    const sessionsData = [
+      { session_id: "s1", harness: "agy", title: "Alpha Chat", in_flight: false, pinned: false, archived: false, meta: {}, selected_config: {} },
+      { session_id: "s2", harness: "agy", title: "Beta Chat", in_flight: false, pinned: false, archived: false, meta: {}, selected_config: {} },
+    ];
+
+    let activeDoc = null;
+    const docObj = {
+      fullscreenElement: null,
+      documentElement: {
+        dir: "ltr",
+        setAttribute: () => {},
+        removeAttribute: () => {},
+        requestFullscreen: () => {
+          requestFullscreenCalls += 1;
+          if (fullscreenMode === "reject") return Promise.reject(new Error("Fullscreen denied"));
+          if (holdFullscreen) {
+            return new Promise(resolve => {
+              resolvePendingFullscreen = () => {
+                activeDoc.fullscreenElement = activeDoc.documentElement;
+                resolve();
+              };
+            });
+          }
+          activeDoc.fullscreenElement = activeDoc.documentElement;
+          return Promise.resolve();
+        },
+      },
+      exitFullscreen: () => {
+        exitFullscreenCalls += 1;
+        activeDoc.fullscreenElement = null;
+        return Promise.resolve();
+      },
+      hidden: false,
+      getElementById: id => elements[id] || makeEl(id),
+      createElement: tag => makeEl(tag),
+      createTextNode: text => ({ textContent: text, appendData: () => {} }),
+      addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+    };
+    activeDoc = docObj;
+
+    const sandbox = {
+      console,
+      Date,
+      document: docObj,
+      window: {
+        isSecureContext: true,
+        innerWidth: 700,
+        addEventListener: () => {},
+        localStorage: {
+          getItem: k => (k in storage ? storage[k] : null),
+          setItem: (k, v) => { storage[k] = String(v); },
+          removeItem: k => { delete storage[k]; },
+        },
+      },
+      navigator: {},
+      AbortController: class { abort() {} },
+      EventSource: class { close() {} },
+      TextEncoder: global.TextEncoder,
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+      fetch: (url, opts) => {
+        if (url === "/api/session") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        }
+        if (url === "/api/harnesses") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "agy" }] })) });
+        }
+        if (url === "/api/sessions") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: sessionsData })) });
+        }
+        if (url.startsWith("/api/sessions/s1") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessionsData[0], messages: [], has_more: false, oldest_seq: null, total_messages: 0 })) });
+        }
+        if (url.startsWith("/api/sessions/s2") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessionsData[1], messages: [], has_more: false, oldest_seq: null, total_messages: 0 })) });
+        }
+        if (url === "/api/logout") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        }
+        if (opts && opts.method === "DELETE") {
+          deleteRequests += 1;
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval: () => {},
+      requestAnimationFrame: fn => setTimeout(fn, 0),
+    };
+    sandbox.window.fetch = sandbox.fetch;
+    sandbox.window.document = docObj;
+
+    function fireDoc(ev, payload) {
+      (docListeners[ev] || []).forEach(fn => fn(payload));
+    }
+
+    function fireTabs(ev, payload) {
+      (elements["session-tabs"].listeners[ev] || []).forEach(fn => fn(payload));
+    }
+
+    (async () => {
+      const code = fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8");
+      vm.runInNewContext(code, sandbox);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+
+      // 1. Happy: Focus Mode toggle + persistence + Exit Focus
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false);
+      assert.strictEqual(elements["focus-restore-bar"].hidden, true);
+      elements["btn-focus-mode"].click();
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true, "focus-mode added");
+      assert.strictEqual(elements["focus-restore-bar"].hidden, false, "restore bar visible in focus mode");
+      assert.strictEqual(elements["btn-focus-mode"].getAttribute("aria-pressed"), "true");
+      assert.strictEqual(storage["bv_focus_mode"], "1");
+      elements["btn-exit-focus"].click();
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false);
+      assert.strictEqual(elements["focus-restore-bar"].hidden, true);
+      assert.strictEqual(storage["bv_focus_mode"], "0");
+
+      // Happy: Fullscreen toggle enters focus-mode + calls requestFullscreen, fullscreenchange exits focus-mode
+      elements["btn-fullscreen-toggle"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(requestFullscreenCalls, 1);
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true);
+      docObj.fullscreenElement = null;
+      fireDoc("fullscreenchange", {});
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false, "fullscreenchange exits focus-mode when FS initiated it");
+
+      // Happy: more button (⋯) single-open exclusivity + swipe-left/swipe-right
+      const row0 = elements["session-tabs"].children[0];
+      const row1 = elements["session-tabs"].children[1];
+      const more0 = row0.children[0].children[1];
+      const more1 = row1.children[0].children[1];
+      more0.click();
+      assert.strictEqual(row0.classList.contains("actions-open"), true);
+      assert.strictEqual(more0.getAttribute("aria-expanded"), "true");
+      assert.strictEqual(row0.children[1].children[0].tabIndex, 0);
+      more1.click();
+      assert.strictEqual(row0.classList.contains("actions-open"), false, "opening row 1 closes row 0");
+      assert.strictEqual(row1.classList.contains("actions-open"), true);
+      more1.click();
+      assert.strictEqual(row1.classList.contains("actions-open"), false);
+
+      // Swipe-left opens row 0, swipe-right closes row 0
+      fireTabs("touchstart", { touches: [{ clientX: 200, clientY: 50 }], target: row0.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 140, clientY: 54 }] });
+      assert.strictEqual(row0.classList.contains("actions-open"), true, "swipe-left opens row 0");
+      fireTabs("touchstart", { touches: [{ clientX: 140, clientY: 54 }], target: row0.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 190, clientY: 57 }] });
+      assert.strictEqual(row0.classList.contains("actions-open"), false, "swipe-right closes row 0");
+
+      // 2. Boundary: vertical scroll gesture (dx=-40, dy=55) must NOT open row actions
+      fireTabs("touchstart", { touches: [{ clientX: 200, clientY: 50 }], target: row0.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 160, clientY: 105 }] });
+      assert.strictEqual(row0.classList.contains("actions-open"), false, "vertical scroll does not open actions");
+
+      // Boundary: 1st Delete click keeps actions-open for 2nd confirmation click
+      more0.click();
+      assert.strictEqual(row0.classList.contains("actions-open"), true);
+      row0.children[1].children[3].click();
+      const row0AfterConfirm = elements["session-tabs"].children[0];
+      assert.strictEqual(row0AfterConfirm.classList.contains("actions-open"), true, "first delete click keeps tray open");
+      assert.strictEqual(row0AfterConfirm.children[1].children[3].textContent, "?");
+
+      // 3. Negative: requestFullscreen rejection falls back cleanly to CSS focus-mode
+      elements["btn-exit-focus"].click();
+      fullscreenMode = "reject";
+      elements["btn-fullscreen-toggle"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true, "CSS focus-mode stays active on FS rejection");
+      assert.strictEqual(elements["focus-restore-bar"].hidden, false);
+      elements["btn-exit-focus"].click();
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false);
+      fullscreenMode = "ok";
+
+      // Negative: Escape unwind priority: slash-menu -> row actions -> mobile drawer -> focus-mode
+      elements["btn-focus-mode"].click();
+      elements["viewer-view"].classList.add("sidebar-open");
+      const row0Cur = elements["session-tabs"].children[0];
+      row0Cur.children[0].children[1].click();
+      elements["slash-menu"].hidden = false;
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(elements["slash-menu"].hidden, true, "1st Escape closes slash-menu");
+      assert.strictEqual(row0Cur.classList.contains("actions-open"), true);
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(row0Cur.classList.contains("actions-open"), false, "2nd Escape closes row actions");
+      assert.strictEqual(elements["viewer-view"].classList.contains("sidebar-open"), true);
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(elements["viewer-view"].classList.contains("sidebar-open"), false, "3rd Escape closes mobile drawer");
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true);
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false, "4th Escape exits focus-mode");
+
+      // V1: Inline rename closes tray and resets tabIndex = -1 on all hidden action buttons
+      row0Cur.children[0].children[1].click();
+      assert.strictEqual(row0Cur.children[1].children[0].tabIndex, 0);
+      row0Cur.children[1].children[1].click();
+      assert.strictEqual(row0Cur.classList.contains("actions-open"), false, "rename closes actions-open");
+      assert.strictEqual(row0Cur.children[1].getAttribute("aria-hidden"), "true", "rename sets aria-hidden=true");
+      row0Cur.children[1].children.forEach(b => assert.strictEqual(b.tabIndex, -1, "rename resets action tabIndex=-1"));
+      // Cancel inline rename via Escape on input
+      const renameInput = row0Cur.children[0].children[0].children[0].children[0];
+      (renameInput.listeners.keydown || []).forEach(fn => fn({ key: "Escape", preventDefault: () => {}, stopPropagation: () => {} }));
+
+      // V3: Delete disarm on Escape + multi-touch and INPUT touch guard
+      const row0V3 = elements["session-tabs"].children[0];
+      row0V3.children[0].children[1].click();
+      row0V3.children[1].children[3].click();
+      const row0Armed = elements["session-tabs"].children[0];
+      assert.strictEqual(row0Armed.children[1].children[3].textContent, "?");
+      fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(row0Armed.classList.contains("actions-open"), false, "Escape closes armed delete tray");
+      assert.strictEqual(row0Armed.children[1].children[3].textContent, "×", "Escape disarms delete button");
+      row0Armed.children[0].children[1].click();
+      row0Armed.children[1].children[3].click();
+      const row0ReArmed = elements["session-tabs"].children[0];
+      assert.strictEqual(deleteRequests, 0, "re-arming delete does not fire DELETE");
+      assert.strictEqual(row0ReArmed.children[1].children[3].textContent, "?");
+      fireDoc("keydown", { key: "Escape" });
+
+      fireTabs("touchstart", { touches: [{ clientX: 200, clientY: 50 }, { clientX: 210, clientY: 50 }], target: row0ReArmed.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 120, clientY: 50 }] });
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), false, "multi-touch does not open actions");
+
+      fireTabs("touchstart", { touches: [{ clientX: 200, clientY: 50 }], target: { tagName: "INPUT", parentNode: row0ReArmed } });
+      fireTabs("touchend", { changedTouches: [{ clientX: 120, clientY: 50 }] });
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), false, "INPUT target swipe does not open actions");
+
+      // V5: Missing Fullscreen API fallback, Alt+Shift+F, outside click, RTL swipe
+      const savedReqFs = docObj.documentElement.requestFullscreen;
+      delete docObj.documentElement.requestFullscreen;
+      elements["btn-fullscreen-toggle"].click();
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true, "missing FS API falls back to CSS focus-mode");
+      assert.strictEqual(elements["focus-restore-bar"].hidden, false);
+      docObj.documentElement.requestFullscreen = savedReqFs;
+      elements["btn-exit-focus"].click();
+
+      fireDoc("keydown", { key: "f", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), true, "Alt+Shift+F enables focus-mode");
+      fireDoc("keydown", { key: "f", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false, "Alt+Shift+F disables focus-mode");
+
+      row0ReArmed.children[0].children[1].click();
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), true);
+      fireDoc("click", { target: elements["feed"] });
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), false, "outside click closes row actions");
+
+      docObj.documentElement.dir = "rtl";
+      fireTabs("touchstart", { touches: [{ clientX: 200, clientY: 50 }], target: row0ReArmed.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 260, clientY: 50 }] });
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), true, "RTL swipe-right opens actions");
+      fireTabs("touchstart", { touches: [{ clientX: 260, clientY: 50 }], target: row0ReArmed.children[0].children[0] });
+      fireTabs("touchend", { changedTouches: [{ clientX: 200, clientY: 50 }] });
+      assert.strictEqual(row0ReArmed.classList.contains("actions-open"), false, "RTL swipe-left closes actions");
+      docObj.documentElement.dir = "ltr";
+
+      // 4. Concurrency/Race: Focus Mode closes open mobile drawer; Logout cleans up Focus + Fullscreen + row actions
+      elements["viewer-view"].classList.add("sidebar-open");
+      elements["btn-focus-mode"].click();
+      assert.strictEqual(elements["viewer-view"].classList.contains("sidebar-open"), false, "focus-mode closes mobile drawer");
+      elements["btn-fullscreen-toggle"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      row0Cur.children[0].children[1].click();
+      const exitsBeforeLogout = exitFullscreenCalls;
+      elements["btn-logout"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["viewer-view"].classList.contains("focus-mode"), false, "logout exits focus-mode");
+      assert.strictEqual(elements["focus-restore-bar"].hidden, true, "logout hides restore bar");
+      assert.strictEqual(row0Cur.classList.contains("actions-open"), false, "logout closes row actions");
+      assert.strictEqual(exitFullscreenCalls, exitsBeforeLogout + 1, "logout exits browser fullscreen");
+      assert.strictEqual(storage["bv_focus_mode"], "1", "logout preserves persisted bv_focus_mode preference");
+
+      // Boundary: persisted bv_focus_mode="1" restores focus-mode on authenticated load
+      const elements2 = {};
+      Object.keys(elements).forEach(k => { elements2[k] = makeEl(k); });
+      elements2["focus-restore-bar"].hidden = true;
+      elements2["slash-menu"].hidden = true;
+      const docObj2 = Object.assign({}, docObj, { fullscreenElement: null, getElementById: id => elements2[id] || makeEl(id) });
+      activeDoc = docObj2;
+      const sandbox2 = Object.assign({}, sandbox, {
+        document: docObj2,
+        window: Object.assign({}, sandbox.window, { document: docObj2 }),
+      });
+      vm.runInNewContext(code, sandbox2);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements2["viewer-view"].classList.contains("focus-mode"), true, "persisted bv_focus_mode restores on load");
+
+      // V2: Pending requestFullscreen() + logout race exits fullscreen automatically on resolution
+      elements2["btn-exit-focus"].click();
+      holdFullscreen = true;
+      elements2["btn-fullscreen-toggle"].click();
+      elements2["btn-logout"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      fireDoc("keydown", { key: "f", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(elements2["viewer-view"].classList.contains("focus-mode"), false, "Alt+Shift+F ignored while logged out");
+      resolvePendingFullscreen();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(docObj2.fullscreenElement, null, "pending fullscreen exits automatically after logout");
     })().catch(err => { console.error(err); process.exit(1); });
     """
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)

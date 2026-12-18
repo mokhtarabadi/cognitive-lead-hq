@@ -14,6 +14,7 @@
   var THOUGHT_STORAGE_KEY = "bv_show_thoughts";
   var ACTIVE_SESSION_KEY = "bv_active_session";
   var THEME_STORAGE_KEY = "bv_theme";
+  var FOCUS_STORAGE_KEY = "bv_focus_mode";
   var DRAFT_PREFIX = "bv_draft:";
 
   var loginViewEl = document.getElementById("login-view");
@@ -37,6 +38,11 @@
   var configControlsEl = document.getElementById("config-controls");
   var toggleThoughtsEl = document.getElementById("toggle-thoughts");
   var connBadgeEl = document.getElementById("conn-badge");
+  var btnFocusModeEl = document.getElementById("btn-focus-mode");
+  var btnFullscreenToggleEl = document.getElementById("btn-fullscreen-toggle");
+  var focusRestoreBarEl = document.getElementById("focus-restore-bar");
+  var btnExitFocusEl = document.getElementById("btn-exit-focus");
+  var btnFocusFullscreenEl = document.getElementById("btn-focus-fullscreen");
   var btnThemeToggleEl = document.getElementById("btn-theme-toggle");
   var btnLogoutEl = document.getElementById("btn-logout");
   var acpMetaBarEl = document.getElementById("acp-meta-bar");
@@ -85,6 +91,12 @@
   var pasteCounter = 0;
   var showThoughts = false;
   var currentTheme = "dark";
+  var focusMode = false;
+  var focusEnteredByFullscreen = false;
+  var openActionSessionId = null;
+  var swipeGesture = null;
+  var suppressNextTabClick = false;
+  var suppressClickTimer = null;
   var sse = null;
   var streamingCard = null;
   var streamingPreEl = null;
@@ -515,6 +527,16 @@
     authenticated = false;
     closeSse();
     clearVoiceState();
+    focusEnteredByFullscreen = false;
+    applyFocusMode(false, { ephemeral: true });
+    exitBrowserFullscreen();
+    setOpenActionSession(null);
+    swipeGesture = null;
+    suppressNextTabClick = false;
+    if (suppressClickTimer) {
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = null;
+    }
     setBusy(false);
     resetStreamingState();
     resetHistoryWindow();
@@ -548,6 +570,140 @@
     sessionControlsEl.hidden = false;
     btnLogoutEl.hidden = false;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = false;
+    if (safeGet(FOCUS_STORAGE_KEY) === "1") {
+      applyFocusMode(true, { ephemeral: true });
+    } else {
+      syncFullscreenButtons();
+    }
+  }
+
+  /** Return true when the browser Fullscreen API currently has an active fullscreen element. */
+  function isBrowserFullscreen() {
+    return Boolean(document && (document.fullscreenElement || document.webkitFullscreenElement));
+  }
+
+  /** Sync Fullscreen toggle labels and aria-pressed state across header and floating restore pill. */
+  function syncFullscreenButtons() {
+    var isFs = isBrowserFullscreen();
+    if (btnFullscreenToggleEl) {
+      btnFullscreenToggleEl.textContent = isFs ? "Exit FS" : "Fullscreen";
+      btnFullscreenToggleEl.setAttribute("aria-pressed", isFs ? "true" : "false");
+      if (btnFullscreenToggleEl.classList) btnFullscreenToggleEl.classList.toggle("is-active", isFs);
+    }
+    if (btnFocusFullscreenEl) {
+      btnFocusFullscreenEl.textContent = isFs ? "Exit FS" : "Fullscreen";
+      btnFocusFullscreenEl.setAttribute("aria-pressed", isFs ? "true" : "false");
+      if (btnFocusFullscreenEl.classList) btnFocusFullscreenEl.classList.toggle("is-active", isFs);
+    }
+  }
+
+  /** Safely exit browser fullscreen without throwing when unsupported or not active. */
+  function exitBrowserFullscreen() {
+    if (!isBrowserFullscreen()) return;
+    var exitFn = document && (document.exitFullscreen || document.webkitExitFullscreen);
+    if (typeof exitFn !== "function") return;
+    try {
+      Promise.resolve(exitFn.call(document)).catch(function () {});
+    } catch (err) {
+      // Ignore fullscreen teardown errors in restricted browser contexts.
+    }
+  }
+
+  /** Enable or disable Focus Mode (collapsing sidebar, header, and meta bar with a floating restore pill). */
+  function applyFocusMode(enabled, opts) {
+    var next = Boolean(enabled) && authenticated;
+    focusMode = next;
+    if (viewerViewEl && viewerViewEl.classList) {
+      viewerViewEl.classList.toggle("focus-mode", next);
+    }
+    if (next) {
+      // Close any open drawers or popovers so no backdrop or menu stays stranded in focus mode.
+      setMobileDrawer(false);
+      setOpenActionSession(null);
+      hideSlashMenu();
+    }
+    if (focusRestoreBarEl) {
+      focusRestoreBarEl.hidden = !next;
+    }
+    if (btnFocusModeEl) {
+      btnFocusModeEl.setAttribute("aria-pressed", next ? "true" : "false");
+      if (btnFocusModeEl.classList) btnFocusModeEl.classList.toggle("is-active", next);
+    }
+    if (!opts || !opts.ephemeral) {
+      safeSet(FOCUS_STORAGE_KEY, next ? "1" : "0");
+    }
+    syncFullscreenButtons();
+  }
+
+  /** Exit Focus Mode and any active browser Fullscreen session cleanly. */
+  function exitFocusAndFullscreen() {
+    focusEnteredByFullscreen = false;
+    applyFocusMode(false);
+    exitBrowserFullscreen();
+  }
+
+  /** Toggle Browser Fullscreen paired with Focus Mode, falling back cleanly to CSS Focus Mode if blocked. */
+  function toggleFullscreenMode() {
+    if (!authenticated) return;
+    if (isBrowserFullscreen()) {
+      var restoreFocus = focusEnteredByFullscreen;
+      focusEnteredByFullscreen = false;
+      exitBrowserFullscreen();
+      if (restoreFocus) {
+        applyFocusMode(false, { ephemeral: true });
+      }
+      syncFullscreenButtons();
+      return;
+    }
+
+    var wasFocus = focusMode;
+    focusEnteredByFullscreen = !wasFocus;
+    applyFocusMode(true, { ephemeral: true });
+
+    var rootEl = document && document.documentElement;
+    var reqFn = rootEl && (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen);
+    if (typeof reqFn !== "function") {
+      // Graceful CSS fallback when browser Fullscreen API is absent (e.g. iOS Safari or headless).
+      focusEnteredByFullscreen = false;
+      syncFullscreenButtons();
+      return;
+    }
+    try {
+      Promise.resolve(reqFn.call(rootEl))
+        .then(function () {
+          // Guard against logout/401 occurring while requestFullscreen() was in flight.
+          if (!authenticated) {
+            focusEnteredByFullscreen = false;
+            exitBrowserFullscreen();
+            return;
+          }
+          syncFullscreenButtons();
+        })
+        .catch(function () {
+          // Graceful CSS fallback when requestFullscreen() is denied or sandboxed.
+          focusEnteredByFullscreen = false;
+          syncFullscreenButtons();
+        });
+    } catch (err) {
+      focusEnteredByFullscreen = false;
+      syncFullscreenButtons();
+    }
+  }
+
+  /** Keep Focus Mode and button labels synchronized when browser fullscreen exits via OS Esc or UI. */
+  function handleFullscreenChange() {
+    var isFs = isBrowserFullscreen();
+    if (isFs && !authenticated) {
+      focusEnteredByFullscreen = false;
+      exitBrowserFullscreen();
+      return;
+    }
+    if (!isFs && focusEnteredByFullscreen) {
+      focusEnteredByFullscreen = false;
+      applyFocusMode(false, { ephemeral: true });
+    } else {
+      syncFullscreenButtons();
+    }
   }
 
   function copyTextToClipboard(rawText) {
@@ -988,6 +1144,9 @@
     if (!activeChatTitleEl) return;
     var cur = sessions.find(function (s) { return s.session_id === activeSessionId; });
     activeChatTitleEl.textContent = cur ? cur.title : "";
+    if (viewerViewEl && viewerViewEl.classList) {
+      viewerViewEl.classList.toggle("has-active-title", Boolean(cur && cur.title));
+    }
   }
 
   function draftKey(sessionId) {
@@ -1161,6 +1320,63 @@
       });
   }
 
+  /** Walk up parentNode chain to locate the enclosing sidebar row carrying data-session-id. */
+  function findSessionRowEl(target) {
+    var cur = target;
+    while (cur && cur !== sessionTabsEl) {
+      if (cur.dataset && cur.dataset.sessionId) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  /** Apply single-open slide-out action tray state across rendered sidebar rows without rebuilding DOM. */
+  function setOpenActionSession(sessionId) {
+    openActionSessionId = sessionId || null;
+    // Cancel any armed 2-click delete confirmation when closing or switching away from that row.
+    if (confirmDeleteId && confirmDeleteId !== openActionSessionId) {
+      if (confirmDeleteTimer) {
+        clearTimeout(confirmDeleteTimer);
+        confirmDeleteTimer = null;
+      }
+      confirmDeleteId = null;
+    }
+    if (!sessionTabsEl || !sessionTabsEl.children) return;
+    Array.from(sessionTabsEl.children).forEach(function (row) {
+      var sid = row && row.dataset ? row.dataset.sessionId : "";
+      var isOpen = Boolean(openActionSessionId && sid === openActionSessionId);
+      if (row.classList) row.classList.toggle("actions-open", isOpen);
+      var wrap = row.children && row.children[0];
+      var moreBtn = wrap && wrap.children && wrap.children[1];
+      if (moreBtn && typeof moreBtn.setAttribute === "function") {
+        moreBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      }
+      var actions = row.children && row.children[1];
+      if (actions) {
+        if (typeof actions.setAttribute === "function") {
+          actions.setAttribute("aria-hidden", isOpen ? "false" : "true");
+        }
+        Array.from(actions.children || []).forEach(function (actBtn) {
+          actBtn.tabIndex = isOpen ? 0 : -1;
+        });
+        // Restore any disarmed delete button back to its default state without rebuilding DOM.
+        var delBtn = actions.children && actions.children[3];
+        if (delBtn && sid !== confirmDeleteId && delBtn.textContent === "?") {
+          delBtn.textContent = "×";
+          delBtn.title = "Delete chat";
+          if (delBtn.classList) {
+            delBtn.classList.remove("confirm-delete");
+            delBtn.classList.remove("confirming");
+          }
+          if (typeof delBtn.setAttribute === "function") {
+            var sessObj = sessions.find(function (s) { return s.session_id === sid; });
+            delBtn.setAttribute("aria-label", "Delete " + (sessObj ? sessObj.title : "chat"));
+          }
+        }
+      }
+    });
+  }
+
   function renderTabs() {
     sessionTabsEl.replaceChildren();
     var query = sessionSearchEl ? String(sessionSearchEl.value || "").trim().toLowerCase() : "";
@@ -1184,8 +1400,13 @@
       );
     });
     visible.forEach(function (sess) {
+      var isActionsOpen = openActionSessionId === sess.session_id;
       var row = document.createElement("div");
-      row.className = "session-tab-row" + (sess.session_id === activeSessionId ? " active" : "");
+      row.dataset.sessionId = sess.session_id;
+      row.className =
+        "session-tab-row" +
+        (sess.session_id === activeSessionId ? " active" : "") +
+        (isActionsOpen ? " actions-open" : "");
 
       var wrap = document.createElement("div");
       wrap.className = "session-tab" + (sess.session_id === activeSessionId ? " active" : "");
@@ -1229,12 +1450,30 @@
       btn.appendChild(metaEl);
 
       btn.addEventListener("click", function () {
+        if (suppressNextTabClick) {
+          suppressNextTabClick = false;
+          return;
+        }
+        setOpenActionSession(null);
         if (isMobileViewport()) setMobileDrawer(false);
         selectSession(sess.session_id);
       });
 
+      var moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "session-more-btn";
+      moreBtn.textContent = "⋯";
+      moreBtn.title = "Chat actions";
+      moreBtn.setAttribute("aria-label", "Actions for " + (sess.title || "chat"));
+      moreBtn.setAttribute("aria-expanded", isActionsOpen ? "true" : "false");
+      moreBtn.addEventListener("click", function (evt) {
+        evt.stopPropagation();
+        setOpenActionSession(openActionSessionId === sess.session_id ? null : sess.session_id);
+      });
+
       var actions = document.createElement("div");
       actions.className = "session-tab-actions";
+      actions.setAttribute("aria-hidden", isActionsOpen ? "false" : "true");
 
       var pinBtn = document.createElement("button");
       pinBtn.type = "button";
@@ -1242,8 +1481,10 @@
       pinBtn.title = sess.pinned ? "Unpin chat" : "Pin chat";
       pinBtn.setAttribute("aria-label", pinBtn.title);
       pinBtn.textContent = sess.pinned ? "★" : "☆";
+      pinBtn.tabIndex = isActionsOpen ? 0 : -1;
       pinBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
+        openActionSessionId = null;
         patchSession(sess.session_id, { pinned: !sess.pinned });
       });
 
@@ -1253,8 +1494,11 @@
       renameBtn.title = "Rename chat";
       renameBtn.setAttribute("aria-label", "Rename " + sess.title);
       renameBtn.textContent = "✎";
+      renameBtn.tabIndex = isActionsOpen ? 0 : -1;
       renameBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
+        // Close swipe tray in place so inline rename gets full row width and resets tabIndex without rebuilding DOM.
+        setOpenActionSession(null);
         if (titleEl.querySelector(".session-rename-input")) return;
         var input = document.createElement("input");
         input.type = "text";
@@ -1296,8 +1540,10 @@
       archBtn.title = sess.archived ? "Unarchive chat" : "Archive chat";
       archBtn.setAttribute("aria-label", archBtn.title);
       archBtn.textContent = sess.archived ? "↩" : "▤";
+      archBtn.tabIndex = isActionsOpen ? 0 : -1;
       archBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
+        openActionSessionId = null;
         patchSession(sess.session_id, { archived: !sess.archived });
       });
 
@@ -1308,6 +1554,7 @@
       closeBtn.setAttribute("aria-label", confirming ? "Confirm delete " + sess.title : "Delete " + sess.title);
       closeBtn.title = confirming ? "Click again to confirm delete" : "Delete chat";
       closeBtn.textContent = confirming ? "?" : "×";
+      closeBtn.tabIndex = isActionsOpen ? 0 : -1;
       closeBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
         if (confirmDeleteId === sess.session_id) {
@@ -1316,14 +1563,17 @@
             confirmDeleteTimer = null;
           }
           confirmDeleteId = null;
+          if (openActionSessionId === sess.session_id) openActionSessionId = null;
           deleteSession(sess.session_id);
         } else {
           if (confirmDeleteTimer) clearTimeout(confirmDeleteTimer);
           confirmDeleteId = sess.session_id;
+          openActionSessionId = sess.session_id;
           renderTabs();
           confirmDeleteTimer = setTimeout(function () {
             confirmDeleteId = null;
             confirmDeleteTimer = null;
+            if (openActionSessionId === sess.session_id) openActionSessionId = null;
             renderTabs();
           }, 3000);
         }
@@ -1334,6 +1584,7 @@
       actions.appendChild(archBtn);
       actions.appendChild(closeBtn);
       wrap.appendChild(btn);
+      wrap.appendChild(moreBtn);
       row.appendChild(wrap);
       row.appendChild(actions);
       sessionTabsEl.appendChild(row);
@@ -2784,9 +3035,126 @@
     });
   }
 
+  if (sessionTabsEl) {
+    sessionTabsEl.addEventListener(
+      "touchstart",
+      function (evt) {
+        if (!evt || !evt.touches || evt.touches.length !== 1) {
+          swipeGesture = null;
+          return;
+        }
+        if (evt.target && String(evt.target.tagName || "").toUpperCase() === "INPUT") {
+          swipeGesture = null;
+          return;
+        }
+        var row = findSessionRowEl(evt.target);
+        if (!row) return;
+        swipeGesture = {
+          sid: row.dataset.sessionId,
+          startX: evt.touches[0].clientX,
+          startY: evt.touches[0].clientY,
+        };
+      },
+      { passive: true }
+    );
+    sessionTabsEl.addEventListener(
+      "touchend",
+      function (evt) {
+        if (!swipeGesture || !evt || !evt.changedTouches || !evt.changedTouches.length) {
+          swipeGesture = null;
+          return;
+        }
+        var dx = evt.changedTouches[0].clientX - swipeGesture.startX;
+        var dy = evt.changedTouches[0].clientY - swipeGesture.startY;
+        var sid = swipeGesture.sid;
+        swipeGesture = null;
+        // Require horizontal dominance so vertical scrolling inside #session-tabs is never hijacked.
+        if (Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+        var isRtl = Boolean(document && document.documentElement && document.documentElement.dir === "rtl");
+        var openDelta = isRtl ? dx : -dx;
+        if (openDelta >= 36) {
+          suppressNextTabClick = true;
+          setOpenActionSession(sid);
+          if (suppressClickTimer) clearTimeout(suppressClickTimer);
+          suppressClickTimer = setTimeout(function () { suppressNextTabClick = false; suppressClickTimer = null; }, 120);
+        } else if (openDelta <= -28 && openActionSessionId === sid) {
+          suppressNextTabClick = true;
+          setOpenActionSession(null);
+          if (suppressClickTimer) clearTimeout(suppressClickTimer);
+          suppressClickTimer = setTimeout(function () { suppressNextTabClick = false; suppressClickTimer = null; }, 120);
+        }
+      },
+      { passive: true }
+    );
+    sessionTabsEl.addEventListener("touchcancel", function () {
+      swipeGesture = null;
+    });
+  }
+
+  if (btnFocusModeEl) {
+    btnFocusModeEl.addEventListener("click", function () {
+      focusEnteredByFullscreen = false;
+      applyFocusMode(!focusMode);
+    });
+  }
+  if (btnFullscreenToggleEl) {
+    btnFullscreenToggleEl.addEventListener("click", function () {
+      toggleFullscreenMode();
+    });
+  }
+  if (btnExitFocusEl) {
+    btnExitFocusEl.addEventListener("click", function () {
+      exitFocusAndFullscreen();
+    });
+  }
+  if (btnFocusFullscreenEl) {
+    btnFocusFullscreenEl.addEventListener("click", function () {
+      toggleFullscreenMode();
+    });
+  }
+
+  document.addEventListener("fullscreenchange", handleFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
+
+  document.addEventListener("click", function (evt) {
+    if (!openActionSessionId) return;
+    var row = findSessionRowEl(evt && evt.target);
+    if (!row || row.dataset.sessionId !== openActionSessionId) {
+      setOpenActionSession(null);
+    }
+  });
+
   document.addEventListener("keydown", function (evt) {
-    if (evt.key === "Escape" && viewerViewEl.classList.contains("sidebar-open")) {
+    if (!evt) return;
+    if (
+      authenticated &&
+      evt.altKey &&
+      evt.shiftKey &&
+      !evt.ctrlKey &&
+      !evt.metaKey &&
+      String(evt.key || "").toLowerCase() === "f"
+    ) {
+      evt.preventDefault();
+      focusEnteredByFullscreen = false;
+      applyFocusMode(!focusMode);
+      return;
+    }
+    if (evt.key !== "Escape") return;
+    // Strict Escape unwind order: inline rename (stops propagation) -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    if (slashMenuEl && !slashMenuEl.hidden) {
+      hideSlashMenu();
+      return;
+    }
+    if (openActionSessionId) {
+      setOpenActionSession(null);
+      return;
+    }
+    if (viewerViewEl && viewerViewEl.classList && viewerViewEl.classList.contains("sidebar-open")) {
       setMobileDrawer(false);
+      return;
+    }
+    if (focusMode) {
+      exitFocusAndFullscreen();
     }
   });
 

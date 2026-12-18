@@ -6,7 +6,7 @@
     <title>Brain ACP Chat</title>
     <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/composer/theme.css" />
-    <link rel="stylesheet" href="/static/viewer.css?v=9" />
+    <link rel="stylesheet" href="/static/viewer.css?v=10" />
   </head>
   <body>
     <main class="app-root">
@@ -52,6 +52,28 @@
         </aside>
         <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
+        <div id="focus-restore-bar" class="focus-restore-bar" role="toolbar" aria-label="Focus mode controls" hidden>
+          <button
+            type="button"
+            id="btn-exit-focus"
+            class="btn btn-sm header-btn"
+            title="Restore sidebar and header controls (Esc)"
+            aria-label="Restore header and sidebar"
+          >
+            Show controls
+          </button>
+          <button
+            type="button"
+            id="btn-focus-fullscreen"
+            class="btn btn-sm header-btn"
+            title="Toggle browser fullscreen"
+            aria-label="Toggle browser fullscreen"
+            aria-pressed="false"
+          >
+            Fullscreen
+          </button>
+        </div>
+
         <div class="chat-stage">
           <header class="app-header">
             <button
@@ -75,6 +97,26 @@
             </div>
             <span id="conn-badge" class="badge badge-idle" aria-live="polite">Offline</span>
             <div class="header-actions">
+              <button
+                type="button"
+                id="btn-focus-mode"
+                class="btn btn-sm header-btn"
+                title="Collapse surrounding controls (Alt+Shift+F)"
+                aria-label="Toggle focus mode"
+                aria-pressed="false"
+              >
+                Focus
+              </button>
+              <button
+                type="button"
+                id="btn-fullscreen-toggle"
+                class="btn btn-sm header-btn"
+                title="Toggle fullscreen focus mode"
+                aria-label="Toggle fullscreen mode"
+                aria-pressed="false"
+              >
+                Fullscreen
+              </button>
               <button type="button" id="btn-theme-toggle" class="btn btn-sm header-btn" aria-label="Switch color theme">Light</button>
               <button type="button" id="btn-logout" class="btn btn-sm header-btn" hidden>Logout</button>
             </div>
@@ -155,14 +197,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=9"></script>
-    <script src="/static/safe-markdown.js?v=9"></script>
-    <script src="/static/segmenter.js?v=9"></script>
+    <script src="/composer/openui-preview.js?v=10"></script>
+    <script src="/static/safe-markdown.js?v=10"></script>
+    <script src="/static/segmenter.js?v=10"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=9"></script>
+    <script src="/static/viewer.js?v=10"></script>
   </body>
 </html>
