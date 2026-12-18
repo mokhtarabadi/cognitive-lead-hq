@@ -822,7 +822,17 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert "review-comments-tray" in index_html and "review-comments-tray" in viewer_js
     assert "review-comments-list" in index_html and "review-comments-list" in viewer_js
     assert "btn-clear-review-comments" in index_html and "btn-clear-review-comments" in viewer_js
-    assert "?v=11" in index_html
+    assert "?v=12" in index_html
+    assert 'rel="preconnect" href="https://fonts.googleapis.com"' in index_html
+    assert 'rel="preconnect" href="https://fonts.gstatic.com" crossorigin' in index_html
+    assert "https://fonts.googleapis.com/css2?" in index_html
+    assert "family=Inter:wght@400;500;600;700" in index_html
+    assert "family=JetBrains+Mono:wght@400;500;600" in index_html
+    assert "family=Vazirmatn:wght@400;500;600;700" in index_html
+    assert "display=swap" in index_html
+    assert "/composer/theme.css?v=12" in index_html
+    assert "/static/viewer.css?v=12" in index_html
+    assert "/static/viewer.js?v=12" in index_html
     assert "width: 196px" in viewer_css
     assert "padding-top: 4.25rem" in viewer_css
     assert "Copy XML" in viewer_js
@@ -4294,3 +4304,35 @@ def test_node_viewer_js_inline_selection_comments():
     """
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_google_fonts_csp_and_theme_tokens_light_dark(tmp_path):
+    """Verify Google Fonts CSP headers, DESIGN.md typography, and Dark/Light theme.css + viewer.css tokens."""
+    app, _users, _fake_conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app) as client:
+        resp = client.get("/api/health")
+        assert resp.status_code == 200
+        csp = resp.headers.get("content-security-policy", "")
+        assert "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" in csp
+        assert "font-src 'self' data: https://fonts.gstatic.com" in csp
+        assert "script-src 'self' https://cdn.jsdelivr.net" in csp
+        assert "connect-src 'self'" in csp
+        assert "frame-ancestors 'none'" in csp
+
+    design_md = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
+    for font_name in ("Inter", "Vazirmatn", "JetBrains Mono"):
+        assert font_name in design_md
+
+    theme_css = (ROOT / "tools" / "prompt-composer" / "theme.css").read_text(encoding="utf-8")
+    assert "--gd-sans:" in theme_css
+    assert "--gd-mono:" in theme_css
+    dark_block = theme_css.split('[data-bs-theme="dark"]', 1)[1].split('[data-bs-theme="light"]', 1)[0]
+    light_block = theme_css.split('[data-bs-theme="light"]', 1)[1].split("}", 1)[0]
+    for block in (dark_block, light_block):
+        assert "--bs-body-font-family: var(--gd-sans);" in block
+        assert "--bs-font-monospace: var(--gd-mono);" in block
+
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+    assert "--gd-font-mono" not in viewer_css
+    assert "--gd-sans" in viewer_css
+    assert "--gd-mono" in viewer_css

@@ -66,7 +66,7 @@ All surfaces support both `[data-bs-theme="dark"]` (above) and `[data-bs-theme="
 
 ### Hierarchy & Weights
 
-- **UI family:** `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`.
+- **UI family:** `"Inter", "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` — Latin prose/UI (`Inter`) with Persian/Arabic RTL fallback (`Vazirmatn`) and system fallbacks.
 - **Data family:** `"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` — ids, paths, diffs, counts, timestamps, code.
 - **Display 28px / 700 / -0.02em** — page title only (`Planner`, `Prompt Composer`).
 - **Section 20px / 600 / -0.01em** — section headers.
@@ -76,6 +76,7 @@ All surfaces support both `[data-bs-theme="dark"]` (above) and `[data-bs-theme="
 - **Mono 12.5px / 400** — identifiers, hashes, diff lines.
 
 Weights are 400, 500, 600, 700 only. No 800+, no italics except empty-state copy.
+- **Webfont loading:** BrainViewer loads `Inter` (`400;500;600;700`), `Vazirmatn` (`400;500;600;700`), and `JetBrains Mono` (`400;500;600`) from Google Fonts v2 with `display=swap` so offline/air-gapped browsers fall back immediately with zero FOIT.
 
 ### Spacing Principles
 

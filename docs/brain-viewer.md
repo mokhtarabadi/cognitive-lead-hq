@@ -52,3 +52,8 @@ systemctl --user enable --now brain-viewer.service
 ## Edge Routing
 
 `brain.surfshield.org` proxies to `127.0.0.1:8110`. `/mcp` is removed (`404`).
+
+## Typography & CSP
+
+- **Webfonts (`display=swap`):** `brain-viewer/static/index.html` (`?v=12`) loads `Inter` (`400;500;600;700`), `Vazirmatn` (`400;500;600;700` for Persian/RTL), and `JetBrains Mono` (`400;500;600`) from Google Fonts v2, matching `DESIGN.md` and `tools/prompt-composer/theme.css` (`--gd-sans` / `--gd-mono` across Dark and Light themes).
+- **CSP allowlist (`brain-viewer/server.py`):** `_CSP` permits `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com` and `font-src 'self' data: https://fonts.gstatic.com`, while keeping `script-src 'self' https://cdn.jsdelivr.net`, `connect-src 'self'`, and `frame-ancestors 'none'`.

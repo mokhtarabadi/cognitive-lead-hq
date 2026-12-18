@@ -36,3 +36,10 @@
 - **Decision:** Ship `acp-opencode.service`, `acp-agy.service`, and `acp-grok.service` as `systemd --user` units with `%h/`-pathed `ExecStart` (`%h/.config/opencode/scripts/acp-hands.sh serve <cli>`), `Restart=always`, and zero secrets. The wrapper serves `agy` as `agy acp --agent cognitive-executor` and only appends `--dangerously-skip-permissions` when `ACP_AGY_SKIP_PERMISSIONS=1` is explicitly set; `grok` is served with `--always-approve --no-auto-update` so the ZAC-gated tool flow stays non-interactive while background updates cannot corrupt stdout JSON-RPC.
 - **Consequences:** The three units install with the same one-pass provisioning as the MCP singletons; sockets stay `0600` inside a `0700` runtime dir, so unattended session persistence costs no network exposure. Antigravity permission prompts inside Zed resolve through the settings.json allow/ask/deny rules instead of a blanket skip. The units are inert until deployed and enabled in the later global-sync wave step.
 - **Rollback:** Remove the three `acp-*.service` repo files (and their installed copies when deployed); Zed launches each CLI directly over stdio again and sessions die on SSH disconnect.
+
+## [2026-12-18] ADR-005: `KillMode=mixed` and `TimeoutStopSec=15` for ACP Daemon Units
+
+- **Context:** Systemd's default `KillMode=control-group` and `TimeoutStopSec=90s` caused `systemctl --user stop` on `acp-agy.service` and `acp-grok.service` to hang for 90 seconds before sending `SIGKILL`, marking stopped units as `failed`.
+- **Decision:** Set `KillMode=mixed` and `TimeoutStopSec=15` across all five `services/acp-{opencode,agy,grok,cursor,gemini}.service` units so systemd sends `SIGTERM` to the main `acp_daemon.py` process (allowing its process-group teardown to run cleanly) and caps stop escalation at 15 seconds.
+- **Consequences:** `systemctl --user stop` and `restart` complete within seconds without 90-second hangs, and any lingering cgroup processes are cleaned up at 15 seconds.
+- **Rollback:** Remove `KillMode=mixed` and `TimeoutStopSec=15` from `services/acp-*.service` and reload systemd.

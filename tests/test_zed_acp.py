@@ -266,6 +266,8 @@ def test_systemd_units_and_zed_template_contract():
         body = unit.read_text(encoding="utf-8")
         assert f"acp-hands.sh serve {name}" in body
         assert "Restart=always" in body
+        assert "KillMode=mixed" in body
+        assert "TimeoutStopSec=15" in body
         assert "%h/" in body
         assert "/home/" not in body, f"hardcoded home path in {unit.name}"
         if name == "agy":
@@ -701,3 +703,141 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
     for doc_name in ("docs/cursor.md", "docs/grok.md"):
         doc_text = (REPO / doc_name).read_text(encoding="utf-8")
         assert "26 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 26 HQ + `cognitive-executor`"
+
+
+def test_acp_daemon_default_targets_and_clean_shutdown_matrix(tmp_path):
+    """Verify 5-target DEFAULT_TARGETS and clean/bounded SIGTERM shutdown across 4 QA categories."""
+    import importlib.util
+    import signal
+
+    spec = importlib.util.spec_from_file_location("_acp_daemon_mod", DAEMON)
+    assert spec and spec.loader
+    acp_daemon = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(acp_daemon)
+
+    # 1. Happy: 5-target default status
+    assert acp_daemon.DEFAULT_TARGETS == ("opencode", "agy", "grok", "cursor", "gemini")
+
+    runtime_dir = _short_runtime_dir()
+    env = dict(os.environ, ACP_DAEMON_RUNTIME_DIR=str(runtime_dir))
+
+    def _wait_sock(sock_path: Path) -> None:
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if sock_path.exists():
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"Socket not created: {sock_path}")
+
+    try:
+        # 2. Concurrency/Race: SIGTERM with live attached client + child exiting 143 on SIGTERM
+        sigterm_child = tmp_path / "sigterm_143.py"
+        sigterm_child.write_text(
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))\n"
+            "while True:\n"
+            "    time.sleep(0.1)\n",
+            encoding="utf-8",
+        )
+        daemon1 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "serve", "sigterm_test", "--", sys.executable, str(sigterm_child)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        attach1 = None
+        try:
+            sock1 = runtime_dir / "sigterm_test.sock"
+            _wait_sock(sock1)
+            attach1 = subprocess.Popen(
+                [sys.executable, str(DAEMON), "attach", "sigterm_test"],
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            time.sleep(0.2)
+            daemon1.send_signal(signal.SIGTERM)
+            assert daemon1.wait(timeout=4.0) == 0
+            assert not sock1.exists()
+        finally:
+            if attach1 is not None and attach1.poll() is None:
+                attach1.kill()
+            if daemon1.poll() is None:
+                daemon1.kill()
+
+        # 3. Boundary: stubborn child ignoring SIGTERM + spawned grandchild killed via process group
+        pid_file = tmp_path / "grandchild.pid"
+        stubborn_child = tmp_path / "stubborn_child.py"
+        stubborn_child.write_text(
+            "import signal, subprocess, sys, time\n"
+            "from pathlib import Path\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "gc = subprocess.Popen([sys.executable, '-c', 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'])\n"
+            f"Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8')\n"
+            "while True:\n"
+            "    time.sleep(0.1)\n",
+            encoding="utf-8",
+        )
+        env_short = dict(env, ACP_DAEMON_STOP_GRACE_SECONDS="0.5")
+        daemon2 = subprocess.Popen(
+            [sys.executable, str(DAEMON), "serve", "stubborn_test", "--", sys.executable, str(stubborn_child)],
+            env=env_short,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        gc_pid = None
+        try:
+            sock2 = runtime_dir / "stubborn_test.sock"
+            _wait_sock(sock2)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and not pid_file.exists():
+                time.sleep(0.05)
+            assert pid_file.exists()
+            gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            daemon2.send_signal(signal.SIGTERM)
+            assert daemon2.wait(timeout=5.0) == 0
+            assert not sock2.exists()
+            kill_deadline = time.monotonic() + 1.0
+            while time.monotonic() < kill_deadline:
+                try:
+                    os.kill(gc_pid, 0)
+                    time.sleep(0.05)
+                except ProcessLookupError:
+                    break
+            with pytest.raises(ProcessLookupError):
+                os.kill(gc_pid, 0)
+        finally:
+            if gc_pid is not None:
+                try:
+                    os.kill(gc_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if daemon2.poll() is None:
+                daemon2.kill()
+
+        # 4. Negative: unexpected child crash returns 1
+        daemon3 = subprocess.Popen(
+            [
+                sys.executable,
+                str(DAEMON),
+                "serve",
+                "crash_test",
+                "--",
+                sys.executable,
+                "-c",
+                "import sys, time; time.sleep(0.2); sys.exit(42)",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            assert daemon3.wait(timeout=4.0) == 1
+        finally:
+            if daemon3.poll() is None:
+                daemon3.kill()
+    finally:
+        for p in runtime_dir.glob("*"):
+            p.unlink(missing_ok=True)
+        runtime_dir.rmdir()

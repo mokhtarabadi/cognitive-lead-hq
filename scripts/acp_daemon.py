@@ -2,9 +2,9 @@
 # Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
 """Persistent Unix-socket multiplexer daemon for ACP v1 stdio agents.
 
-Keeps one long-lived ACP agent child process (OpenCode, Antigravity, or Grok
-Build) alive behind a user-private (0600) Unix domain socket so SSH drops or
-laptop sleep in Zed Remote SSH never kill an in-flight task.
+Keeps one long-lived ACP agent child process (OpenCode, Antigravity, Grok
+Build, Cursor, or Gemini CLI) alive behind a user-private (0600) Unix domain
+socket so SSH drops or laptop sleep in Zed Remote SSH never kill an in-flight task.
 
 Subcommands:
     serve <name> -- <cmd...>   Run the persistent daemon for one ACP agent.
@@ -31,7 +31,40 @@ from typing import Any
 # Large NDJSON line cap (16 MiB) so big tool-diff updates never trip StreamReader.
 MAX_LINE_BYTES = 16 * 1024 * 1024
 DEFAULT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
-DEFAULT_TARGETS = ("opencode", "agy", "grok")
+DEFAULT_TARGETS = ("opencode", "agy", "grok", "cursor", "gemini")
+DEFAULT_STOP_GRACE_SECONDS = 5.0
+
+
+def stop_grace_seconds() -> float:
+    """Return bounded child SIGTERM grace timeout before escalating to SIGKILL."""
+    raw = (os.environ.get("ACP_DAEMON_STOP_GRACE_SECONDS") or "").strip()
+    if not raw:
+        return DEFAULT_STOP_GRACE_SECONDS
+    try:
+        val = float(raw)
+    except ValueError:
+        return DEFAULT_STOP_GRACE_SECONDS
+    return max(0.2, min(30.0, val))
+
+
+def _signal_child_group(child: asyncio.subprocess.Process, sig: int) -> None:
+    """Signal the child process group on POSIX so grandchildren stop with the agent."""
+    pid = child.pid
+    if os.name == "posix" and pid:
+        try:
+            os.killpg(pid, sig)
+            return
+        except ProcessLookupError:
+            return
+        except (PermissionError, OSError):
+            pass
+    try:
+        if sig == signal.SIGKILL:
+            child.kill()
+        else:
+            child.terminate()
+    except ProcessLookupError:
+        pass
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # Strip desktop-only client callbacks so server-side CLIs use native local tools
 # and never stall waiting on a disconnected remote desktop GUI.
@@ -114,6 +147,8 @@ class ACPDaemon:
         self.child: asyncio.subprocess.Process | None = None
         self.server: asyncio.AbstractServer | None = None
         self.shutdown_event = asyncio.Event()
+        self._requested_shutdown = False
+        self._client_writers: set[asyncio.StreamWriter] = set()
         self.started_at = time.time()
 
         # Single active ACP client connection (control connections never touch this).
@@ -395,6 +430,11 @@ class ACPDaemon:
         self.client_gen += 1
         return self.client_gen
 
+    def _request_shutdown(self) -> None:
+        """Record an intentional stop request (SIGTERM, SIGINT, or _acpmux/stop) and wake run()."""
+        self._requested_shutdown = True
+        self.shutdown_event.set()
+
     def _release_active_client(self, writer: asyncio.StreamWriter) -> None:
         """Detach writer without stopping the child or cancelling in-flight prompts."""
         if self.active_writer is writer:
@@ -408,6 +448,7 @@ class ACPDaemon:
     ) -> None:
         """Serve one Unix-socket connection (either control command or ACP client)."""
         claimed_gen: int | None = None
+        self._client_writers.add(writer)
         try:
             while True:
                 raw = await reader.readline()
@@ -442,7 +483,11 @@ class ACPDaemon:
                             writer,
                             {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True}},
                         )
-                        self.shutdown_event.set()
+                        try:
+                            await writer.drain()
+                        except OSError:
+                            pass
+                        self._request_shutdown()
                     else:
                         await self._write_client_obj(
                             writer,
@@ -498,6 +543,7 @@ class ACPDaemon:
                     # Client->child notification (for example session/cancel).
                     await self._write_child(msg)
         finally:
+            self._client_writers.discard(writer)
             if claimed_gen is not None:
                 self._release_active_client(writer)
             try:
@@ -558,6 +604,7 @@ class ACPDaemon:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             limit=MAX_LINE_BYTES,
+            start_new_session=(os.name == "posix"),
         )
 
         # Bind with restrictive umask so no world-readable window exists.
@@ -572,36 +619,59 @@ class ACPDaemon:
 
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, self.shutdown_event.set)
+            loop.add_signal_handler(sig, self._request_shutdown)
 
         stdout_task = asyncio.create_task(self._pump_child_stdout())
         stderr_task = asyncio.create_task(self._pump_child_stderr())
 
         await self.shutdown_event.wait()
 
-        # Graceful teardown: stop accepting new sockets, close active client, stop child.
+        # Graceful teardown: stop accepting new connections and close every open client
+        # BEFORE server.wait_closed() so Python 3.12+ never deadlocks on active sockets.
         if self.server is not None:
             self.server.close()
-            await self.server.wait_closed()
-        if self.active_writer is not None:
+        writers_to_close = list(self._client_writers)
+        if self.active_writer is not None and self.active_writer not in writers_to_close:
+            writers_to_close.append(self.active_writer)
+        for client_writer in writers_to_close:
             try:
-                self.active_writer.close()
+                client_writer.close()
             except OSError:
                 pass
-        if self.child is not None and self.child.returncode is None:
-            self.child.terminate()
+        if self.server is not None:
             try:
-                await asyncio.wait_for(self.child.wait(), timeout=5.0)
+                await asyncio.wait_for(self.server.wait_closed(), timeout=2.0)
             except asyncio.TimeoutError:
-                self.child.kill()
-                await self.child.wait()
+                if hasattr(self.server, "abort_clients"):
+                    self.server.abort_clients()
+
+        if self.child is not None:
+            # Deliver clean EOF to stdio ACP agents before signalling the process group.
+            if self.child.stdin is not None:
+                try:
+                    self.child.stdin.close()
+                except OSError:
+                    pass
+            if self.child.returncode is None:
+                _signal_child_group(self.child, signal.SIGTERM)
+                try:
+                    await asyncio.wait_for(self.child.wait(), timeout=stop_grace_seconds())
+                except asyncio.TimeoutError:
+                    _signal_child_group(self.child, signal.SIGKILL)
+                    try:
+                        await asyncio.wait_for(self.child.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        pass
 
         for task in (stdout_task, stderr_task):
             task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(stdout_task, stderr_task, return_exceptions=True),
+                timeout=2.0,
+            )
+        except asyncio.TimeoutError:
+            pass
 
         if self.sock_path.exists():
             try:
@@ -609,11 +679,11 @@ class ACPDaemon:
             except OSError:
                 pass
 
-        return (
-            0
-            if (self.child is None or self.child.returncode in (0, -signal.SIGTERM))
-            else 1
-        )
+        # Intentional stop (SIGTERM, SIGINT, or _acpmux/stop) always exits 0 so systemd
+        # does not mark cleanly stopped daemons as failed when CLI children exit 143/1.
+        if self._requested_shutdown:
+            return 0
+        return 0 if (self.child is None or self.child.returncode == 0) else 1
 
 
 async def run_attach(name: str) -> int:

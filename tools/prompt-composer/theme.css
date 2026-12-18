@@ -14,7 +14,11 @@
   --gd-warning: #fbbf24;
   --gd-danger: #f87171;
   --gd-info: #7dd3fc;
+  --gd-sans: "Inter", "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --gd-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bs-body-font-family: var(--gd-sans);
+  --bs-body-font-size: 14px;
+  --bs-font-monospace: var(--gd-mono);
 }
 
 [data-bs-theme="dark"] {
@@ -34,7 +38,7 @@
   --bs-info: var(--gd-info);
   --bs-link-color: var(--gd-accent);
   --bs-link-hover-color: var(--gd-accent-hover);
-  --bs-body-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --bs-body-font-family: var(--gd-sans);
   --bs-body-font-size: 14px;
   --bs-font-monospace: var(--gd-mono);
   --bs-border-radius-sm: 4px;
@@ -77,6 +81,9 @@
   --bs-info: var(--gd-info);
   --bs-link-color: var(--gd-accent);
   --bs-link-hover-color: var(--gd-accent-hover);
+  --bs-body-font-family: var(--gd-sans);
+  --bs-body-font-size: 14px;
+  --bs-font-monospace: var(--gd-mono);
   --bs-focus-ring-color: rgba(15, 118, 110, 0.35);
   --bs-box-shadow-lg: 0 18px 40px rgba(17, 24, 39, 0.14);
 }

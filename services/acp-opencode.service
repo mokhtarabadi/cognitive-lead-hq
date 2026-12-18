@@ -8,6 +8,8 @@ Type=simple
 ExecStart=%h/.config/opencode/scripts/acp-hands.sh serve opencode
 Restart=always
 RestartSec=3
+KillMode=mixed
+TimeoutStopSec=15
 
 [Install]
 WantedBy=default.target
