@@ -11,7 +11,7 @@
       "task"
     ]
   },
-  "last_processed_message_id": 627,
+  "last_processed_message_id": 830,
   "processed_ids": [
     458,
     465,
@@ -134,7 +134,13 @@
     624,
     625,
     626,
-    627
+    627,
+    628,
+    629,
+    630,
+    631,
+    829,
+    830
   ],
   "sync_registry": {
     "466": {
@@ -265,6 +271,20 @@
       "type": "BUG",
       "status": "closed",
       "closed_at": "2026-09-29"
+    },
+    "829": {
+      "task_file": "tasks/completed/486-brainviewer-fullscreen-and-collapsible-chrome.md",
+      "gh_issue": "https://github.com/mokhtarabadi/cognitive-lead-hq/issues/37",
+      "type": "TASK",
+      "status": "closed",
+      "closed_at": "2026-12-18"
+    },
+    "830": {
+      "task_file": "tasks/completed/487-brainviewer-voice-recording-ffmpeg-http.md",
+      "gh_issue": "https://github.com/mokhtarabadi/cognitive-lead-hq/issues/38",
+      "type": "TASK",
+      "status": "closed",
+      "closed_at": "2026-12-18"
     }
   }
 }
