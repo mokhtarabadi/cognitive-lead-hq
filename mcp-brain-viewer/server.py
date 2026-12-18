@@ -33,6 +33,7 @@ from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from acp_bridge import AcpBridgeManager, _extract_selected_config
+from audio import AudioTranscodeError, AudioTranscoder, normalize_media_mime
 from auth import LoginRateLimiter, UserStore, hash_session_token
 from clock import Clock, SystemClock
 from hub import ViewerHub
@@ -55,6 +56,7 @@ _CSP = (
     "script-src 'self' https://cdn.jsdelivr.net; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
+    "media-src 'self' blob:; "
     "font-src 'self' data:; "
     "connect-src 'self'; "
     "base-uri 'none'; "
@@ -150,11 +152,14 @@ def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | Non
         if not isinstance(raw_kind, str) or not isinstance(raw_mime, str) or not isinstance(raw_b64, str):
             return None
         kind = raw_kind.strip().lower()
-        mime_type = raw_mime.strip().lower()
+        mime_type = normalize_media_mime(kind, raw_mime)
         data_b64 = raw_b64.strip()
         if kind not in ("image", "audio"):
             return None
-        if not mime_type.startswith(f"{kind}/") or len(mime_type) > 128 or any(ch.isspace() for ch in mime_type):
+        if mime_type is None:
+            return None
+        raw_transcode = item.get("transcode", False)
+        if not isinstance(raw_transcode, bool):
             return None
         if not data_b64 or len(data_b64) > MAX_ATTACHMENT_B64_CHARS:
             return None
@@ -176,6 +181,7 @@ def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | Non
                 "mime_type": mime_type,
                 "data_b64": data_b64,
                 "bytes": len(decoded),
+                "transcode": raw_transcode,
             }
         )
     return out
@@ -235,6 +241,7 @@ def create_app(
     secure_cookies: bool = False,
     workspace_root: Path | None = None,
     bridge: AcpBridgeManager | None = None,
+    audio_transcoder: AudioTranscoder | None = None,
 ) -> Starlette:
     """Build the Starlette ACP Brain chat application."""
     live_clock = clock or SystemClock()
@@ -244,6 +251,7 @@ def create_app(
     hub = ViewerHub()
     repo_root = (workspace_root or _REPO_ROOT).resolve()
     acp_bridge = bridge or AcpBridgeManager(workspace_root=repo_root, publish_fn=hub.publish)
+    transcoder = audio_transcoder or AudioTranscoder()
     active_turns: dict[str, asyncio.Task] = {}
 
     def _current_user(request: Request) -> str | None:
@@ -592,6 +600,34 @@ def create_app(
         if not user_text.strip() and not pastes and not attachments:
             return JSONResponse({"error": "empty prompt"}, status_code=400)
 
+        # Fast-fail before transcoding or DB persistence when session capabilities explicitly forbid media.
+        live_meta = acp_bridge.get_session_meta(sid)
+        merged_meta = {**(sess.get("meta") or {}), **live_meta}
+        known_caps = merged_meta.get("prompt_capabilities")
+        if isinstance(known_caps, dict):
+            if any(a["kind"] == "audio" for a in attachments) and known_caps.get("audio") is False:
+                return JSONResponse(
+                    {"error": "Active ACP harness does not support audio attachments."},
+                    status_code=400,
+                )
+            if any(a["kind"] == "image" for a in attachments) and known_caps.get("image") is False:
+                return JSONResponse(
+                    {"error": "Active ACP harness does not support image attachments."},
+                    status_code=400,
+                )
+
+        # Normalize browser recordings and non-canonical audio containers via FFmpeg before persisting.
+        normalized_attachments: list[dict[str, Any]] = []
+        for att in attachments:
+            if att["kind"] == "audio" and transcoder.needs_transcode(att):
+                try:
+                    normalized_attachments.append(await transcoder.transcode_attachment(att))
+                except AudioTranscodeError as exc:
+                    return JSONResponse({"error": exc.message}, status_code=exc.status_code)
+            else:
+                normalized_attachments.append({k: v for k, v in att.items() if k != "transcode"})
+        attachments = normalized_attachments
+
         stored_chips = list(pastes) + [
             {"id": a["id"], "name": f"[{a['kind']}] {a['name']}", "bytes": a["bytes"], "preview": a["mime_type"]}
             for a in attachments
@@ -833,6 +869,7 @@ def create_app(
     app.state.acp_bridge = acp_bridge
     app.state.user_store = user_store
     app.state.active_turns = active_turns
+    app.state.audio_transcoder = transcoder
     app.add_middleware(_SecurityHeadersMiddleware)
     return app
 

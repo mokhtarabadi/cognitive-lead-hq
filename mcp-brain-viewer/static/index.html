@@ -6,7 +6,7 @@
     <title>Brain ACP Chat</title>
     <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
     <link rel="stylesheet" href="/composer/theme.css" />
-    <link rel="stylesheet" href="/static/viewer.css?v=8" />
+    <link rel="stylesheet" href="/static/viewer.css?v=9" />
   </head>
   <body>
     <main class="app-root">
@@ -103,6 +103,21 @@
           </div>
 
           <form id="composer-form" class="composer-box">
+            <div id="voice-tray" class="voice-tray" hidden>
+              <div class="voice-tray-main">
+                <span id="voice-rec-dot" class="voice-rec-dot" aria-hidden="true" hidden></span>
+                <span id="voice-status" class="voice-status" aria-live="polite"></span>
+                <span id="voice-timer" class="voice-timer" hidden>00:00 / 03:00</span>
+                <audio id="voice-preview-audio" class="voice-preview-audio" controls preload="metadata" hidden></audio>
+                <span id="voice-meta" class="voice-meta" hidden></span>
+              </div>
+              <div class="voice-tray-actions">
+                <button type="button" id="btn-voice-stop" class="btn btn-sm btn-primary" hidden>Stop</button>
+                <button type="button" id="btn-voice-cancel" class="btn btn-sm header-btn" hidden>Cancel</button>
+                <button type="button" id="btn-voice-delete" class="btn btn-sm header-btn voice-delete-btn" hidden>Delete</button>
+                <button type="button" id="btn-voice-send" class="btn btn-sm btn-primary" hidden>Send voice</button>
+              </div>
+            </div>
             <div id="paste-chips" class="paste-chips" hidden></div>
             <input type="file" id="media-file-input" accept="image/*,audio/*" multiple hidden />
             <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
@@ -120,6 +135,16 @@
               <span id="composer-size" class="composer-size"></span>
               <div class="composer-buttons">
                 <button type="button" id="btn-attach-media" class="btn btn-sm header-btn" title="Attach image or audio" hidden>+ Media</button>
+                <button
+                  type="button"
+                  id="btn-record-voice"
+                  class="btn btn-sm header-btn voice-record-btn"
+                  title="Record voice message"
+                  aria-label="Record voice message"
+                  hidden
+                >
+                  Voice
+                </button>
                 <button type="button" id="btn-slash-cmds" class="btn btn-sm header-btn" title="ACP Slash Commands" hidden>/</button>
                 <button type="button" id="btn-cancel" class="btn btn-sm header-btn" hidden>Stop</button>
                 <button type="submit" id="btn-send" class="btn btn-sm btn-primary">Send</button>
@@ -130,14 +155,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=8"></script>
-    <script src="/static/safe-markdown.js?v=8"></script>
-    <script src="/static/segmenter.js?v=8"></script>
+    <script src="/composer/openui-preview.js?v=9"></script>
+    <script src="/static/safe-markdown.js?v=9"></script>
+    <script src="/static/segmenter.js?v=9"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=8"></script>
+    <script src="/static/viewer.js?v=9"></script>
   </body>
 </html>

@@ -51,7 +51,7 @@ def test_viewer_production_pbkdf2_iterations_pinned_at_600k():
 
 def _load_viewer_modules():
     mods = {}
-    for name in ("clock", "auth", "hub", "store", "acp_bridge", "server"):
+    for name in ("clock", "auth", "hub", "store", "audio", "acp_bridge", "server"):
         spec = importlib.util.spec_from_file_location(name, VIEWER_DIR / f"{name}.py")
         assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
@@ -809,6 +809,8 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'role="tablist"' in index_html
     assert 'id="toggle-thoughts"' in index_html
     assert 'id="paste-chips"' in index_html
+    assert "btn-record-voice" in index_html and "btn-record-voice" in viewer_js
+    assert "voice-tray" in index_html and "voice-tray" in viewer_js
     assert "Copy XML" in viewer_js
 
     node = shutil.which("node")
@@ -2408,6 +2410,870 @@ def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup(
       (elements["media-file-input"].listeners.change || []).forEach(fn => fn());
       assert.strictEqual(elements["feed-error"].hidden, false);
       assert(elements["feed-error-text"].textContent.toLowerCase().includes("audio"));
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
+    """Verify AudioTranscoder and HTTP voice transcoding across Happy, Boundary, Negative, and Concurrency."""
+    import base64
+    import tempfile
+    from audio import AudioTranscodeError, AudioTranscoder, resolve_ffmpeg_bin
+    from server import create_app
+
+    ffmpeg_bin = resolve_ffmpeg_bin()
+    assert ffmpeg_bin, "Host ffmpeg binary is required for happy-path real transcoding test"
+
+    webm_path = tmp_path / "sample.webm"
+    gen = subprocess.run(
+        [
+            ffmpeg_bin,
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5",
+            "-c:a",
+            "libopus",
+            "-f",
+            "webm",
+            str(webm_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert gen.returncode == 0, gen.stderr
+    webm_bytes = webm_path.read_bytes()
+    b64_webm = base64.b64encode(webm_bytes).decode("ascii")
+    b64_wav = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00").decode("ascii")
+
+    users_file = _write_users(tmp_path)
+    db_file = tmp_path / "voice.sqlite"
+    recorded_prompts: list[list[object]] = []
+    caps_flag = {"image": True, "audio": True}
+
+    class _FakeVoiceConn:
+        async def initialize(self, **_kw):
+            return SimpleNamespace(
+                agent_info=SimpleNamespace(name="agy", version="1.0"),
+                agent_capabilities=s.AgentCapabilities(
+                    prompt_capabilities=s.PromptCapabilities(
+                        image=caps_flag["image"],
+                        audio=caps_flag["audio"],
+                    )
+                ),
+            )
+
+        async def new_session(self, **_kw):
+            return SimpleNamespace(session_id="acp-v1", config_options=[], modes=None)
+
+        async def prompt(self, *, prompt, session_id):
+            recorded_prompts.append(list(prompt))
+            return SimpleNamespace(stop_reason="end_turn", usage=None)
+
+        async def cancel(self, **_kw):
+            return None
+
+    async def _fake_connect(_spec, _client, _cwd):
+        return _FakeVoiceConn(), None, AsyncExitStack()
+
+    # 1. Happy (real FFmpeg + HTTP end-to-end + CSP media-src) & Boundary (canonical pass-through, non-bool transcode, 413)
+    app = create_app(db_path=db_file, users_path=users_file)
+    app.state.acp_bridge._connector = _fake_connect
+
+    async def _run_http():
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+                login_res = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                assert login_res.status_code == 200
+                csp = login_res.headers.get("content-security-policy", "")
+                assert "media-src 'self' blob:" in csp
+
+                created = await client.post("/api/sessions", json={"harness": "agy"})
+                assert created.status_code == 201
+                sid = created.json()["session"]["session_id"]
+
+                # Happy: webm/opus with transcode=True -> audio/wav (.wav)
+                q = app.state.hub.subscribe(sid)
+                try:
+                    ok = await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "",
+                            "pastes": [],
+                            "attachments": [
+                                {
+                                    "id": "v1",
+                                    "kind": "audio",
+                                    "name": "voice-1.webm",
+                                    "mime_type": "audio/webm; codecs=opus",
+                                    "data_b64": b64_webm,
+                                    "bytes": len(webm_bytes),
+                                    "transcode": True,
+                                }
+                            ],
+                        },
+                    )
+                    assert ok.status_code == 202, ok.text
+                    chips = ok.json()["user_message"]["pastes"]
+                    assert chips[0]["name"].endswith(".wav")
+                    assert chips[0]["bytes"] > 44
+                    assert chips[0]["preview"] == "audio/wav"
+                    while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q)
+
+                # Boundary: non-boolean transcode -> 400
+                bad_flag = await client.post(
+                    f"/api/sessions/{sid}/prompt",
+                    json={
+                        "text": "",
+                        "attachments": [
+                            {
+                                "kind": "audio",
+                                "name": "v.wav",
+                                "mime_type": "audio/wav",
+                                "data_b64": b64_wav,
+                                "transcode": "yes",
+                            }
+                        ],
+                    },
+                )
+                assert bad_flag.status_code == 400
+
+                # Boundary: BRAIN_VIEWER_AUDIO_FORMAT=mp3 -> audio/mpeg (.mp3)
+                monkeypatch.setenv("BRAIN_VIEWER_AUDIO_FORMAT", "mp3")
+                q2 = app.state.hub.subscribe(sid)
+                try:
+                    ok_mp3 = await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "",
+                            "attachments": [
+                                {
+                                    "id": "v2",
+                                    "kind": "audio",
+                                    "name": "voice-2.webm",
+                                    "mime_type": "audio/webm;codecs=opus",
+                                    "data_b64": b64_webm,
+                                    "transcode": True,
+                                }
+                            ],
+                        },
+                    )
+                    assert ok_mp3.status_code == 202, ok_mp3.text
+                    mp3_chips = ok_mp3.json()["user_message"]["pastes"]
+                    assert mp3_chips[0]["name"].endswith(".mp3")
+                    assert mp3_chips[0]["preview"] == "audio/mpeg"
+                    while (await asyncio.wait_for(q2.get(), timeout=2.0))[0] != "done":
+                        pass
+                finally:
+                    app.state.hub.unsubscribe(q2)
+                monkeypatch.delenv("BRAIN_VIEWER_AUDIO_FORMAT", raising=False)
+
+                # Negative: missing ffmpeg -> 503 without persisting DB message
+                before_msgs = (await client.get(f"/api/sessions/{sid}")).json()["messages"]
+                monkeypatch.setenv("BRAIN_VIEWER_FFMPEG", "/nonexistent/ffmpeg")
+                res_503 = await client.post(
+                    f"/api/sessions/{sid}/prompt",
+                    json={
+                        "text": "",
+                        "attachments": [
+                            {
+                                "kind": "audio",
+                                "name": "v3.webm",
+                                "mime_type": "audio/webm",
+                                "data_b64": b64_webm,
+                                "transcode": True,
+                            }
+                        ],
+                    },
+                )
+                assert res_503.status_code == 503
+                after_msgs = (await client.get(f"/api/sessions/{sid}")).json()["messages"]
+                assert len(after_msgs) == len(before_msgs)
+                monkeypatch.delenv("BRAIN_VIEWER_FFMPEG", raising=False)
+
+                # Negative: corrupt WebM audio -> real FFmpeg fails -> 422 without persisting DB message or leaking bv-audio-* dirs
+                before_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+                res_422 = await client.post(
+                    f"/api/sessions/{sid}/prompt",
+                    json={
+                        "text": "",
+                        "attachments": [
+                            {
+                                "kind": "audio",
+                                "name": "corrupt.webm",
+                                "mime_type": "audio/webm",
+                                "data_b64": base64.b64encode(b"\x1a\x45\xdf\xa3not-valid-webm-body").decode("ascii"),
+                                "transcode": True,
+                            }
+                        ],
+                    },
+                )
+                assert res_422.status_code == 422
+                after_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+                assert after_tmp == before_tmp
+                assert len((await client.get(f"/api/sessions/{sid}")).json()["messages"]) == len(before_msgs)
+
+                # Security (V1): HLS #EXTM3U and ffconcat payloads rejected with 422 before spawning FFmpeg
+                spawned_on_playlist = False
+
+                async def _fail_if_spawned(*_a, **_kw):
+                    nonlocal spawned_on_playlist
+                    spawned_on_playlist = True
+                    raise AssertionError("FFmpeg must never spawn on playlist/unrecognized payloads")
+
+                monkeypatch.setattr(asyncio, "create_subprocess_exec", _fail_if_spawned)
+                for bad_name, bad_payload in (
+                    ("evil.m3u8", b"#EXTM3U\n#EXTINF:1,\nhttp://169.254.169.254/latest\n"),
+                    ("evil.txt", b"ffconcat version 1.0\nfile '/etc/passwd'\n"),
+                ):
+                    res_sec = await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "",
+                            "attachments": [
+                                {
+                                    "kind": "audio",
+                                    "name": bad_name,
+                                    "mime_type": "audio/webm",
+                                    "data_b64": base64.b64encode(bad_payload).decode("ascii"),
+                                    "transcode": True,
+                                }
+                            ],
+                        },
+                    )
+                    assert res_sec.status_code == 422
+                assert spawned_on_playlist is False
+                monkeypatch.undo()
+
+                # Boundary: oversized transcoded output -> 413 without DB message
+                tiny_app = create_app(
+                    db_path=tmp_path / "tiny.sqlite",
+                    users_path=users_file,
+                    audio_transcoder=AudioTranscoder(max_output_bytes=16),
+                )
+                tiny_app.state.acp_bridge._connector = _fake_connect
+                async with tiny_app.router.lifespan_context(tiny_app):
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=tiny_app),
+                        base_url="http://127.0.0.1:8110",
+                    ) as tiny_client:
+                        assert (
+                            await tiny_client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                        ).status_code == 200
+                        tiny_sid = (await tiny_client.post("/api/sessions", json={"harness": "agy"})).json()["session"]["session_id"]
+                        res_413 = await tiny_client.post(
+                            f"/api/sessions/{tiny_sid}/prompt",
+                            json={
+                                "text": "",
+                                "attachments": [
+                                    {
+                                        "kind": "audio",
+                                        "name": "v4.webm",
+                                        "mime_type": "audio/webm",
+                                        "data_b64": b64_webm,
+                                        "transcode": True,
+                                    }
+                                ],
+                            },
+                        )
+                        assert res_413.status_code == 413
+                        assert len((await tiny_client.get(f"/api/sessions/{tiny_sid}")).json()["messages"]) == 0
+
+                # Negative: session with prompt_capabilities.audio=False -> 400 without invoking FFmpeg
+                caps_flag["audio"] = False
+                no_aud_sid = (await client.post("/api/sessions", json={"harness": "agy"})).json()["session"]["session_id"]
+                called_ffmpeg = False
+
+                async def _fail_if_called(*_a, **_kw):
+                    nonlocal called_ffmpeg
+                    called_ffmpeg = True
+                    raise AssertionError("FFmpeg should not be invoked when audio capability is False")
+
+                monkeypatch.setattr(app.state.audio_transcoder, "transcode_attachment", _fail_if_called)
+                res_no_cap = await client.post(
+                    f"/api/sessions/{no_aud_sid}/prompt",
+                    json={
+                        "text": "",
+                        "attachments": [
+                            {
+                                "kind": "audio",
+                                "name": "v5.webm",
+                                "mime_type": "audio/webm",
+                                "data_b64": b64_webm,
+                                "transcode": True,
+                            }
+                        ],
+                    },
+                )
+                assert res_no_cap.status_code == 400
+                assert called_ffmpeg is False
+
+    asyncio.run(_run_http())
+
+    # Verify dispatched ACP audio_block from Happy path
+    wav_blocks = [b for b in recorded_prompts[0] if getattr(b, "type", None) == "audio"]
+    assert len(wav_blocks) == 1
+    assert wav_blocks[0].mime_type == "audio/wav"
+    decoded_wav = base64.b64decode(wav_blocks[0].data)
+    assert decoded_wav.startswith(b"RIFF") and b"WAVE" in decoded_wav[:16]
+
+    # Boundary: canonical audio/wav with transcode=False passes through without invoking FFmpeg,
+    # plus mocked argv (-t 200, -map 0:a:0), timeout -> 504 with clean temp dir, and Concurrency max_concurrency=1.
+    async def _run_unit_matrix():
+        t_pass = AudioTranscoder(ffmpeg_bin="/nonexistent/ffmpeg")
+        att = {"id": "a1", "kind": "audio", "name": "clip.wav", "mime_type": "audio/wav", "data_b64": b64_wav, "bytes": 24, "transcode": False}
+        assert t_pass.needs_transcode(att) is False
+        out_att = await t_pass.transcode_attachment(att)
+        assert "transcode" not in out_att
+        assert out_att["mime_type"] == "audio/wav"
+
+        captured_cmds: list[list[str]] = []
+        active = 0
+        peak_active = 0
+
+        class _FakeProc:
+            def __init__(self, cmd, *, hang=False):
+                self.cmd = cmd
+                self.hang = hang
+                self.returncode = 0
+                self.killed = False
+
+            async def communicate(self):
+                nonlocal active, peak_active
+                active += 1
+                peak_active = max(peak_active, active)
+                try:
+                    if self.hang:
+                        await asyncio.sleep(5)
+                        return b"", b""
+                    await asyncio.sleep(0.03)
+                    Path(self.cmd[-1]).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+                    return b"", b""
+                finally:
+                    active -= 1
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+            async def wait(self):
+                return self.returncode
+
+        async def _fake_exec(*cmd, **_kw):
+            captured_cmds.append(list(cmd))
+            return _FakeProc(cmd, hang=False)
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+        t_conc = AudioTranscoder(ffmpeg_bin=ffmpeg_bin, max_concurrency=1)
+        res1, res2 = await asyncio.gather(
+            t_conc.transcode_bytes(b"\x1a\x45\xdf\xa3" + b"abc"),
+            t_conc.transcode_bytes(b"\x1a\x45\xdf\xa3" + b"def"),
+        )
+        assert res1[0].startswith(b"RIFF") and res2[0].startswith(b"RIFF")
+        assert peak_active == 1
+        cmd0 = captured_cmds[0]
+        idx_i = cmd0.index("-i")
+        assert cmd0.index("-protocol_whitelist") < idx_i and cmd0[cmd0.index("-protocol_whitelist") + 1] == "file"
+        assert cmd0.index("-f") < idx_i and cmd0[cmd0.index("-f") + 1] == "matroska"
+        assert "-t" in cmd0 and cmd0[cmd0.index("-t") + 1] == "200"
+        assert "-map" in cmd0 and cmd0[cmd0.index("-map") + 1] == "0:a:0"
+
+        # Negative: FFmpeg timeout -> 504 + kills proc + cleans temp dir
+        hung_procs: list[_FakeProc] = []
+
+        async def _fake_hang_exec(*cmd, **_kw):
+            p = _FakeProc(cmd, hang=True)
+            hung_procs.append(p)
+            return p
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_hang_exec)
+        before_hang_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+        t_timeout = AudioTranscoder(ffmpeg_bin=ffmpeg_bin, timeout_seconds=0.1)
+        try:
+            await t_timeout.transcode_bytes(b"\x1a\x45\xdf\xa3" + b"abc")
+            raise AssertionError("Expected AudioTranscodeError on timeout")
+        except AudioTranscodeError as exc:
+            assert exc.status_code == 504
+        assert hung_procs[0].killed is True
+        assert {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")} == before_hang_tmp
+
+    asyncio.run(_run_unit_matrix())
+
+
+def test_node_viewer_js_voice_recording_preview_delete_send_and_races():
+    """Verify viewer.js voice recording, preview, delete, send, errors, and track/URL cleanup via Node VM."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(id) {
+      const classes = new Set();
+      const listeners = {};
+      const el = {
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        value: "",
+        src: "",
+        textContent: "",
+        innerHTML: "",
+        scrollHeight: 20,
+        scrollTop: 0,
+        clientHeight: 200,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        appendChild: c => { c.parentNode = el; el.children.push(c); return c; },
+        insertBefore: (c, ref) => { c.parentNode = el; const i = ref ? el.children.indexOf(ref) : -1; if (i >= 0) el.children.splice(i, 0, c); else el.children.push(c); return c; },
+        replaceChild: (n, o) => { const i = el.children.indexOf(o); if (i !== -1) { el.children[i] = n; n.parentNode = el; o.parentNode = null; } return o; },
+        removeChild: c => { const i = el.children.indexOf(c); if (i !== -1) { el.children.splice(i, 1); c.parentNode = null; } return c; },
+        replaceChildren: (...nodes) => { el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute: () => {},
+        removeAttribute: attr => { if (attr === "src") el.src = ""; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        contains: () => false,
+        scrollIntoView: () => {},
+        focus: () => {},
+        pause: () => {},
+        click: () => { (listeners.click || []).forEach(fn => fn({ preventDefault: () => {} })); },
+      };
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+      "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title",
+      "session-search", "inbox-filters", "session-controls", "harness-select",
+      "btn-new-chat", "btn-empty-new-chat", "config-controls", "toggle-thoughts",
+      "conn-badge", "btn-theme-toggle", "btn-logout", "acp-meta-bar", "session-tabs",
+      "feed-viewport", "feed-loading", "feed-error", "feed-error-text", "btn-retry-load",
+      "waiting-state", "load-older-bar", "btn-load-older", "load-older-status",
+      "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot", "voice-status",
+      "voice-timer", "voice-preview-audio", "voice-meta", "btn-voice-stop", "btn-voice-cancel",
+      "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input",
+      "btn-attach-media", "btn-record-voice", "slash-menu", "chat-input", "composer-size",
+      "btn-slash-cmds", "btn-send", "btn-cancel"
+    ].forEach(id => { elements[id] = makeEl(id); });
+    elements["voice-tray"].hidden = true;
+    elements["btn-record-voice"].hidden = true;
+    elements["btn-attach-media"].hidden = true;
+
+    let trackStops = 0;
+    let nextStreamMode = "ok";
+    let pendingGUMResolve = null;
+    let holdGUM = false;
+    let recorderInstances = [];
+    let createdUrls = [];
+    let revokedUrls = [];
+    let promptBodies = [];
+    let nextPromptFail503 = false;
+    let emptyNextChunk = false;
+    let chunkSizeOverride = null;
+    let holdPromptResolve = null;
+    let fakeNow = 1700000000000;
+
+    const sessionsData = [
+      {
+        session_id: "s1",
+        harness: "agy",
+        title: "Audio Chat",
+        in_flight: false,
+        pinned: false,
+        archived: false,
+        meta: { prompt_capabilities: { image: false, audio: true } },
+        selected_config: {},
+      },
+      {
+        session_id: "s2",
+        harness: "agy",
+        title: "No Audio Chat",
+        in_flight: false,
+        pinned: false,
+        archived: false,
+        meta: { prompt_capabilities: { image: false, audio: false } },
+        selected_config: {},
+      },
+      {
+        session_id: "s3",
+        harness: "agy",
+        title: "Second Audio Chat",
+        in_flight: false,
+        pinned: false,
+        archived: false,
+        meta: { prompt_capabilities: { image: false, audio: true } },
+        selected_config: {},
+      },
+    ];
+
+    class FakeMediaRecorder {
+      constructor(stream, opts) {
+        this.stream = stream;
+        this.mimeType = (opts && opts.mimeType) || "audio/webm;codecs=opus";
+        this.state = "inactive";
+        this.ondataavailable = null;
+        this.onstop = null;
+        this.onerror = null;
+        recorderInstances.push(this);
+      }
+      start() {
+        this.state = "recording";
+        if (this.ondataavailable) {
+          const sz = emptyNextChunk ? 0 : (chunkSizeOverride !== null ? chunkSizeOverride : 128);
+          this.ondataavailable({
+            data: { size: sz, type: this.mimeType },
+          });
+        }
+      }
+      stop() {
+        this.state = "inactive";
+        if (this.onstop) this.onstop();
+      }
+    }
+    FakeMediaRecorder.isTypeSupported = m => m === "audio/webm;codecs=opus";
+
+    class FakeBlob {
+      constructor(parts, opts) {
+        this.parts = parts || [];
+        this.type = (opts && opts.type) || "";
+        this.size = this.parts.reduce((acc, p) => acc + (p && p.size ? p.size : 0), 0);
+      }
+    }
+
+    class FakeFileReader {
+      readAsDataURL() {
+        this.result = "data:audio/webm;base64,T1BVU0RBVEE=";
+        if (this.onload) this.onload();
+      }
+    }
+
+    let intervals = [];
+    const sandbox = {
+      console,
+      Date: { now: () => fakeNow },
+      Blob: FakeBlob,
+      FileReader: FakeFileReader,
+      MediaRecorder: FakeMediaRecorder,
+      URL: {
+        createObjectURL: () => {
+          const u = "blob:http://127.0.0.1:8110/voice-" + (createdUrls.length + 1);
+          createdUrls.push(u);
+          return u;
+        },
+        revokeObjectURL: u => {
+          revokedUrls.push(u);
+        },
+      },
+      navigator: {
+        mediaDevices: {
+          getUserMedia: () => {
+            if (holdGUM) {
+              return new Promise(resolve => { pendingGUMResolve = resolve; });
+            }
+            if (nextStreamMode === "denied") {
+              const err = new Error("Permission denied");
+              err.name = "NotAllowedError";
+              return Promise.reject(err);
+            }
+            return Promise.resolve({
+              getTracks: () => [{ stop: () => { trackStops += 1; } }],
+            });
+          },
+        },
+      },
+      document: {
+        documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
+        hidden: false,
+        getElementById: id => elements[id] || makeEl(id),
+        createElement: tag => makeEl(tag),
+        createTextNode: text => ({ textContent: text, appendData: () => {} }),
+        addEventListener: () => {},
+      },
+      window: {
+        isSecureContext: true,
+        innerWidth: 1200,
+        addEventListener: () => {},
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      },
+      AbortController: class { abort() {} },
+      EventSource: class { close() {} },
+      TextEncoder: global.TextEncoder,
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+      fetch: (url, opts) => {
+        if (url === "/api/session") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        }
+        if (url === "/api/harnesses") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "agy" }] })) });
+        }
+        if (url === "/api/sessions") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: sessionsData })) });
+        }
+        if (url.startsWith("/api/sessions/s1") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => Promise.resolve(JSON.stringify({
+              session: sessionsData[0],
+              messages: [],
+              has_more: false,
+              oldest_seq: null,
+              total_messages: 0,
+            })),
+          });
+        }
+        if (url.startsWith("/api/sessions/s2") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => Promise.resolve(JSON.stringify({
+              session: sessionsData[1],
+              messages: [],
+              has_more: false,
+              oldest_seq: null,
+              total_messages: 0,
+            })),
+          });
+        }
+        if (url.startsWith("/api/sessions/s3") && (!opts || !opts.method || opts.method === "GET")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => Promise.resolve(JSON.stringify({
+              session: sessionsData[2],
+              messages: [],
+              has_more: false,
+              oldest_seq: null,
+              total_messages: 0,
+            })),
+          });
+        }
+        if (url === "/api/sessions/s1/prompt" && opts && opts.method === "POST") {
+          const parsed = JSON.parse(opts.body);
+          promptBodies.push(parsed);
+          if (holdPromptResolve === "hold") {
+            return new Promise(resolve => {
+              holdPromptResolve = () => resolve({
+                ok: true,
+                status: 202,
+                text: () => Promise.resolve(JSON.stringify({
+                  accepted: true,
+                  session: sessionsData[0],
+                  user_message: {
+                    message_id: "m-voice-late",
+                    created_seq: 2,
+                    role: "user",
+                    content: "",
+                    pastes: [{ id: "audio-late", name: "[audio] late.wav", bytes: 24044, preview: "audio/wav" }],
+                  },
+                })),
+              });
+            });
+          }
+          if (nextPromptFail503) {
+            nextPromptFail503 = false;
+            return Promise.resolve({
+              ok: false,
+              status: 503,
+              text: () => Promise.resolve(JSON.stringify({ error: "FFmpeg is not installed on the server host." })),
+            });
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 202,
+            text: () => Promise.resolve(JSON.stringify({
+              accepted: true,
+              session: sessionsData[0],
+              user_message: {
+                message_id: "m-voice-1",
+                created_seq: 1,
+                role: "user",
+                content: "",
+                pastes: [{ id: "audio-1", name: "[audio] voice-1.wav", bytes: 24044, preview: "audio/wav" }],
+              },
+            })),
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      setTimeout: fn => { fn(); return 1; },
+      clearTimeout: () => {},
+      setInterval: fn => { intervals.push(fn); return intervals.length; },
+      clearInterval: () => {},
+      requestAnimationFrame: fn => { fn(); return 1; },
+      cancelAnimationFrame: () => {},
+    };
+    sandbox.window.localStorage = sandbox.window.localStorage;
+    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync("mcp-brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    (async () => {
+      await new Promise(r => setImmediate(r));
+      await new Promise(r => setImmediate(r));
+
+      // Happy: audio=true reveals #btn-record-voice; record -> stop -> preview -> delete -> re-record -> send
+      assert.strictEqual(elements["btn-record-voice"].hidden, false, "record button visible on audio-capable session");
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["voice-tray"].hidden, false);
+      assert.strictEqual(elements["btn-voice-stop"].hidden, false);
+      assert.strictEqual(elements["btn-send"].disabled, true, "Send disabled while recording");
+
+      elements["btn-voice-stop"].click();
+      assert.strictEqual(trackStops, 1, "microphone track stopped on stop");
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false);
+      assert.strictEqual(elements["voice-preview-audio"].src, createdUrls[0]);
+      assert.strictEqual(elements["btn-voice-delete"].hidden, false);
+      assert.strictEqual(elements["btn-voice-send"].hidden, false);
+
+      // Delete revokes blob URL and hides tray
+      elements["btn-voice-delete"].click();
+      assert(revokedUrls.includes(createdUrls[0]), "delete revokes preview blob URL");
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+
+      // Re-record -> Boundary: 503 preserves preview blob URL -> retry -> 202 sends transcode=true & revokes URL
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      elements["btn-voice-stop"].click();
+      const clip2Url = createdUrls[1];
+      nextPromptFail503 = true;
+      elements["btn-voice-send"].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed-error"].hidden, false, "503 shows error");
+      assert(elements["feed-error-text"].textContent.includes("FFmpeg"), "expected 503 FFmpeg msg, got: " + elements["feed-error-text"].textContent + " | promptBodies=" + promptBodies.length);
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false, "503 restores preview tray");
+      assert.strictEqual(revokedUrls.includes(clip2Url), false, "503 does not revoke preview URL");
+
+      elements["btn-voice-send"].click();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(promptBodies[1].attachments[0].transcode, true);
+      assert.strictEqual(promptBodies[1].attachments[0].mime_type, "audio/webm;codecs=opus");
+      assert(revokedUrls.includes(clip2Url), "202 revokes preview blob URL");
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+
+      // Negative: denied permission -> #feed-error + hidden tray
+      nextStreamMode = "denied";
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert(elements["feed-error-text"].textContent.toLowerCase().includes("permission"));
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+      nextStreamMode = "ok";
+
+      // Negative: 0-byte recording -> error, no preview
+      emptyNextChunk = true;
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+      emptyNextChunk = false;
+
+      // Concurrency/Race: switch tab while getUserMedia() is pending -> late resolve immediately stops track
+      holdGUM = true;
+      elements["btn-record-voice"].click();
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["btn-record-voice"].hidden, true, "s2 audio=false hides record button");
+      const stopsBefore = trackStops;
+      pendingGUMResolve({ getTracks: () => [{ stop: () => { trackStops += 1; } }] });
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(trackStops, stopsBefore + 1, "late getUserMedia stream stopped immediately after tab switch");
+      holdGUM = false;
+
+      // Concurrency/Race: logout while recording stops active track
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+
+      // Boundary: 180s auto-stop timer
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      fakeNow += 181000;
+      intervals[intervals.length - 1]();
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false, "180s timer auto-stops into preview");
+      assert(elements["voice-status"].textContent.includes("3:00"), "auto-stop status mentions 3:00");
+      elements["btn-voice-delete"].click();
+
+      // Boundary: > 10 MB recorded blob -> error, no preview
+      chunkSizeOverride = 10 * 1024 * 1024 + 1;
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert(elements["feed-error-text"].textContent.includes("10 MB"));
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+      chunkSizeOverride = null;
+
+      // Negative (V3): inactive MediaRecorder on stop resets tray and surfaces error instead of locking composer
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      recorderInstances[recorderInstances.length - 1].state = "inactive";
+      const stopsBeforeInactive = trackStops;
+      elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-tray"].hidden, true, "inactive recorder resets tray");
+      assert.strictEqual(trackStops, stopsBeforeInactive + 1, "inactive recorder stops tracks");
+      assert.strictEqual(elements["btn-send"].disabled, false, "composer unlocked after inactive recorder");
+      assert.strictEqual(elements["feed-error"].hidden, false);
+
+      // Negative: insecure context (isSecureContext === false, missing mediaDevices)
+      const savedMD = sandbox.navigator.mediaDevices;
+      sandbox.navigator.mediaDevices = undefined;
+      sandbox.window.isSecureContext = false;
+      elements["btn-record-voice"].click();
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert(elements["feed-error-text"].textContent.includes("HTTPS or localhost"));
+      sandbox.navigator.mediaDevices = savedMD;
+      sandbox.window.isSecureContext = true;
+
+      // Concurrency/Race (V2): cross-tab late 202 from s1 does NOT clobber active recording on s3
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      elements["btn-voice-stop"].click();
+      holdPromptResolve = "hold";
+      elements["btn-voice-send"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      elements["session-tabs"].children[2].children[0].children[0].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      elements["btn-record-voice"].click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["voice-tray"].hidden, false);
+      assert.strictEqual(elements["btn-voice-stop"].hidden, false);
+      holdPromptResolve();
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(elements["voice-tray"].hidden, false, "late s1 202 did not hide s3 recording tray");
+      assert.strictEqual(elements["btn-voice-stop"].hidden, false, "late s1 202 did not clobber s3 stop button");
+
+      const stopsBeforeLogout = trackStops;
+      elements["btn-logout"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(trackStops, stopsBeforeLogout + 1, "logout stops active microphone track");
     })().catch(err => { console.error(err); process.exit(1); });
     """
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)

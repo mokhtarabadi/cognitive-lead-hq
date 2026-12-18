@@ -16,6 +16,7 @@ Check that the following tools are installed:
 - **Node.js (v20+ LTS)** and **npm** — required for npm-based tools and other dependencies
 - **GitHub CLI (`gh`)** — for GitHub operations (issues, PRs, CI runs, API queries)
 - **uv** — fast Python package manager (required by the MCP servers)
+- **FFmpeg (`ffmpeg`)** — required by BrainViewer (`mcp-brain-viewer/audio.py`) for voice-recording transcoding (`pcm_s16le` and `libmp3lame` encoders); `~/.local/bin/ffmpeg` or system `PATH` is discovered automatically, or pin via `BRAIN_VIEWER_FFMPEG`
 - **RTK (`rtk`)** — token-trimming test-runner wrapper (required by `docs/opencode-shell-strategy.md` §8; agents run test suites via `rtk test`, not raw `pytest`)
 - **tmux + ttyd + clipboard helpers** — for web-shell copy/paste (Grok TUI blue-link copy needs the OSC52 bridge, not X11 alone; full runbook `docs/web-shell.md`)
 
@@ -39,6 +40,16 @@ Antigravity) goes through OSC52. Serve ttyd with the custom
 open it via `https` or `http://127.0.0.1` (plain LAN `http` blocks the
 Clipboard API, copy falls back to the toast button), keep payloads under
 1 MiB.
+
+### Installing FFmpeg (if missing, required for BrainViewer voice recording)
+
+BrainViewer (`mcp-brain-viewer/audio.py`) converts browser `MediaRecorder` captures into canonical `audio/wav` (default 24 kHz mono PCM16, or `BRAIN_VIEWER_AUDIO_FORMAT=mp3` for 192 kbps MP3):
+
+```bash
+sudo apt-get install -y ffmpeg   # or place a static binary at ~/.local/bin/ffmpeg
+command -v ffmpeg && ffmpeg -version | head -n 1
+ffmpeg -hide_banner -encoders | grep -E "pcm_s16le|libmp3lame"
+```
 
 ### Installing RTK (if missing)
 
@@ -985,6 +996,7 @@ After completing all steps, verify:
 - [ ] `uv` is installed and available (`uv --version`)
 - [ ] `gh` is installed (`gh --version`)
 - [ ] `gh` is authenticated (`gh auth status`)
+- [ ] `ffmpeg` is installed (`command -v ffmpeg && ffmpeg -version | head -n 1`) with `pcm_s16le` and `libmp3lame` encoders (`BRAIN_VIEWER_AUDIO_FORMAT` defaults to `wav`, optional `mp3`)
 - [ ] `~/.config/opencode/system-prompt.md` exists
 - [ ] `~/.config/opencode/system-prompt.manual.md` exists
 - [ ] `~/.config/opencode/build/stage-prompts/system-prompt.*.md` holds the 8 stage artifacts
