@@ -3,7 +3,7 @@ The following Agent Skills are available. You MUST intelligently instruct the Ha
 
 **Global Workflow Skills:**
 
-- **code-search**: Mandatory workflow for exploring the codebase and gathering context for the Orchestrator.
+- **code-search**: Mandatory AST + Knowledge Graph codebase exploration workflow (tree-sitter symbols, cross-file graph queries, caller/impact lookup, shortest-path traces, hub analysis, and structural signatures). Load before discovery, onboarding, debugging choke points, multi-file refactors, or test-impact mapping.
 - **kanban-lifecycle**: Unified Kanban lifecycle — task generation, lint validation, META bundling, completion archiving, and flat-to-V6 migration in one meta skill. Load before creating, linting, bundling, archiving, or migrating `tasks/` files.
 - **governance**: Agent protocol auditing, living folder docs scaffolding, and project-only `opencode.json` generation — `AGENTS.md` governance plus README/DECISIONS baselines plus Parts 2–3 of `templates/init.md` in one meta skill.
 - **versioning-and-release**: Standardizes Semantic Versioning (SemVer), Keep a Changelog formats, Conventional Commits, and Safe Push Protocols across all repositories.

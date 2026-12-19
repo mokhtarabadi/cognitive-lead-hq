@@ -14,7 +14,7 @@ Meta skill combining **audit-agents** (project-agnostic Agent Protocol Auditor),
 - **Zero-Autonomous-Commit:** `git add`, `git commit`, `git checkout`, `git push` denied. Stage via `custom_context_stage_and_inject_diff`; close ONLY on exact “Approved for closure” / “Close task”.
 - **Absent-File Policy:** optional `DESIGN.md`/`docs/architecture.md`/`docs/data_model.md` missing → SKIP with note, never halt. Exception: UI work requires `DESIGN.md`.
 - **Decentralized tasks:** individual files in `tasks/{backlog,in-progress,qa,completed,archive}/` only. No `TODO.md`/`STATE.md`.
-- **Living Folder Docs:** every slice needs sibling `README.md` + `DECISIONS.md` with code pointers; keep in sync.
+- **Living Folder Docs:** every slice needs sibling `README.md` + `DECISIONS.md` with code pointers; keep in sync. Pair onboarding and audits with `code-search` (`get_directory_tree`, `build_graph`, `god_nodes`, `extract_signatures`) to identify architectural hubs and module boundaries.
 - **Financial Ledger:** snapshot-on-write + `$ifNull` precedence + alerting + deep merge. **DSP:** `set -euo pipefail`, never mask with `2>/dev/null`.
 - **Lite Mode / Night Mode:** deprecated. Every task follows the full workflow; no bypass. Purge if found.
 - **Task numbers:** only in code comments, `CHANGELOG.md`, task files, history archives, HTML comments. Never in prompt prose.

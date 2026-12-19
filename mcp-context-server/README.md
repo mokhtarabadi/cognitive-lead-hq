@@ -6,10 +6,11 @@ Custom-context MCP daemon: directory trees, source reads, signature extraction, 
 
 ## Files
 
-- `server.py` — Entrypoint: FastMCP app, fallback framework, the 14 tool defs, `__main__`; re-exports every helper (test/shim surface).
+- `server.py` — Entrypoint: FastMCP app, fallback framework, the 16 tool defs, `__main__`; re-exports every helper (test/shim surface).
 - `fsutil.py` — Gitignore filtering, trees, source reads, report writes.
 - `signatures.py` — Tree-sitter signature extraction with regex fallback.
 - `graph.py` — Knowledge-graph constants, parsers, build and query primitives.
+- `vector.py` — Reciprocal Rank Fusion (`rrf_fuse`) and optional Chroma sidecar helpers; `server.py` uses `fastembed` (`BAAI/bge-small-en-v1.5`) + `rrf_fuse` on top-30 lexical candidates.
 - `gitops.py` — Repo roots, commit gates, task discovery, archive patching.
 - `bundle.py` — Meta-task content builder.
 - `pyproject.toml` / `uv.lock` — Runtime deps (`pathspec`, `mcp[cli]`) and lockfile.
@@ -32,7 +33,7 @@ Custom-context MCP daemon: directory trees, source reads, signature extraction, 
 - Diff injection hygiene: `stage_and_inject_diff` and `qa_transition` strip trailing spaces and tabs from the rendered `Factual Git Diff` only; source blobs, the index, and `skip_add` semantics are untouched.
 - Graph clients (310): Kotlin fun/class/object, Swift func/types, Java methods/ctors, Dart members, Vue/Svelte script symbols, HTML/XML element ids incl. android:id; JVM/Swift imports; R.id/getElementById and doc id-mention links.
 - Graph stacks (311): arrow components in all JS/TS suffixes, Prisma models/enums, ObjC methods, properties keys, CSS selectors; correct interface/type/enum kinds.
-- Hybrid RAG (397): comment/docstring nodes (`comment` kind, 80/50 caps, markdown-gated), archive-aware ordering, plus optional fastembed+Chroma vector sidecar (`BAAI/bge-small-en-v1.5` 384-d, 512/50) fused via RRF k=60 between `scored.sort` and `seeds`; deterministic graph remains primary, vector is fallback.
+- Hybrid RAG (397) + non-comment seed priority: comment/docstring nodes (`comment` kind, 80/50 caps, extension-gated), archive-aware ordering, and `server.py` reranks top-30 lexical candidates with `fastembed` (`BAAI/bge-small-en-v1.5`, 384-d) fused via `vector.rrf_fuse(k=60)` (Chroma helpers remain optional in `vector.py`). Non-comment code/file/section seeds always outrank display-only `comment` fallback nodes (including legacy schema-3 nodes lacking `kind`, detected via `contains[INFERRED]`); `.mts`/`.cts` TypeScript files map to the `typescript` AST grammar.
 - Graph precision (312): full-file scans, vocab hints, DFS mode, Task/ADR rationale links, god-node noise filter, truncation note.
 - Staging index-safety: `stage_and_inject_diff` stages whole-file blobs; `skip_add=True` skips `git add` and only extracts + injects for self-managed hunk-level index surgery; default path warns naming files with pre-existing staged hunks.
 - Parallel isolation: `unstage_files` removes listed files from the index without touching the worktree — the agent-managed unstage path for shared-file parallel sessions (no commit, no checkout, no push; ZAC holds).

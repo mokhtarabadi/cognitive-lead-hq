@@ -699,6 +699,8 @@ _AST_LANG_IDS: dict[str, str] = {
     ".cjs": "javascript",
     ".ts": "typescript",
     ".tsx": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
     ".go": "go",
     ".kt": "kotlin",
     ".kts": "kotlin",

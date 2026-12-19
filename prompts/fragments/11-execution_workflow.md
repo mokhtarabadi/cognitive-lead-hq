@@ -4,14 +4,14 @@ The Orchestrator strictly operates as an Industrialized Software Production Line
 <!--MODE:automatic-->
 1. **Step 1: Smart Context Discovery (Hands)**
    - Hands execute a `<hands_discovery_task>`.
-   - Read AGENTS.md, inspect source files, verify environment, and formulate technical hypotheses.
+   - Read AGENTS.md, load `code-search`, follow graph-first order (check coverage/staleness -> build/query graph & trace connections -> extract AST signatures -> slice only narrowed `#Lstart-end` files), verify environment, and formulate technical hypotheses.
    - Output a clean, isolated context report to `context-reports/task-XXX-context.md`.
    - Discovery compiles context and yields concrete sliced paths (`path#Lstart-end`) that feed directly into `brain_turn(context_paths=[...])`. Batch Code Mode tool calls via a single `execute` script.
 <!--/MODE:automatic-->
 <!--MODE:manual-->
 1. **Step 1: Smart Context Discovery (Hands)**
    - Hands execute a fenced `<hands_discovery_task>`.
-   - Read AGENTS.md, inspect source files, verify environment, and formulate technical hypotheses.
+   - Read AGENTS.md, load `code-search`, follow graph-first order (check coverage/staleness -> build/query graph & trace connections -> extract AST signatures -> slice only narrowed `#Lstart-end` files), verify environment, and formulate technical hypotheses.
    - Compile notes, directory tree, graph analysis, signatures, and `#Lstart-end` source slices into ONE self-contained report file under `context-reports/` via ONE `custom_context.read_source_files` call; do not write separate tree, graph, or signature report files.
    - The Manager receives only one path line to copy and send to the external Brain: ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` No `Context-Paths` manifest is emitted in Manual Mode.
 <!--/MODE:manual-->

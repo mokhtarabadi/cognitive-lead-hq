@@ -31,6 +31,7 @@ Turn "write tests too" from a wish into a gate. Every implementation task ships 
 
 ## Test-Placement Map (No Guessing)
 
+- Load `code-search` first: map test roots with `get_directory_tree` and inspect impacted callers of modified symbols via `explain_node` / `query_graph` so regression tests cover cross-file blast radius.
 - Locate the project's existing test layout first (`tests/`, `test/`, `__tests__`, colocated `*.test.*`). New tests go where the project already puts them.
 - Mirror the source path: `src/users/service.py` → `tests/users/test_service.py`. Never invent a parallel layout.
 - If no test layout exists, create `tests/` at the repo root and record the choice in the task file.

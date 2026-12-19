@@ -333,10 +333,60 @@ def build_graph(
     )
 
 
-def _rank_graph_nodes(nodes: list[dict], question: str) -> list[tuple[int, dict]]:
-    """Score graph nodes by token overlap, ranking an exact label or id first."""
+def _comment_node_ids(data: dict) -> set[str]:
+    """Return IDs of display-only comment/docstring nodes in a graph envelope.
+
+    Prefers the explicit ``kind == "comment"`` node attribute persisted by
+    current schema-3 builds, and falls back to detecting legacy pre-493
+    comment nodes (``sym:`` nodes whose incoming ``contains`` edge is
+    exclusively ``INFERRED`` and never ``EXTRACTED``).
+    """
+    comment_ids: set[str] = set()
+    extracted_contains: set[str] = set()
+    inferred_contains: set[str] = set()
+    # Collect explicit comment markers and track explicit non-comment kinds.
+    explicit_non_comment: set[str] = set()
+    for n in data.get("nodes", []):
+        nid = n.get("id", "")
+        kind = n.get("kind")
+        if kind == "comment":
+            comment_ids.add(nid)
+        elif kind:
+            explicit_non_comment.add(nid)
+    # Scan contains links for legacy graphs built before explicit kind persistence.
+    for e in data.get("links", []):
+        if e.get("relation") != "contains":
+            continue
+        tgt = e.get("target", "")
+        if not tgt.startswith("sym:"):
+            continue
+        if e.get("confidence") == "EXTRACTED":
+            extracted_contains.add(tgt)
+        elif e.get("confidence") == "INFERRED":
+            inferred_contains.add(tgt)
+    for nid in inferred_contains - extracted_contains - explicit_non_comment:
+        comment_ids.add(nid)
+    return comment_ids
+
+
+def _rank_graph_nodes(
+    nodes: list[dict],
+    question: str,
+    comment_ids: set[str] | None = None,
+) -> list[tuple[int, dict]]:
+    """Score graph nodes by token overlap, ranking exact matches and real code ahead of comments.
+
+    Weight hierarchy (ADR-013 + ADR-023):
+    - Real code symbols (``sym:``, non-comment): weight 6
+    - Files (``file:``): weight 4
+    - Document sections (``sec:``): weight 2
+    - Display-only comment/docstring nodes: weight 1
+    Exact label or ID matches always sort first, with non-comment exact
+    matches strictly ahead of comment exact matches.
+    """
     toks = _graph_tokens(question)
     exact_needle = question.strip().lower()
+    cids = comment_ids or set()
     scored: list[tuple[int, dict]] = []
     for n in nodes:
         nt = _graph_tokens(f"{n.get('label', '')} {n.get('source_file', '')}")
@@ -348,16 +398,34 @@ def _rank_graph_nodes(nodes: list[dict], question: str) -> list[tuple[int, dict]
         if overlap == 0 and not is_exact:
             continue
         nid = n.get("id", "")
-        weight = 3 if nid.startswith("sym:") else 2 if nid.startswith("file:") else 1
-        scored.append((overlap * weight + (50 if is_exact else 0), n))
+        is_comment = n.get("kind") == "comment" or nid in cids
+        if is_comment:
+            weight = 1
+        elif nid.startswith("sym:"):
+            weight = 6
+        elif nid.startswith("file:"):
+            weight = 4
+        else:
+            weight = 2
+        exact_bonus = (50 if is_comment else 100) if is_exact else 0
+        scored.append((overlap * weight + exact_bonus, n))
     scored.sort(
         key=lambda x: (
             0
             if (
+                (
+                    x[1].get("label", "").lower() == exact_needle
+                    or x[1].get("id", "").lower() == exact_needle
+                )
+                and not (x[1].get("kind") == "comment" or x[1]["id"] in cids)
+            )
+            else 1
+            if (
                 x[1].get("label", "").lower() == exact_needle
                 or x[1].get("id", "").lower() == exact_needle
             )
-            else 1,
+            else 2,
+            1 if (x[1].get("kind") == "comment" or x[1]["id"] in cids) else 0,
             -x[0],
             x[1]["id"],
         )
@@ -380,7 +448,33 @@ def _render_query_graph_result(
     is written. Plain helper: sits above the tool decorator and stays unregistered.
     """
     toks = _graph_tokens(question)
-    scored = _rank_graph_nodes(data.get("nodes", []), question)
+    exact_needle = question.strip().lower()
+    comment_ids = _comment_node_ids(data)
+    scored = _rank_graph_nodes(
+        data.get("nodes", []), question, comment_ids=comment_ids
+    )
+    # Partition primary (code/file/section + exact ID/label matches) from
+    # non-exact display-only comment matches so verbose comments can never
+    # hijack token-overlap seeds, while exact printed comment IDs still win.
+    def _is_exact_match(node: dict) -> bool:
+        return (
+            node.get("label", "").lower() == exact_needle
+            or node.get("id", "").lower() == exact_needle
+        )
+
+    primary_scored = [
+        item
+        for item in scored
+        if _is_exact_match(item[1])
+        or not (item[1].get("kind") == "comment" or item[1]["id"] in comment_ids)
+    ]
+    comment_scored = [
+        item
+        for item in scored
+        if not _is_exact_match(item[1])
+        and (item[1].get("kind") == "comment" or item[1]["id"] in comment_ids)
+    ]
+    scored = primary_scored if primary_scored else comment_scored
     # Hybrid vector re-rank (lean): fastembed CPU ONNX, no torch. Falls back to lexical only when deps missing.
     try:
         _vec_model = _get_vec_model()
@@ -433,8 +527,28 @@ def _render_query_graph_result(
                         for x in scored
                         if x[1]["id"] not in {fid for fid in fused_ids}
                     ]
+                    # Pin exact label/ID matches ahead of RRF-only token-overlap hits,
+                    # keeping non-comment exact matches strictly ahead of comment exact matches.
+                    exact_items = [x for x in scored if _is_exact_match(x[1])]
+                    if exact_items:
+                        exact_items.sort(
+                            key=lambda x: (
+                                1
+                                if (
+                                    x[1].get("kind") == "comment"
+                                    or x[1]["id"] in comment_ids
+                                )
+                                else 0
+                            )
+                        )
+                        exact_ids = {x[1]["id"] for x in exact_items}
+                        scored = exact_items + [
+                            x for x in scored if x[1]["id"] not in exact_ids
+                        ]
     except Exception as e:
         print(f"hybrid vector re-rank unavailable: {e}", file=sys.stderr)
+    # Seed strictly from primary hits whenever any exist so verbose comments
+    # never hijack a seed slot when fewer than 3 primary nodes match.
     seeds = [n for _, n in scored[:3]]
     if not seeds:
         hints = _suggest_vocab_tokens(_graph_vocab(data), toks)

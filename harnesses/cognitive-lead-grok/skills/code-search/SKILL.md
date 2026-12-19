@@ -25,7 +25,7 @@ The same MCP tools are reachable across harnesses; use whichever surface the act
 
 2. **Map the structure.** `custom_context_get_directory_tree` on the target (`.` for repo, depth 3 / 2000 entries; pass `max_depth`/`max_entries` for deeper). `custom_context_create_tree_report` only when Manager asks for a saved tree.
 
-3. **Graph-vector hybrid.** Schema 3 builds are AST-first through `CONTEXT_GRAPH_EXTRACTOR=auto` (`tree-sitter` or `regex` forces a path) and emit `imports` edges tagged `EXTRACTED`: bare Python modules resolve to same-directory indexed files, and package-qualified Java/Kotlin imports resolve by unique path suffix. Deterministic `custom_context_query_graph` (`bfs` 2-hop for "what connects to X", `dfs` 6-chain for "how X reaches Y"; `graph_path` to pin a build) + tiny `mcp-context-server/vector.py` fastembed `BAAI/bge-small-en-v1.5` 384-d 512/50 Chroma `hq_docs_tasks_comments` (`_CHUNK_TOKENS` 512 plus `_CHUNK_OVERLAP` 50 plus `_MAX_CHUNKS_TOTAL` 2000) fused via RRF k=60 between `scored.sort` and `seeds` in `mcp-context-server/server.py` (`_VEC_MODEL` cached, 30 cap). Comment nodes in `mcp-context-server/graph.py` (`comment` kind, 80/50 caps, extension-gated) are graph nodes, not dropped text. Other graph tools: `explain_node` (ID or label), `shortest_path`, `god_nodes`, `graph_stats`.
+3. **Graph-vector hybrid.** Schema 3 builds are AST-first through `CONTEXT_GRAPH_EXTRACTOR=auto` (`tree-sitter` or `regex` forces a path) and emit `imports` edges tagged `EXTRACTED`: bare Python modules resolve to same-directory indexed files, and package-qualified Java/Kotlin imports resolve by unique path suffix. `.mts` and `.cts` TypeScript files map to the `typescript` AST grammar. Deterministic `custom_context_query_graph` (`bfs` 2-hop for "what connects to X", `dfs` 6-chain for "how X reaches Y"; `graph_path` to pin a build) reranks the top-30 lexical candidates with cached `fastembed` (`BAAI/bge-small-en-v1.5`, 384-d) fused via `vector.rrf_fuse(k=60)` in `mcp-context-server/server.py` (Chroma helpers remain optional in `mcp-context-server/vector.py`, not invoked at query time). Display-only comment nodes (`comment` kind, 80/50 caps, extension-gated) stay searchable as fallback when zero real code/file/section nodes match, and never displace real code symbol seeds (including legacy schema-3 nodes without `kind`, detected via `contains[INFERRED]`). Other graph tools: `explain_node` (ID or label), `shortest_path`, `god_nodes`, `graph_stats`.
 
 4. **Verify every hit.** `explain_node` → `file:line`; quote it. Read at most the 2–3 files the graph pointed at.
 
@@ -99,6 +99,16 @@ When the Orchestrator asks for one feature module (e.g. `packages/billing/`, `sr
 3. `extract_signatures` on the slice for the structural surface.
 4. Trace local imports into shared packages and include their signatures.
 5. Append `AGENTS.md`, `DESIGN.md`, and `docs/*.md` to the final report — mandatory core context.
+
+## Workflow Triggers (Beyond Discovery)
+
+| Workflow | Graph / AST Sequence |
+| --- | --- |
+| Debugging & execution chains | `build_graph` + `query_graph(mode="dfs")` + `shortest_path` + `explain_node` |
+| Pre-edit caller & impact check | `explain_node` (printed ID) + `query_graph(mode="bfs")` |
+| Test placement & regression scope | `get_directory_tree` + `explain_node` |
+| Onboarding & architecture hubs | `get_directory_tree` + `build_graph` + `god_nodes` + `extract_signatures` |
+| Frontend component/design extraction | `get_directory_tree` + `build_graph` + `query_graph` (React/Vue/Svelte, CSS selectors, HTML/XML IDs) |
 
 ## Why This Order Matters
 

@@ -13,6 +13,11 @@ You are debugging a complex issue (e.g., deadlock, infinite loop, race condition
 
 ### 1. Identify Choke Points
 
+Load `code-search` first and map the call chain before adding temporary logs:
+
+1. Check `graph_stats` (rebuild via `build_graph` if `STALE` or `truncated`).
+2. Run `query_graph(mode="dfs")` to trace multi-hop execution chains, `shortest_path` between symptom and root component, `explain_node` (printed ID) for callers/callees, and `extract_signatures` on narrowed modules.
+
 Locate the areas of the codebase relevant to the bug. Look for:
 
 - Mutexes, Locks, or synchronized blocks.

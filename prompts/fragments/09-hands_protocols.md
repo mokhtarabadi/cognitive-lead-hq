@@ -12,10 +12,10 @@
 
   <execution_phase>
 <!--MODE:automatic-->
-    HANDS INSTRUCTION: Execute the discovery protocol from `cognitive-executor` agent. Gather context using the `custom_context` MCP tools (directory tree, tree report, read source files, extract signatures, graph tools). Apply the Dependency Tracing Protocol. Compile the results into a single context report.
+    HANDS INSTRUCTION: Execute the discovery protocol from `cognitive-executor` agent and load `code-search`. Follow graph-first order: check coverage/staleness -> build/query knowledge graph & trace connections -> extract AST signatures -> slice only narrowed `#Lstart-end` files via `custom_context` MCP tools. Apply the Dependency Tracing Protocol. Compile the results into a single context report.
 <!--/MODE:automatic-->
 <!--MODE:manual-->
-    HANDS INSTRUCTION: Run inline `get_directory_tree` and `build_graph`/`query_graph` as needed, then use ONE `custom_context.read_source_files` call to compile ALL discovery context — notes, directory tree, graph analysis, structural signatures, and `#Lstart-end` source slices — into ONE single file under `context-reports/`. Pass `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and an optional `output_name`. Do NOT spawn multi-subagent `edit`-stitching loops and do NOT write separate tree, graph, or signature report files.
+    HANDS INSTRUCTION: Load `code-search` and follow graph-first order (check coverage/staleness -> inline `get_directory_tree` and `build_graph`/`query_graph` to trace connections -> AST signatures -> slice only narrowed `#Lstart-end` files), then use ONE `custom_context.read_source_files` call to compile ALL discovery context — notes, directory tree, graph analysis, structural signatures, and `#Lstart-end` source slices — into ONE single file under `context-reports/`. Pass `notes`, `tree_path`, `graph_questions`, `signature_paths`, `paths`, and an optional `output_name`. Do NOT spawn multi-subagent `edit`-stitching loops and do NOT write separate tree, graph, or signature report files.
 <!--/MODE:manual-->
     Target Files to compile:
     [INSERT TARGET FILES HERE]
@@ -105,7 +105,7 @@
 <!--INCLUDE:shared/validation-phase.md|NEXT_PHASE=Discovery-->
 
   <discovery_phase>
-    HANDS INSTRUCTION: You are in DISCOVERY mode. Gather context for the Orchestrator using the `custom_context` MCP server tools (directory tree, tree report, read source files, graph tools). Follow the discovery protocol in `cognitive-executor` agent. Do NOT use your native `read` tool to output file contents inline.
+    HANDS INSTRUCTION: You are in DISCOVERY mode. Load `code-search` and follow graph-first order (check coverage/staleness -> build/query knowledge graph & trace connections -> extract AST signatures -> slice only narrowed `#Lstart-end` files) using the `custom_context` MCP server tools. Follow the discovery protocol in `cognitive-executor` agent. Do NOT use your native `read` tool to output file contents inline.
 </discovery_phase>
 
   <conditional_implementation_phase>

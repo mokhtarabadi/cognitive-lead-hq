@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-context-server
 
+## [2026-12-19] ADR-023: Non-comment seed priority in query_graph and .mts/.cts AST parity
+
+- **Context:** Live `query_graph` dogfooding on `mcp-context-server/` surfaced verbose Python comments indexed as `sym:` nodes (`contains[INFERRED]`) ahead of real code symbols (`build_graph`, `query_graph`, `explain_node`, `god_nodes`) because `_rank_graph_nodes` weighted every `sym:` node identically (`3`) and `_render_query_graph_result` fed comment nodes directly into the `fastembed` + `rrf_fuse` top-30 pool. Additionally, `_AST_LANG_IDS` in `graph.py` omitted TypeScript `.mts` and `.cts` extensions.
+- **Decision:** Add `_comment_node_ids(data)` in `server.py` (preferring explicit `kind == "comment"` and falling back to legacy schema-3 `sym:` nodes with exclusively `INFERRED` `contains` edges), widen `_rank_graph_nodes` with trailing-optional `comment_ids` and a 6/4/2/1 weight hierarchy (real `sym:` / `file:` / `sec:` / `comment`, exact non-comment matches pinned first), and partition `primary_scored` from `comment_scored` in `_render_query_graph_result` so comments never displace real code seeds while comment-only queries still fall back cleanly (ADR-014 preserved). Add `".mts": "typescript"` and `".cts": "typescript"` to `_AST_LANG_IDS` in `graph.py`. Keep `GRAPH_SCHEMA_VERSION = 3` and keep older ADRs (including the historical duplicate `ADR-014`) untouched.
+- **Consequences:** `query_graph` seeds real code symbols on both new and legacy schema-3 graphs without breaking comment-only fallback; `.mts`/`.cts` TypeScript files use the AST extractor cleanly. `README.md` is updated to reflect all 16 tools and the actual `fastembed` + `vector.rrf_fuse` runtime path.
+- **Rollback:** Revert `_comment_node_ids`, `_rank_graph_nodes`, and the partition block in `server.py`, plus the `.mts`/`.cts` entries in `graph.py`. No graph file migration is required.
+
 ## [2026-11-23] ADR-015: Agent-addressed return text for the report tools
 
 - **Context:** `read_source_files` and `create_tree_report` ended their success text with "Manager: You can now open ... or copy/paste it directly for the AI". Both consumers are autonomous agents that read the generated report with their own file tools; there is no human in the loop and no clipboard step. The wording misdescribed the real contract and instructed the consumer to do something it cannot do.

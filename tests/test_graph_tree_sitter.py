@@ -302,3 +302,32 @@ def test_regex_mode_java_record_rust_fn_and_pkg_method(tmp_path, monkeypatch):
     assert "otherPkg" in by_label
     for kw in ("if", "return", "throw", "else"):
         assert kw not in by_label
+
+
+def test_ast_extractor_supports_mts_and_cts(tmp_path):
+    """AST language map and extractor must support TypeScript .mts and .cts modules."""
+    assert G._AST_LANG_IDS[".mts"] == "typescript"
+    assert G._AST_LANG_IDS[".cts"] == "typescript"
+    (tmp_path / "esm.mts").write_text(
+        "export interface MtsConfig { host: string }\n"
+        "export function loadMts(cfg: MtsConfig): string { return cfg.host }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "cjs.cts").write_text(
+        "export interface CtsConfig { port: number }\n"
+        "export function loadCts(cfg: CtsConfig): number { return cfg.port }\n",
+        encoding="utf-8",
+    )
+    data = _build(tmp_path)
+    by_label = {node["label"]: node for node in data["nodes"]}
+    assert "MtsConfig" in by_label
+    assert "loadMts" in by_label
+    assert "CtsConfig" in by_label
+    assert "loadCts" in by_label
+    if G._ast_language("typescript") is not None:
+        mts_ast = G._extract_graph_symbols_ast(tmp_path / "esm.mts")
+        cts_ast = G._extract_graph_symbols_ast(tmp_path / "cjs.cts")
+        assert mts_ast is not None
+        assert cts_ast is not None
+        assert {"MtsConfig", "loadMts"} <= {name for name, _kind, _line in mts_ast}
+        assert {"CtsConfig", "loadCts"} <= {name for name, _kind, _line in cts_ast}

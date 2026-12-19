@@ -12,6 +12,7 @@ Use this skill to onboard existing projects to the Living Folder Docs standard b
 ## Workflow
 
 1. **Slice Discovery:**
+   - Load `code-search` and map the repository with `get_directory_tree`, `build_graph`, `god_nodes`, and `extract_signatures` to identify architectural hubs and real module boundaries before drafting `docs/architecture.md` or slice `README.md` files.
    - Search the repository for distinct vertical slices, modules, or domain component directories (e.g., `src/features/*`, `apps/*/src/modules/*`, `services/*`, `backend/src/*`).
    - List all discovered directory paths.
 

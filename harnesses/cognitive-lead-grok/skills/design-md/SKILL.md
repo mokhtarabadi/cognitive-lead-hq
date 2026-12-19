@@ -52,7 +52,7 @@ files, theme configs, and Tailwind setups. It's faster and works anywhere.
 
 ### Phase 1: Project Discovery
 
-Start by understanding what you're working with. This determines which
+Start by understanding what you're working with. Load `code-search` and run `get_directory_tree` plus `build_graph` / `query_graph` (React/Vue/Svelte components, CSS selectors, and HTML/XML IDs) and `extract_signatures` before reading component bodies. This determines which
 extraction patterns to use.
 
 #### 1. Detect the Framework and Stack
