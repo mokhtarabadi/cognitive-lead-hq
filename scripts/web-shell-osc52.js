@@ -377,6 +377,120 @@
   }
 
   /**
+   * Decide what the terminal should do with a keydown event for modern TUI
+   * copy/paste ergonomics.
+   *
+   * Returning false tells xterm.js to stop processing the key; returning true
+   * lets xterm.js encode it normally. The function is pure: it reads `state`
+   * and calls only the supplied `actions`, which keeps it unit-testable.
+   *
+   * @param {KeyboardEvent} ev Browser key event.
+   * @param {{ isMac?: boolean, hasSelection?: boolean, selection?: string }} state Terminal state snapshot.
+   * @param {{ copyText?: (t: string) => void, clearSelection?: () => void, pasteFromClipboard?: () => void, sendInput?: (s: string) => void }} actions Side-effect callbacks.
+   * @returns {boolean} True to let xterm.js handle the key, false when consumed.
+   */
+  function handleTerminalKeyEvent(ev, state, actions) {
+    // Only keydown is handled; keyup/keypress must flow through untouched.
+    if (!ev || ev.type !== "keydown") {
+      return true;
+    }
+    state = state || {};
+    actions = actions || {};
+    var isMac = !!state.isMac;
+    var hasSelection = !!(state.hasSelection && state.selection);
+    var key = ev.key || "";
+
+    // Shift+Enter: emit CSI u so TUIs can tell it apart from plain Enter.
+    if (key === "Enter" && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+      if (ev.preventDefault) {
+        ev.preventDefault();
+      }
+      if (typeof actions.sendInput === "function") {
+        actions.sendInput("\x1b[13;2u");
+      }
+      return false;
+    }
+
+    // Shift+Insert: let the browser fire its native paste event (no double paste).
+    if (key === "Insert" && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+      return false;
+    }
+
+    // Explicit copy: Ctrl+Shift+C on non-Mac, Cmd+Shift+C on Mac.
+    if (
+      ((isMac && ev.metaKey) || (!isMac && ev.ctrlKey)) &&
+      ev.shiftKey &&
+      !ev.altKey &&
+      (key === "c" || key === "C")
+    ) {
+      if (ev.preventDefault) {
+        ev.preventDefault();
+      }
+      if (hasSelection) {
+        if (typeof actions.copyText === "function") {
+          actions.copyText(state.selection);
+        }
+        if (typeof actions.clearSelection === "function") {
+          actions.clearSelection();
+        }
+      }
+      return false;
+    }
+
+    // Smart Ctrl+C on non-Mac: copy a selection, otherwise pass SIGINT.
+    if (!isMac && ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey && (key === "c" || key === "C")) {
+      if (hasSelection) {
+        if (ev.preventDefault) {
+          ev.preventDefault();
+        }
+        if (typeof actions.copyText === "function") {
+          actions.copyText(state.selection);
+        }
+        if (typeof actions.clearSelection === "function") {
+          actions.clearSelection();
+        }
+        return false;
+      }
+      return true;
+    }
+
+    // Cmd+C on Mac: copy when possible, but always swallow it so it never types "c".
+    if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && (key === "c" || key === "C")) {
+      if (hasSelection) {
+        if (ev.preventDefault) {
+          ev.preventDefault();
+        }
+        if (typeof actions.copyText === "function") {
+          actions.copyText(state.selection);
+        }
+        if (typeof actions.clearSelection === "function") {
+          actions.clearSelection();
+        }
+      }
+      return false;
+    }
+
+    // Ctrl+Shift+V on non-Mac: paste from the async clipboard API.
+    if (!isMac && ev.ctrlKey && ev.shiftKey && !ev.altKey && !ev.metaKey && (key === "v" || key === "V")) {
+      if (ev.preventDefault) {
+        ev.preventDefault();
+      }
+      if (typeof actions.pasteFromClipboard === "function") {
+        actions.pasteFromClipboard();
+      }
+      return false;
+    }
+
+    // Cmd+V on Mac: leave preventDefault alone so the native paste event fires once.
+    if (isMac && ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && (key === "v" || key === "V")) {
+      return false;
+    }
+
+    // Everything else (including Ctrl+V and plain Enter) goes to xterm.js.
+    return true;
+  }
+
+  /**
    * Install the non-invasive WebSocket proxy once in browser environments.
    */
   function installBrowserBridge() {
@@ -389,6 +503,8 @@
     window.__webShellOsc52Installed = true;
 
     var NativeWebSocket = window.WebSocket;
+    // Most recent ttyd socket, used to send INPUT frames for key sequences.
+    var latestSocket = null;
     function WebSocketProxy() {
       var args = Array.prototype.slice.call(arguments);
       // Preserve exact argument arity so browsers never coerce undefined protocols.
@@ -419,6 +535,7 @@
         }
       });
 
+      latestSocket = ws;
       return ws;
     }
 
@@ -428,6 +545,135 @@
     WebSocketProxy.CLOSING = NativeWebSocket.CLOSING;
     WebSocketProxy.CLOSED = NativeWebSocket.CLOSED;
     window.WebSocket = WebSocketProxy;
+
+    /**
+     * Send a raw byte sequence to the pty as a ttyd INPUT frame (command id '0').
+     *
+     * @param {string} sequence Terminal byte sequence (for example the CSI u Shift+Enter).
+     */
+    function sendInput(sequence) {
+      var sock = latestSocket;
+      if (!sock || sock.readyState !== 1) {
+        return;
+      }
+      var payload = new Uint8Array(sequence.length + 1);
+      payload[0] = 0x30;
+      for (var i = 0; i < sequence.length; i++) {
+        payload[i + 1] = sequence.charCodeAt(i) & 0xff;
+      }
+      sock.send(payload);
+    }
+
+    /**
+     * Show a short-lived accessible status pill using DESIGN.md Graphite Desk tokens.
+     *
+     * @param {string} message Status text ("Copied", "Paste blocked by browser", ...).
+     */
+    function showCopiedNotice(message) {
+      if (typeof document === "undefined" || !document.body) {
+        return;
+      }
+      var existing = document.getElementById("web-shell-copy-notice");
+      if (existing && existing.parentNode) {
+        existing.parentNode.removeChild(existing);
+      }
+      var pill = document.createElement("div");
+      pill.id = "web-shell-copy-notice";
+      pill.setAttribute("role", "status");
+      pill.setAttribute("aria-live", "polite");
+      pill.textContent = message;
+      // Panel surface, Signal Mint border, Chalk text, zero motion.
+      pill.style.position = "fixed";
+      pill.style.right = "16px";
+      pill.style.bottom = "16px";
+      pill.style.zIndex = "2147483647";
+      pill.style.background = "#141a23";
+      pill.style.color = "#e6ebf2";
+      pill.style.border = "1px solid #5eead4";
+      pill.style.borderRadius = "6px";
+      pill.style.padding = "8px 12px";
+      pill.style.fontFamily = "system-ui, -apple-system, sans-serif";
+      pill.style.fontSize = "13px";
+      pill.style.pointerEvents = "none";
+      document.body.appendChild(pill);
+      setTimeout(function () {
+        if (pill.parentNode) {
+          pill.parentNode.removeChild(pill);
+        }
+      }, 1600);
+    }
+
+    /**
+     * Detect the Mac modifier convention without a user-agent library.
+     *
+     * @returns {boolean} True on macOS/iOS-like platforms.
+     */
+    function isMacPlatform() {
+      var source =
+        (typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || "";
+      return /Mac|iPhone|iPad/.test(source);
+    }
+
+    // Attach the custom key handler once ttyd publishes window.term (poll at most 5s).
+    var keysAttached = false;
+    var pollCount = 0;
+    function attachKeysWhenReady() {
+      if (keysAttached) {
+        return;
+      }
+      if (window.__webShellKeysAttached) {
+        keysAttached = true;
+        return;
+      }
+      var term = window.term;
+      if (term && typeof term.attachCustomKeyEventHandler === "function") {
+        keysAttached = true;
+        window.__webShellKeysAttached = true;
+        term.attachCustomKeyEventHandler(function (ev) {
+          var selection = typeof term.getSelection === "function" ? term.getSelection() : "";
+          return handleTerminalKeyEvent(
+            ev,
+            { isMac: isMacPlatform(), hasSelection: !!selection, selection: selection },
+            {
+              copyText: function (text) {
+                writeClipboard(text);
+                showCopiedNotice("Copied");
+              },
+              clearSelection: function () {
+                if (typeof term.clearSelection === "function") {
+                  term.clearSelection();
+                }
+              },
+              pasteFromClipboard: function () {
+                if (
+                  typeof navigator !== "undefined" &&
+                  navigator.clipboard &&
+                  navigator.clipboard.readText
+                ) {
+                  navigator.clipboard.readText().then(
+                    function (text) {
+                      if (text && typeof term.paste === "function") {
+                        term.paste(text);
+                      }
+                    },
+                    function () {
+                      showCopiedNotice("Paste blocked by browser");
+                    }
+                  );
+                }
+              },
+              sendInput: sendInput,
+            }
+          );
+        });
+        return;
+      }
+      if (pollCount++ < 50) {
+        setTimeout(attachKeysWhenReady, 100);
+      }
+    }
+
+    attachKeysWhenReady();
   }
 
   if (typeof module !== "undefined" && module.exports) {
@@ -437,6 +683,7 @@
       decodeBase64Utf8: decodeBase64Utf8,
       createOsc52Parser: createOsc52Parser,
       handleTtydFrame: handleTtydFrame,
+      handleTerminalKeyEvent: handleTerminalKeyEvent,
     };
   } else {
     installBrowserBridge();

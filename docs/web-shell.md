@@ -37,8 +37,21 @@ WEB_SHELL_CREDENTIAL='you:a-long-password' bash scripts/web-shell.sh
 Open `http://127.0.0.1:7681`, log in with the same credential. The port binds
 to localhost only; nothing is exposed until you front it (below).
 
-Options via env: `WEB_SHELL_PORT` (default 7681),
-`WEB_SHELL_SESSION` (default `web`, shared by every tab that connects).
+Options via env (validated at startup; a malformed value exits 2):
+
+| Variable                  | Default    | Purpose                                                                                                    |
+| ------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `WEB_SHELL_PORT`          | `7681`     | Loopback TCP port                                                                                          |
+| `WEB_SHELL_SESSION`       | `web`      | Shared tmux session name                                                                                   |
+| `WEB_SHELL_FONT_SIZE`     | `16`       | Desktop font size, 8..48                                                                                   |
+| `WEB_SHELL_MAX_CLIENTS`   | `4`        | Concurrent ttyd clients, 1..64                                                                             |
+| `WEB_SHELL_CHECK_ORIGIN`  | `1`        | Enforce a matching WebSocket `Origin` (`-O`); tunnel-verified, set `0` only if a proxy rewrites the Origin |
+| `WEB_SHELL_SCROLLBACK`    | `10000`    | xterm scrollback lines, 100..100000                                                                        |
+| `WEB_SHELL_RENDERER`      | `webgl`    | `webgl`, `canvas`, or `dom`                                                                                |
+| `WEB_SHELL_SIDEBAR`       | `1`        | Mouse-clickable sessions sidebar (`0` disables)                                                            |
+| `WEB_SHELL_LOG_DIR`       | unset      | Opt-in session transcript directory (see Session logging)                                                  |
+| `WEB_SHELL_LOG_MAX_BYTES` | `10485760` | Rotate a log file at this size, 1024..1073741824                                                           |
+| `WEB_SHELL_LOG_KEEP`      | `5`        | Newest rotated log files kept, 1..100                                                                      |
 
 ## Put it behind cloudflared
 
@@ -78,13 +91,13 @@ Automatic clipboard writes from fullscreen TUIs (OpenCode, Claude Code
   are dropped; when async clipboard is blocked (Safari, strict mobile
   browsers) a 1-tap fallback toast button appears instead.
 
-Optional mouse selection inside tmux copy-mode:
+Mouse mode is enabled on the web session automatically (`mouse on`), so
+wheel scrolling, pane taps, and copy-mode selection work from a phone
+too. Hold `Shift` while dragging to select natively in xterm.js instead.
 
-```bash
-tmux set -g mouse on
-```
-
-Hold `Shift` while dragging to select in xterm.js instead.
+Copy-mode search from the phone toolbar: tap `Copy mode`, then `^R`
+and type the term (tmux's default emacs keytable starts a backward
+search). At a shell prompt `^R` is reverse-i-search.
 
 ## Inside the shell
 
@@ -118,11 +131,19 @@ On a phone it provides:
   or virtual-keyboard resize. Tablets keep `WEB_SHELL_FONT_SIZE`.
 - A bottom touch toolbar with 44px targets and safe-area padding:
   Esc, Tab, Ctrl-C, Ctrl-D, arrow keys, PgUp/PgDn, plus one-tap tmux
-  Detach and Copy mode. Keys go out as fixed ttyd INPUT frames over
-  the page WebSocket, so they work against the same tmux session.
+  Detach, Copy mode, and `^R` search. Keys go out as fixed ttyd INPUT
+  frames over the page WebSocket, so they work against the same tmux
+  session.
 - `viewport-fit=cover` for notched screens, and a screen wake lock
   while the page is visible where the browser supports it (older
   Safari simply skips it and reconnects on wake as before).
+- Add to Home Screen: the page carries a web app manifest (standalone
+  display, dark theme), Apple mobile meta tags, and a generated
+  180x180 PNG icon, so the shortcut opens fullscreen without the URL
+  bar. Everything is a `data:` URI because `ttyd -I` serves a single
+  HTML document. On Android use the browser menu's Add to Home Screen
+  (no service worker is served, so Chrome shows no install banner);
+  on iOS use Share, then Add to Home Screen.
 
 Clipboard copy from TUIs still needs HTTPS (a secure context), so
 front the fixed port with cloudflared as above before expecting
@@ -139,10 +160,114 @@ WEB_SHELL_PORT=7682 WEB_SHELL_SESSION=web-mobile bash scripts/web-shell.sh
 cloudflared tunnel --url http://127.0.0.1:7682
 ```
 
+## Sessions sidebar
+
+The served page includes a sessions sidebar (`WEB_SHELL_SIDEBAR=1`, the
+default):
+
+- Desktop: a 260px rail that can be collapsed (the choice persists in
+  `localStorage`) and refits the terminal.
+- Phone (max-width 859px): a slide-over drawer with a backdrop, closed
+  by `Escape` or a backdrop tap.
+- Each row is a real link to `/?arg=<session>` (ttyd `-a` forwards the
+  argument to the attach child), so tapping a session switches to it.
+- `+ New session` validates the name, and `Paste` sends clipboard text
+  to the terminal.
+- Data arrives as a serialized OSC 2 window title
+  (`__CLWS_SESSIONS_V1__:<base64>`) produced by
+  `web-shell.sh --tmux-sessions-title`. The sidebar re-validates every
+  name and renders with `textContent` only, never markup.
+- Set `WEB_SHELL_SIDEBAR=0` to serve the page without the sidebar.
+
+## Modern TUI keyboard and copy/paste
+
+- `extended-keys on` with `extended-keys-format csi-u` is set on the tmux
+  server, and `terminal-features` carries one `xterm*:extkeys` entry.
+- `history-limit` is 50000 for long agent output.
+- `rightClickSelectsWord=false`, so right-click pastes instead of
+  selecting a word.
+- `Ctrl+Shift+C` copies, `Ctrl+C` with a selection copies instead of
+  sending SIGINT, `Ctrl+Shift+V` pastes, and `Cmd+C`/`Cmd+V` work on Mac.
+- `Shift+Enter` sends CSI u (`ESC [ 13 ; 2 u`) so TUIs can distinguish
+  it from plain `Enter`.
+
+## File transfer and images
+
+Zmodem, trzsz, and Sixel are enabled only when the host has the
+binaries. Otherwise the launcher prints a `skip:` line and leaves the
+ttyd option off, so the page never advertises a handler that cannot
+work.
+
+```bash
+sudo apt-get install lrzsz libsixel-bin   # enables Zmodem and Sixel
+# optional faster transfers: install trzsz
+```
+
+- Download to the browser: `sz path/to/file` starts a Zmodem transfer
+  that the ttyd frontend offers as a browser download.
+- Upload from the browser: run `rz`, then pick the file in the dialog.
+- Preview an image inline: `img2sixel image.png`.
+- `trzsz` is enabled when `trzsz` (or `trz` plus `tsz`) is installed.
+
+## Session persistence (tmux-resurrect + tmux-continuum)
+
+`scripts/web-shell.tmux.conf` is the canonical source, installed as
+`~/.config/tmux/tmux.conf`:
+
+- Plugins live in `~/.config/tmux/plugins/tmux-resurrect` and
+  `~/.config/tmux/plugins/tmux-continuum` (pinned commits are recorded
+  in `scripts/DECISIONS.md` ADR-014).
+- Saved layouts: `~/.local/share/tmux/resurrect/last`.
+- `@continuum-restore off`: boot restore is handled by the bounded
+  `scripts/web-shell-tmux-restore.sh` wrapper instead (20s default
+  timeout, once-per-server `@web_shell_restored` guard, process-group
+  cleanup), so a `/ Restoring...` spinner can never hang the status bar.
+- `@continuum-save-interval 15` snapshots every 15 minutes.
+- Sourcing is guarded with `if-shell`, so removing the plugin
+  directories degrades cleanly.
+- Rollback: remove the plugin lines (or the whole file) and the plugin
+  directories; tmux keeps running with its defaults.
+
+## Session logging (opt-in)
+
+Set `WEB_SHELL_LOG_DIR` to an absolute directory to record pane
+transcripts.
+
+For the systemd user service, add the variable to
+`~/.config/web-shell/env` (never point it at `~/.config/web-shell` itself),
+then restart the unit:
+
+```bash
+echo 'WEB_SHELL_LOG_DIR=/home/you/web-shell-logs' >> ~/.config/web-shell/env
+systemctl --user restart web-shell.service
+```
+
+For a manual foreground launch:
+
+```bash
+WEB_SHELL_CREDENTIAL='you:a-long-password' \
+  WEB_SHELL_LOG_DIR="$HOME/web-shell-logs" bash scripts/web-shell.sh
+```
+
+- Off by default: no `pipe-pane` sink is opened without the variable,
+  and a second client does not duplicate an existing sink.
+- Files: `<session>-<UTC timestamp>-<seq>.log`, mode `0600`, directory
+  `0700`, rotated at `WEB_SHELL_LOG_MAX_BYTES`, keeping the newest
+  `WEB_SHELL_LOG_KEEP` files.
+- The credential directory `~/.config/web-shell` is rejected as a log
+  target.
+- **Secrets warning:** a transcript captures everything printed or
+  pasted in the pane, including tokens, API keys, and passwords. Treat
+  log files as secrets, disable by unsetting `WEB_SHELL_LOG_DIR` and
+  restarting, and delete old files you no longer need.
+
 ## Security notes
 
 - Binds `127.0.0.1` only; check with `ss -ltn | grep 7681`.
 - Unauthenticated requests get HTTP 401 (verified in task 457).
+- `-O` enforces a matching WebSocket `Origin` (verified through a
+  cloudflared quick tunnel: matching Origin upgrades, forged Origin is
+  rejected), and `-m` caps concurrent clients (default 4).
 - The `0600` env file holds the credential (never commit it, never paste it
   in chat); `ttyd -c` still shows it in local process listings (`ps`), so
   run on a trusted single-user host and pair with Cloudflare Access.

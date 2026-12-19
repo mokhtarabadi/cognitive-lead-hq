@@ -1,3 +1,4 @@
+// Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
 /**
  * Mobile layer for the ttyd web shell: coarse-pointer auto font, touch key
  * toolbar, and a screen wake lock. Injected beside web-shell-osc52.js by
@@ -37,6 +38,11 @@
    * pty for that key. Tmux combos prefix the key with the tmux prefix byte
    * (Ctrl-B, 0x02) so Detach and Copy mode work in one tap.
    *
+   * The final ^R entry sends Ctrl-R (0x12): inside tmux copy-mode (emacs
+   * keytable) it starts a backward search, and at a shell prompt it opens
+   * reverse-i-search. Indices 0..11 are pinned by tests and must keep their
+   * order; new keys append at the end.
+   *
    * @type {Array<{id: string, label: string, sequence: string}>}
    */
   var KEY_SEQUENCES = [
@@ -52,6 +58,7 @@
     { id: "pgdn", label: "PgDn", sequence: "\x1b[6~" },
     { id: "tmux-detach", label: "Detach", sequence: "\x02d" },
     { id: "tmux-copy", label: "Copy mode", sequence: "\x02[" },
+    { id: "ctrlr", label: "^R", sequence: "\x12" },
   ];
 
   /**
