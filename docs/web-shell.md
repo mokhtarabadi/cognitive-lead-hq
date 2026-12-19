@@ -162,22 +162,29 @@ cloudflared tunnel --url http://127.0.0.1:7682
 
 ## Sessions sidebar
 
-The served page includes a sessions sidebar (`WEB_SHELL_SIDEBAR=1`, the
-default):
+The served page includes an in-place `Ctrl+b s` tmux tree sidebar
+(`WEB_SHELL_SIDEBAR=1`, the default) backed by a stdlib-only loopback proxy
+(`scripts/web-shell-proxy.py`):
 
 - Desktop: a 260px rail that can be collapsed (the choice persists in
   `localStorage`) and refits the terminal.
 - Phone (max-width 859px): a slide-over drawer with a backdrop, closed
   by `Escape` or a backdrop tap.
-- Each row is a real link to `/?arg=<session>` (ttyd `-a` forwards the
-  argument to the attach child), so tapping a session switches to it.
-- `+ New session` validates the name, and `Paste` sends clipboard text
-  to the terminal.
-- Data arrives as a serialized OSC 2 window title
-  (`__CLWS_SESSIONS_V1__:<base64>`) produced by
-  `web-shell.sh --tmux-sessions-title`. The sidebar re-validates every
-  name and renders with `textContent` only, never markup.
-- Set `WEB_SHELL_SIDEBAR=0` to serve the page without the sidebar.
+- Expandable hierarchy: `sessions -> windows -> panes` (split panes appear
+  under their window automatically, and active copy/view-mode panes show a
+  `[mode]` indicator).
+- Clicking any session, window, or pane calls `POST /api/tmux/switch` in-place
+  for that browser tab (`clws_client` -> `@clws_tty_<id>`) with zero page
+  reloads and zero WebSocket disconnects. Other tabs stay on their own target.
+- `+` on a session calls `POST /api/tmux/new-window`; `+ New session` validates
+  the name and calls `POST /api/tmux/new-session` in-place; `Paste` sends
+  clipboard text to the terminal.
+- The sidebar re-validates every payload and renders with `textContent` only,
+  never markup. Global bare `refresh-client -S` hooks and the old `OSC 2`
+  title serializer are removed so detached creates never trigger
+  `(null):0: no current client`.
+- Set `WEB_SHELL_SIDEBAR=0` to bypass `scripts/web-shell-proxy.py`, exec
+  `ttyd` directly, and serve the page without the sidebar.
 
 ## Modern TUI keyboard and copy/paste
 

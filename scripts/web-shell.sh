@@ -226,80 +226,31 @@ PY
 	exec python3 -c "$PY_SRC" "$LOG_DIR" "$SESSION" "$LOG_MAX_BYTES" "$LOG_KEEP"
 fi
 
-# Internal serializer consumed by tmux `set-titles-string`: prints one OSC 2 title
-# carrying the validated session list for the browser sidebar. Only names, window
-# counts, attached flags, and sanitized active-pane commands are encoded.
-if [[ "${1:-}" == "--tmux-sessions-title" ]]; then
-	ACTIVE="${2:-web}"
-	validate_session_name "$ACTIVE"
-	command -v tmux >/dev/null || exit 0
-	command -v python3 >/dev/null || exit 0
-	export CLWS_ACTIVE="$ACTIVE"
-	export CLWS_SESSIONS="$(tmux list-sessions -F '#{session_name}	#{session_windows}	#{session_attached}' 2>&1 || true)"
-	export CLWS_PANES="$(tmux list-panes -a -F '#{session_name}	#{window_active}	#{pane_active}	#{pane_current_command}' 2>&1 || true)"
-	exec python3 - <<'PY'
-import base64
-import json
-import os
-import re
-
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
-CMD_CLEAN = re.compile(r"[^A-Za-z0-9._+-]")
-
-active = os.environ["CLWS_ACTIVE"]
-items = []
-for line in os.environ.get("CLWS_SESSIONS", "").splitlines():
-    parts = line.split("\t")
-    if len(parts) < 3:
-        continue
-    name, windows, attached = parts[0], parts[1], parts[2]
-    if not NAME_RE.match(name):
-        continue
-    try:
-        win_count = max(0, min(int(windows), 9999))
-    except ValueError:
-        win_count = 0
-    items.append(
-        {"n": name, "w": win_count, "t": 0 if attached in ("0", "") else 1, "c": ""}
-    )
-
-# Active pane command per session (first active window/pane wins).
-commands = {}
-for line in os.environ.get("CLWS_PANES", "").splitlines():
-    parts = line.split("\t")
-    if len(parts) < 4:
-        continue
-    name, win_active, pane_active, cmd = parts[0], parts[1], parts[2], parts[3]
-    if win_active == "1" and pane_active == "1" and name not in commands:
-        commands[name] = CMD_CLEAN.sub("", cmd)[:24]
-
-for item in items:
-    item["c"] = commands.get(item["n"], "")
-items.sort(key=lambda item: item["n"])
-items = items[:32]
-payload = {"a": active, "s": items}
-encoded = base64.b64encode(
-    json.dumps(payload, separators=(",", ":")).encode("utf-8")
-).decode("ascii")
-print("__CLWS_SESSIONS_V1__:" + encoded)
-PY
-fi
-
 # Child entry point executed by ttyd on each WebSocket connection.
-# Arguments: --tmux-attach [default_session] [url-arg target session].
+# Arguments: --tmux-attach [default_session] [url-arg target session OR cl_<hex> client tag].
 # Step 1 creates the target session detached if absent, tolerating a simultaneous-create
 # race only when exact session `=${SESSION}` exists (so `web` never matches `web-mobile`).
-# Step 2 configures TUI ergonomics (extended keys, history, mouse, titles, hooks) and opens
-# the opt-in pipe-pane sink atomically inside tmux's single-threaded event loop
-# (`if-shell -F`), so concurrent connects never spawn two sinks.
+# Step 2 configures TUI ergonomics (extended keys, history, mouse), unsets stale bare
+# global `refresh-client -S` hooks that caused `(null):0: no current client`, registers
+# optional `@clws_tty_<client_tag>` for multi-tab in-place switching, and opens the
+# opt-in pipe-pane sink atomically inside tmux's single-threaded event loop (`if-shell -F`).
 # Step 3 attaches with `new-session -A`, which never detaches sibling clients.
 if [[ "${1:-}" == "--tmux-attach" ]]; then
 	if (($# > 3)); then
-		echo "error: --tmux-attach accepts at most <default_session> <target_session> (got $# arguments)" >&2
+		echo "error: --tmux-attach accepts at most <default_session> <target_session|client_tag> (got $# arguments)" >&2
 		exit 2
 	fi
 	DEFAULT_SESSION="${2:-web}"
-	SESSION="${3:-$DEFAULT_SESSION}"
+	ARG3="${3:-}"
+	CLIENT_TAG=""
+	if [[ "$ARG3" =~ ^cl_[0-9a-f]{16,32}$ ]]; then
+		CLIENT_TAG="$ARG3"
+		SESSION="$DEFAULT_SESSION"
+	elif [[ -n "$ARG3" ]]; then
+		SESSION="$ARG3"
+	else
+		SESSION="$DEFAULT_SESSION"
+	fi
 	validate_session_name "$DEFAULT_SESSION"
 	validate_session_name "$SESSION"
 	command -v tmux >/dev/null || {
@@ -344,16 +295,25 @@ if [[ "${1:-}" == "--tmux-attach" ]]; then
 	fi
 	FEATURES="$(tr ',' '\n' <<<"$FEATURES" | awk 'NF && !seen[$0]++' | paste -sd, -)"
 	tmux set-option -s terminal-features "$FEATURES"
-	tmux set-option -g set-titles on
-	tmux set-option -g status-interval 5
-	ESCAPED_SCRIPT="${SCRIPT_PATH//\'/\'\\\'\'}"
-	tmux set-option -g set-titles-string "#(bash '${ESCAPED_SCRIPT}' --tmux-sessions-title '#{session_name}')"
+	# Self-heal any already-running tmux server by removing stale bare refresh-client -S
+	# global hooks (which trigger `(null):0: no current client` view mode on detached creates).
 	for hook in client-attached client-session-changed session-created session-closed session-renamed window-linked window-unlinked; do
-		tmux set-hook -g "$hook" "refresh-client -S"
+		tmux set-hook -gu "$hook"
 	done
+	# Record this browser tab's PTY so the loopback control plane switches only this client.
+	if [[ -n "$CLIENT_TAG" ]]; then
+		CLIENT_TTY="$(tty 2>&1 || true)"
+		if [[ "$CLIENT_TTY" =~ ^/dev/pts/[0-9]+$ ]]; then
+			tmux set-option -g "@clws_tty_${CLIENT_TAG}" "$CLIENT_TTY"
+		fi
+		# Note: stale @clws_tty_* cleanup is safe to leave to live-client matching in
+		# web-shell-proxy.py (which always verifies TTY presence in `tmux list-clients`)
+		# so concurrent tab attaches never prune each other before `exec tmux` completes.
+	fi
 	if [[ -n "$LOG_DIR" ]]; then
 		# Evaluate `#{pane_pipe} == 0` synchronously inside tmux's event loop
 		# (`if-shell -F`) so simultaneous connects cannot both open a sink.
+		ESCAPED_SCRIPT="${SCRIPT_PATH//\'/\'\\\'\'}"
 		SINK_CMD="bash '${ESCAPED_SCRIPT}' --log-sink '${LOG_DIR}' '${SESSION}' '${LOG_MAX_BYTES}' '${LOG_KEEP}'"
 		tmux if-shell -F -t "=${SESSION}:" '#{==:#{pane_pipe},0}' "pipe-pane -t \"=${SESSION}:\" \"${SINK_CMD}\""
 	fi
@@ -375,6 +335,7 @@ LOG_KEEP="${WEB_SHELL_LOG_KEEP:-5}"
 OSC52_JS="${SCRIPT_DIR}/web-shell-osc52.js"
 MOBILE_JS="${SCRIPT_DIR}/web-shell-mobile.js"
 SIDEBAR_JS="${SCRIPT_DIR}/web-shell-sidebar.js"
+PROXY_PY="${SCRIPT_DIR}/web-shell-proxy.py"
 
 # Validate WEB_SHELL_CREDENTIAL format: non-empty user (no spaces), colon, >=8 non-whitespace password chars.
 if [[ -z "$CREDENTIAL" ]]; then
@@ -432,6 +393,10 @@ if [[ ! -r "$MOBILE_JS" ]]; then
 fi
 if [[ "$SIDEBAR" == "1" && ! -r "$SIDEBAR_JS" ]]; then
 	echo "error: sessions sidebar script not readable at '${SIDEBAR_JS}'" >&2
+	exit 2
+fi
+if [[ "$SIDEBAR" == "1" && ! -r "$PROXY_PY" ]]; then
+	echo "error: web-shell loopback proxy not readable at '${PROXY_PY}'" >&2
 	exit 2
 fi
 
@@ -690,9 +655,14 @@ PY
 THEME_JSON='{"background":"#0b0e14","foreground":"#e6ebf2","cursor":"#5eead4","cursorAccent":"#04211d","selectionBackground":"#263141","black":"#141a23","red":"#f87171","green":"#34d399","yellow":"#fbbf24","blue":"#7dd3fc","magenta":"#c084fc","cyan":"#5eead4","white":"#e6ebf2","brightBlack":"#8c99ab","brightRed":"#fca5a5","brightGreen":"#86efac","brightYellow":"#fde047","brightBlue":"#93c5fd","brightMagenta":"#d8b4fe","brightCyan":"#7dd3fc","brightWhite":"#ffffff"}'
 
 # Assemble ttyd argv cleanly as a Bash array so JSON quoting is preserved without word-splitting.
+TTYD_PORT="$PORT"
+if [[ "$SIDEBAR" == "1" ]]; then
+	# Let scripts/web-shell-proxy.py own the public loopback port and replace the sentinel with a free port.
+	TTYD_PORT="__PROXY_INTERNAL_PORT__"
+fi
 TTYD_ARGS=(
 	-i 127.0.0.1
-	-p "$PORT"
+	-p "$TTYD_PORT"
 	-c "$CREDENTIAL"
 	-W
 	-a
@@ -737,6 +707,9 @@ TTYD_ARGS+=(
 	bash "$SCRIPT_PATH" --tmux-attach "$SESSION"
 )
 
-echo "serving tmux session '${SESSION}' at http://127.0.0.1:${PORT} (localhost only, max_clients=${MAX_CLIENTS}, check_origin=${CHECK_ORIGIN}, OSC 52 + mobile + PWA enabled)"
+echo "serving tmux session '${SESSION}' at http://127.0.0.1:${PORT} (localhost only, max_clients=${MAX_CLIENTS}, check_origin=${CHECK_ORIGIN}, sidebar=${SIDEBAR}, OSC 52 + mobile + PWA enabled)"
 echo "front it with: cloudflared tunnel --url http://127.0.0.1:${PORT}"
+if [[ "$SIDEBAR" == "1" ]]; then
+	exec python3 "$PROXY_PY" --host 127.0.0.1 --port "$PORT" --check-origin "$CHECK_ORIGIN" -- ttyd "${TTYD_ARGS[@]}"
+fi
 exec ttyd "${TTYD_ARGS[@]}"

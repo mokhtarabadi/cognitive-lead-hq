@@ -110,3 +110,14 @@
   - DESIGN.md tokens only: Void `#0B0E14`, Panel `#141A23`, Raised `#1B2430`, Hairline `#263141`, Chalk `#E6EBF2`, Ash `#8C99AB`, Signal Mint `#5EEAD4`, Ink on Mint `#04211D`, plus state colors.
 - **Consequences:** The restore spinner is bounded and cannot orphan. Sessions switch by mouse or touch, and the title stream carries only names, counts, and sanitized commands. Extended keys and CSI u improve Neovim and agent TUIs. The title command runs every status interval (5s), so it is kept cheap. Sidebar data depends on ttyd's url-arg mode, which also means any argument reaching the child is strictly validated.
 - **Rollback:** Set `WEB_SHELL_SIDEBAR=0`, remove the wrapper line from `~/.config/tmux/tmux.conf`, restore `@continuum-restore on`, and revert the launcher/osc52 edits. Each layer is independent, and the cached index rebuilds from the changed key inputs.
+
+## [2026-12-19] ADR-016: Stdlib loopback proxy and in-place `Ctrl+b s` tmux tree sidebar (hook fix)
+
+- **Context:** Bare global `refresh-client -S` hooks installed by the OSC 2 sidebar serializer caused detached session/window creations to display `(null):0: no current client` and leave panes stuck in `pane_in_mode == 1`. Reloading the page on `/?arg=<session>` also tore down the browser WebSocket on every session switch and could not navigate individual windows or split panes.
+- **Decision (Option M2):**
+  - Remove `--tmux-sessions-title`, `set-titles`, `status-interval 5`, and all 7 bare `refresh-client -S` global hooks from `scripts/web-shell.sh`, and explicitly run `tmux set-hook -gu` on attach so running servers self-heal.
+  - Add stdlib-only `asyncio` `scripts/web-shell-proxy.py` fronting internal `ttyd` on `127.0.0.1`, exposing Basic-auth, CSRF/Origin-hardened `/api/tmux/{tree,switch,new-session,new-window}` endpoints, raw bidirectional `/ws` tunneling (stripping untrusted `?arg=`), strict input/size bounds, per-tab `@clws_tty_<client_id>` isolation (`409` on ambiguity), and clean `SIGTERM` child reaping without touching tmux.
+  - Refactor `scripts/web-shell-sidebar.js` into an expandable `sessions -> windows -> panes` tree using `textContent` + `document.createElement` only and `DESIGN.md` Graphite Desk tokens, switching and creating sessions/windows in-place with zero page reloads or WS disconnects.
+  - Keep `WEB_SHELL_SIDEBAR=0` as a direct-`ttyd` bypass (no proxy spawned, sidebar script omitted, distinct cache key).
+- **Consequences:** Detached session/window creation no longer triggers `(null):0: no current client`, multi-tab switching is isolated per browser tab, and window/pane navigation matches `Ctrl+b s` without dropping the live terminal stream. Zero third-party Python dependencies are required.
+- **Rollback:** Set `WEB_SHELL_SIDEBAR=0` in `~/.config/web-shell/env` and run `systemctl --user restart web-shell.service` (`KillMode=process`, tmux sessions survive), or revert the `scripts/web-shell*` changes.

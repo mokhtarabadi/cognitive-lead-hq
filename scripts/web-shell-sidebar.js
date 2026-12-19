@@ -1,237 +1,73 @@
 // Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
 /**
- * Sessions sidebar for the Cognitive Lead web shell.
+ * In-place Ctrl+b s tmux tree sidebar for the Cognitive Lead web shell.
  *
  * Injected beside web-shell-osc52.js and web-shell-mobile.js inside <head>.
- * Renders a mouse-clickable tmux session list (collapsible 260px desktop rail /
- * <=859px mobile slide-over drawer), a validated new-session form, and a paste
- * button, using DESIGN.md Graphite Desk tokens only.
- *
- * Session data arrives as a serialized OSC 2 (or OSC 0) window title produced
- * by `web-shell.sh --tmux-sessions-title`:
- *   __CLWS_SESSIONS_V1__:<base64 JSON>
+ * Renders an expandable sessions -> windows -> panes hierarchy backed by the
+ * stdlib loopback proxy (`scripts/web-shell-proxy.py`, `/api/tmux/*`) so
+ * switching sessions, windows, or panes and creating new sessions/windows all
+ * happen in-place with zero page reloads and zero WebSocket disconnects.
  *
  * Security invariants:
- * - Rendering uses textContent and createElement only; innerHTML is banned so a
- *   hostile session name or command can never become markup.
- * - The title payload is size-capped (32 KiB) and every session name is
- *   re-validated before it reaches the DOM or a URL.
- * - WebSocket proxy preserves exact constructor arity and static readyState
- *   constants (CONNECTING, OPEN, CLOSING, CLOSED) so ttyd and mobile.js stay intact.
+ * - Rendering uses textContent and createElement only; markup string assignment
+ *   is banned so hostile session, window, or command names stay plain text.
+ * - Tree payloads are size-capped (128 KiB) and every identifier is strictly
+ *   re-validated before entering the DOM or any request body.
+ * - WebSocket proxy preserves exact 0/1/2-arg constructor arity and static
+ *   readyState constants (CONNECTING, OPEN, CLOSING, CLOSED).
  * - Never include a literal closing script tag in this file because it is
  *   embedded verbatim inside an inline script block.
  */
 (function (root) {
   "use strict";
 
-  /** Sentinel prefix that marks a title as a sessions payload. */
-  var SENTINEL_PREFIX = "__CLWS_SESSIONS_V1__:";
-  /** Hard cap on a title we are willing to parse (32 KiB). */
-  var MAX_TITLE_BYTES = 32 * 1024;
   /** Session names: same contract as the launcher (max 48 chars). */
   var SESSION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/;
-  /** Maximum number of sessions rendered from one payload. */
-  var MAX_SESSIONS = 32;
+  /** Tmux window IDs (`@<digits>`). */
+  var WINDOW_ID_RE = /^@[0-9]{1,8}$/;
+  /** Tmux pane IDs (`%<digits>`). */
+  var PANE_ID_RE = /^%[0-9]{1,8}$/;
+  /** Tmux window names (optional on create, max 32 chars). */
+  var WINDOW_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+  /** Browser tab client identifier attached to `/ws` and `/api/tmux/*`. */
+  var CLIENT_ID_RE = /^cl_[0-9a-f]{16,32}$/;
   /** Terminal command sanitizer: shell-safe characters only, max 24. */
   var CMD_RE = /[^A-Za-z0-9._+-]/g;
+  /** Hard caps on normalized tree payloads. */
+  var MAX_TREE_BYTES = 128 * 1024;
+  var MAX_SESSIONS = 32;
+  var MAX_WINDOWS = 64;
+  var MAX_PANES = 32;
   /** localStorage key persisting desktop collapse preference. */
   var STORAGE_KEY = "web-shell-sidebar-collapsed";
+  /** Visibility-aware tree refresh interval in milliseconds. */
+  var POLL_INTERVAL_MS = 2500;
 
   /**
-   * Decode Base64 into a UTF-8 string.
+   * Generate a random per-tab client tag (`cl_<16 hex>`).
    *
-   * @param {string} encoded Canonical Base64.
-   * @returns {string} Decoded text.
+   * @param {object | null} win Browser window (uses crypto.getRandomValues when available).
+   * @returns {string} Validated client tag matching CLIENT_ID_RE.
    */
-  function _base64DecodeUtf8(encoded) {
-    var bytes;
-    if (typeof Buffer !== "undefined" && typeof Buffer.from === "function") {
-      bytes = new Uint8Array(Buffer.from(encoded, "base64"));
+  function generateClientId(win) {
+    var hex = "";
+    var cryptoObj = win && win.crypto;
+    if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+      var bytes = new Uint8Array(8);
+      cryptoObj.getRandomValues(bytes);
+      for (var i = 0; i < bytes.length; i++) {
+        hex += ("0" + bytes[i].toString(16)).slice(-2);
+      }
     } else {
-      var bin = atob(encoded);
-      bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) {
-        bytes[i] = bin.charCodeAt(i);
+      for (var j = 0; j < 16; j++) {
+        hex += Math.floor(Math.random() * 16).toString(16);
       }
     }
-    if (typeof TextDecoder === "function") {
-      return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    }
-    var out = "";
-    for (var j = 0; j < bytes.length; j++) {
-      out += String.fromCharCode(bytes[j]);
-    }
-    return out;
+    return "cl_" + hex;
   }
 
   /**
-   * Parse a serialized sessions title into a validated model.
-   *
-   * @param {string} title Raw OSC 0/2 title.
-   * @returns {{active: string, sessions: Array<{n: string, w: number, t: number, c: string}>} | null}
-   *   Validated model, or null for a non-sentinel, malformed, oversize, or unsafe payload.
-   */
-  function parseSessionTitle(title) {
-    if (typeof title !== "string" || !title.length || title.length > MAX_TITLE_BYTES) {
-      return null;
-    }
-    // Only sentinel-prefixed titles are ours; normal shell titles stay untouched.
-    if (title.indexOf(SENTINEL_PREFIX) !== 0) {
-      return null;
-    }
-    var encoded = title.slice(SENTINEL_PREFIX.length);
-    // Strict Base64 shape before touching a decoder.
-    if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
-      return null;
-    }
-    var data;
-    try {
-      data = JSON.parse(_base64DecodeUtf8(encoded));
-    } catch (_err) {
-      return null;
-    }
-    if (!data || typeof data !== "object") {
-      return null;
-    }
-    if (typeof data.a !== "string" || !SESSION_NAME_RE.test(data.a)) {
-      return null;
-    }
-    if (!Array.isArray(data.s)) {
-      return null;
-    }
-    var sessions = [];
-    for (var i = 0; i < data.s.length && sessions.length < MAX_SESSIONS; i++) {
-      var item = data.s[i];
-      if (!item || typeof item !== "object") {
-        continue;
-      }
-      // Re-validate every name: the payload crossed a terminal and is untrusted.
-      if (typeof item.n !== "string" || !SESSION_NAME_RE.test(item.n)) {
-        continue;
-      }
-      var windows =
-        typeof item.w === "number" && item.w >= 0 && item.w < 10000 ? Math.floor(item.w) : 0;
-      var cmd =
-        typeof item.c === "string" ? item.c.replace(CMD_RE, "").slice(0, 24) : "";
-      sessions.push({ n: item.n, w: windows, t: item.t ? 1 : 0, c: cmd });
-    }
-    if (!sessions.length) {
-      return null;
-    }
-    return { active: data.a, sessions: sessions };
-  }
-
-  /**
-   * Stateful OSC 0/2 title parser over raw terminal output bytes.
-   *
-   * Recognizes `ESC ] (0|2) ; <title> (BEL | ESC \\)` across arbitrary chunk
-   * boundaries and invokes `onSessions` only for valid sessions payloads.
-   *
-   * @param {(model: object) => void} onSessions Callback for a parsed payload.
-   * @returns {{ feed: (chunk: Uint8Array) => void, reset: () => void }}
-   */
-  function createOsc2SessionParser(onSessions) {
-    var callback = typeof onSessions === "function" ? onSessions : function () {};
-    var STATE_IDLE = 0;
-    var STATE_ESC = 1;
-    var STATE_OSC = 2;
-    var STATE_OSC_CODE = 3;
-    var STATE_TITLE = 4;
-    var STATE_TITLE_ESC = 5;
-    var state = STATE_IDLE;
-    var chars = [];
-    var total = 0;
-
-    function reset() {
-      state = STATE_IDLE;
-      chars = [];
-      total = 0;
-    }
-
-    function finish() {
-      var title = chars.join("");
-      reset();
-      var parsed = parseSessionTitle(title);
-      if (parsed) {
-        callback(parsed);
-      }
-    }
-
-    function feed(chunk) {
-      if (!chunk || !chunk.length) {
-        return;
-      }
-      for (var i = 0; i < chunk.length; i++) {
-        var b = chunk[i];
-        if (state === STATE_IDLE) {
-          if (b === 0x1b) {
-            state = STATE_ESC;
-          }
-          continue;
-        }
-        if (state === STATE_ESC) {
-          if (b === 0x5d) {
-            state = STATE_OSC;
-          } else if (b !== 0x1b) {
-            state = STATE_IDLE;
-          }
-          continue;
-        }
-        if (state === STATE_OSC) {
-          // Accept both OSC 0 (0x30) and OSC 2 (0x32) window title codes.
-          if (b === 0x30 || b === 0x32) {
-            state = STATE_OSC_CODE;
-          } else if (b === 0x1b) {
-            state = STATE_ESC;
-          } else {
-            state = STATE_IDLE;
-          }
-          continue;
-        }
-        if (state === STATE_OSC_CODE) {
-          if (b === 0x3b) {
-            state = STATE_TITLE;
-            chars = [];
-            total = 0;
-          } else if (b === 0x1b) {
-            state = STATE_ESC;
-          } else {
-            state = STATE_IDLE;
-          }
-          continue;
-        }
-        if (state === STATE_TITLE) {
-          if (b === 0x07) {
-            finish();
-          } else if (b === 0x1b) {
-            state = STATE_TITLE_ESC;
-          } else if (total >= MAX_TITLE_BYTES) {
-            // Memory bound: drop an oversize title immediately.
-            reset();
-          } else {
-            chars.push(String.fromCharCode(b));
-            total += 1;
-          }
-          continue;
-        }
-        if (state === STATE_TITLE_ESC) {
-          if (b === 0x5c) {
-            finish();
-          } else if (b === 0x1b) {
-            reset();
-            state = STATE_ESC;
-          } else {
-            reset();
-          }
-        }
-      }
-    }
-
-    return { feed: feed, reset: reset };
-  }
-
-  /**
-   * Validate a user-typed session name.
+   * Validate a user-typed tmux session name.
    *
    * @param {string} name Candidate name.
    * @returns {boolean} True when it matches the launcher contract.
@@ -241,13 +77,149 @@
   }
 
   /**
-   * Build the URL that opens a session through ttyd's url-arg switch.
+   * Validate a tmux window name.
    *
-   * @param {string} name Validated session name.
-   * @returns {string} Relative URL such as `/?arg=work`.
+   * @param {string} name Candidate window name.
+   * @returns {boolean} True when it matches WINDOW_NAME_RE.
    */
-  function buildSessionUrl(name) {
-    return "/?arg=" + encodeURIComponent(String(name));
+  function validateWindowName(name) {
+    return typeof name === "string" && WINDOW_NAME_RE.test(name);
+  }
+
+  /**
+   * Attach `clws_client=<clientId>` to `/ws` URLs without clobbering other params.
+   *
+   * Non-`/ws` URLs and invalid client IDs are returned unchanged.
+   *
+   * @param {string} url Candidate WebSocket URL.
+   * @param {string} clientId Validated client tag.
+   * @returns {string} Rewritten URL or original input.
+   */
+  function appendClientIdToWsUrl(url, clientId) {
+    if (typeof url !== "string" || typeof clientId !== "string" || !CLIENT_ID_RE.test(clientId)) {
+      return url;
+    }
+    var hashIdx = url.indexOf("#");
+    var hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
+    var base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+    var qIdx = base.indexOf("?");
+    var pathPart = qIdx >= 0 ? base.slice(0, qIdx) : base;
+    var queryPart = qIdx >= 0 ? base.slice(qIdx + 1) : "";
+
+    // Match path ending cleanly with `/ws` (supports ws://host/ws and relative /ws).
+    if (!/(^|\/)ws$/.test(pathPart)) {
+      return url;
+    }
+
+    var params = [];
+    if (queryPart) {
+      var pairs = queryPart.split("&");
+      for (var i = 0; i < pairs.length; i++) {
+        var pair = pairs[i];
+        if (!pair) {
+          continue;
+        }
+        var eq = pair.indexOf("=");
+        var key = eq >= 0 ? pair.slice(0, eq) : pair;
+        if (key === "clws_client") {
+          continue;
+        }
+        params.push(pair);
+      }
+    }
+    params.push("clws_client=" + encodeURIComponent(clientId));
+    return pathPart + "?" + params.join("&") + hash;
+  }
+
+  /**
+   * Validate and normalize a `/api/tmux/tree` JSON response.
+   *
+   * Enforces size cap (128 KiB), identifier regexes, command sanitization, and
+   * array bounds so untrusted or malformed payloads never break the sidebar.
+   *
+   * @param {object} raw Raw decoded JSON response.
+   * @returns {{active_session: string, active_window: string, active_pane: string, sessions: Array<object>} | null}
+   */
+  function normalizeTreePayload(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.sessions)) {
+      return null;
+    }
+    try {
+      var serialized = JSON.stringify(raw);
+      if (serialized.length > MAX_TREE_BYTES) {
+        return null;
+      }
+    } catch (_err) {
+      return null;
+    }
+
+    var activeSession =
+      typeof raw.active_session === "string" && SESSION_NAME_RE.test(raw.active_session)
+        ? raw.active_session
+        : "";
+    var activeWindow =
+      typeof raw.active_window === "string" && WINDOW_ID_RE.test(raw.active_window)
+        ? raw.active_window
+        : "";
+    var activePane =
+      typeof raw.active_pane === "string" && PANE_ID_RE.test(raw.active_pane)
+        ? raw.active_pane
+        : "";
+
+    var sessions = [];
+    for (var i = 0; i < raw.sessions.length && sessions.length < MAX_SESSIONS; i++) {
+      var s = raw.sessions[i];
+      if (!s || typeof s !== "object" || typeof s.name !== "string" || !SESSION_NAME_RE.test(s.name)) {
+        continue;
+      }
+      var windows = [];
+      if (Array.isArray(s.windows)) {
+        for (var j = 0; j < s.windows.length && windows.length < MAX_WINDOWS; j++) {
+          var w = s.windows[j];
+          if (!w || typeof w !== "object" || typeof w.id !== "string" || !WINDOW_ID_RE.test(w.id)) {
+            continue;
+          }
+          var panes = [];
+          if (Array.isArray(w.panes)) {
+            for (var k = 0; k < w.panes.length && panes.length < MAX_PANES; k++) {
+              var p = w.panes[k];
+              if (!p || typeof p !== "object" || typeof p.id !== "string" || !PANE_ID_RE.test(p.id)) {
+                continue;
+              }
+              var cleanCmd =
+                typeof p.cmd === "string" ? p.cmd.replace(CMD_RE, "").slice(0, 24) : "";
+              panes.push({
+                id: p.id,
+                index: typeof p.index === "number" && p.index >= 0 ? Math.floor(p.index) : k,
+                cmd: cleanCmd,
+                active: !!p.active,
+                mode: !!p.mode,
+              });
+            }
+          }
+          windows.push({
+            id: w.id,
+            index: typeof w.index === "number" && w.index >= 0 ? Math.floor(w.index) : j,
+            name: typeof w.name === "string" ? w.name.slice(0, 64) : "",
+            active: !!w.active,
+            panes: panes,
+          });
+        }
+      }
+      sessions.push({
+        id: typeof s.id === "string" ? s.id.slice(0, 16) : "",
+        name: s.name,
+        attached: !!s.attached,
+        windows: windows,
+      });
+    }
+
+    return {
+      active_session: activeSession,
+      active_window: activeWindow,
+      active_pane: activePane,
+      sessions: sessions,
+    };
   }
 
   /** Graphite Desk tokens mirrored verbatim from DESIGN.md. */
@@ -265,7 +237,7 @@
     danger: "#F87171",
   };
 
-  /** Static stylesheet: layout, desktop collapse, top-right open trigger, mobile drawer, reduced motion. */
+  /** Static stylesheet: Graphite Desk rail, expandable tree rows, drawer, and reduced motion. */
   var SIDEBAR_CSS = [
     "#web-shell-sidebar{position:fixed;top:0;left:0;bottom:0;width:260px;box-sizing:border-box;",
     "display:flex;flex-direction:column;gap:10px;padding:12px;",
@@ -285,24 +257,42 @@
     "#web-shell-sidebar .clws-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
     "#web-shell-sidebar .clws-title{font-weight:600;font-size:14px;color:" + TOKENS.text + "}",
     "#web-shell-sidebar button{background:" + TOKENS.raised + ";color:" + TOKENS.text + ";",
-    "border:1px solid " + TOKENS.border + ";border-radius:6px;padding:8px 10px;min-height:32px;",
-    "font:inherit;cursor:pointer}",
+    "border:1px solid " + TOKENS.border + ";border-radius:6px;padding:6px 8px;min-height:32px;",
+    "font:inherit;cursor:pointer;text-align:left}",
     "#web-shell-sidebar button:hover{border-color:" + TOKENS.accent + "}",
-    "#web-shell-sidebar button:focus-visible,#web-shell-sidebar a:focus-visible{",
-    "outline:2px solid " + TOKENS.accent + ";outline-offset:2px}",
+    "#web-shell-sidebar button:focus-visible{outline:2px solid " + TOKENS.accent + ";outline-offset:2px}",
     "#web-shell-new-session-submit{background:" + TOKENS.accent + ";color:" + TOKENS.accentInk + ";",
-    "border-color:" + TOKENS.accent + ";font-weight:600}",
+    "border-color:" + TOKENS.accent + ";font-weight:600;text-align:center}",
     "#web-shell-sidebar-status{min-height:18px;color:" + TOKENS.muted + ";font-size:12px}",
     "#web-shell-sidebar-status.clws-error{color:" + TOKENS.danger + ";",
     "background:rgba(248,113,113,0.1);border:1px solid " + TOKENS.danger + ";border-radius:6px;padding:6px 8px}",
     "#web-shell-sidebar-list{display:flex;flex-direction:column;gap:6px}",
-    "#web-shell-sidebar-list a{display:flex;flex-direction:column;justify-content:center;gap:2px;",
-    "box-sizing:border-box;min-height:40px;padding:6px 8px;border-radius:6px;text-decoration:none;",
-    "color:" + TOKENS.text + ";background:" + TOKENS.bg + ";",
+    "#web-shell-sidebar-list .clws-session-group{display:flex;flex-direction:column;gap:2px}",
+    "#web-shell-sidebar-list .clws-session-header{display:flex;align-items:center;gap:4px;",
+    "min-height:40px;padding:2px;border-radius:6px;background:" + TOKENS.bg + ";",
     "border-left:2px solid transparent}",
-    "#web-shell-sidebar-list a:hover{background:" + TOKENS.raised + "}",
-    "#web-shell-sidebar-list a[aria-current=page]{background:" + TOKENS.raised + ";border-left:2px solid " + TOKENS.accent + "}",
-    "#web-shell-sidebar-list .clws-meta{color:" + TOKENS.muted + ";font-size:11px}",
+    "#web-shell-sidebar-list .clws-session-header[data-active=true]{background:" + TOKENS.raised + ";border-left:2px solid " + TOKENS.accent + "}",
+    "#web-shell-sidebar-list .clws-chevron{min-width:28px;min-height:32px;padding:0;text-align:center;",
+    "background:transparent;border-color:transparent;color:" + TOKENS.muted + "}",
+    "#web-shell-sidebar-list .clws-session-btn{flex:1;min-width:0;display:flex;align-items:center;gap:6px;",
+    "background:transparent;border-color:transparent;padding:4px 6px;min-height:36px}",
+    "#web-shell-sidebar-list .clws-session-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    "#web-shell-sidebar-list .clws-badge{color:" + TOKENS.muted + ";font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;",
+    "background:" + TOKENS.raised + ";border:1px solid " + TOKENS.border + ";border-radius:4px;padding:2px 4px}",
+    "#web-shell-sidebar-list .clws-add-win{min-width:30px;min-height:32px;padding:0;text-align:center}",
+    "#web-shell-sidebar-list .clws-windows{display:flex;flex-direction:column;gap:2px;padding-left:14px}",
+    "#web-shell-sidebar-list .clws-window-btn,#web-shell-sidebar-list .clws-pane-btn{",
+    "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;box-sizing:border-box;",
+    "min-height:32px;padding:4px 8px;border-radius:6px;background:" + TOKENS.bg + ";",
+    "border:1px solid transparent;border-left:2px solid transparent;color:" + TOKENS.text + "}",
+    "#web-shell-sidebar-list .clws-window-btn:hover,#web-shell-sidebar-list .clws-pane-btn:hover{background:" + TOKENS.raised + "}",
+    "#web-shell-sidebar-list [aria-current=page]{background:" + TOKENS.raised + ";border-left:2px solid " + TOKENS.accent + "}",
+    "#web-shell-sidebar-list .clws-pane-btn{padding-left:20px;font-size:12px;color:" + TOKENS.muted + "}",
+    "#web-shell-sidebar-list .clws-pane-btn[aria-current=page]{color:" + TOKENS.text + "}",
+    "#web-shell-sidebar-list .clws-meta{color:" + TOKENS.muted + ";font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}",
+    "#web-shell-sidebar-list .clws-mode{color:" + TOKENS.warning + ";background:rgba(251,191,36,0.1);",
+    "border:1px solid " + TOKENS.warning + ";border-radius:4px;padding:1px 4px;font:11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}",
+    "#web-shell-sidebar-list .clws-healthy{color:" + TOKENS.success + "}",
     "#web-shell-sidebar form{display:flex;gap:6px}",
     "#web-shell-sidebar input{flex:1;min-width:0;background:" + TOKENS.bg + ";color:" + TOKENS.text + ";",
     "border:1px solid " + TOKENS.border + ";border-radius:6px;padding:8px;font:inherit}",
@@ -312,17 +302,13 @@
     "body.clws-drawer #web-shell-sidebar{width:min(85vw,300px);transform:translateX(-100%);visibility:hidden;pointer-events:none}",
     "body.clws-drawer #web-shell-sidebar.clws-open{transform:translateX(0);visibility:visible;pointer-events:auto}",
     "body.clws-drawer #web-shell-sidebar-backdrop.clws-open{display:block}",
-    "body.clws-drawer #web-shell-sidebar-list a,body.clws-drawer #web-shell-sidebar button{min-height:44px}",
+    "body.clws-drawer #web-shell-sidebar-list .clws-session-header,body.clws-drawer #web-shell-sidebar-list button,body.clws-drawer #web-shell-sidebar button{min-height:44px}",
     "@media (max-width:520px){#web-shell-sidebar input{font-size:16px}}",
     "@media (prefers-reduced-motion:reduce){#web-shell-sidebar{transition:none}}",
   ].join("");
 
   /**
    * Safe localStorage read wrapper (handles disabled/private storage without throwing).
-   *
-   * @param {Storage | null} storage
-   * @param {string} key
-   * @returns {string | null}
    */
   function safeGetStorage(storage, key) {
     if (!storage || typeof storage.getItem !== "function") {
@@ -337,10 +323,6 @@
 
   /**
    * Safe localStorage write wrapper.
-   *
-   * @param {Storage | null} storage
-   * @param {string} key
-   * @param {string} value
    */
   function safeSetStorage(storage, key, value) {
     if (!storage || typeof storage.setItem !== "function") {
@@ -354,14 +336,14 @@
   }
 
   /**
-   * Install the sidebar layer into a browser-like environment.
+   * Install the in-place Ctrl+b s tree sidebar into a browser-like environment.
    *
    * Safe to invoke from <head> while document.readyState === "loading" and
-   * document.body === null: wraps WebSocket immediately so frame #1 is never
-   * missed, and defers DOM mounting + layout sizing until document.body exists.
+   * document.body === null: wraps WebSocket immediately so `/ws` receives
+   * `clws_client`, and defers DOM mounting until document.body exists.
    *
-   * @param {object} [env] Optional dependency injection for tests (document, window, navigator, localStorage).
-   * @returns {object | null} Controller with render/ingest/toggle helpers, or null when no document exists.
+   * @param {object} [env] Optional dependency injection for Node VM tests.
+   * @returns {object | null} Controller object or null when no document exists.
    */
   function installSidebarLayer(env) {
     var scope = env || {};
@@ -370,7 +352,7 @@
     if (!doc || !doc.createElement) {
       return null;
     }
-    // Idempotency guard in browser runs (skip when explicit test env injects a fresh sandbox).
+    // Idempotency guard in browser runs (skip when explicit test env injects a sandbox).
     if (!env && win && win.__webShellSidebarInstalled) {
       return win.__webShellSidebarController || null;
     }
@@ -382,13 +364,23 @@
     var storage =
       scope.localStorage ||
       (typeof localStorage !== "undefined" ? localStorage : null);
+    var fetchFn =
+      scope.fetch ||
+      (win && typeof win.fetch === "function" ? win.fetch.bind(win) : null) ||
+      (typeof fetch === "function" ? fetch : null);
+    var clientId =
+      typeof scope.clientId === "string" && CLIENT_ID_RE.test(scope.clientId)
+        ? scope.clientId
+        : generateClientId(win);
 
-    var lastModel = null;
-    var connected = false;
-    var failed = false;
+    var lastTree = null;
+    var collapsedSessions = {};
+    var wsDisconnected = false;
+    var apiError = "";
     var mounted = false;
     var isDrawer = false;
     var desktopCollapsed = safeGetStorage(storage, STORAGE_KEY) === "1";
+    var setTimeoutFn = scope.setTimeout || (win && win.setTimeout) || (typeof setTimeout === "function" ? setTimeout : null);
 
     var rootEl = null;
     var listEl = null;
@@ -409,10 +401,7 @@
     }
 
     /**
-     * Synchronize body classes, aria-hidden, and #terminal-container width/margin
-     * with the current drawer/collapsed state, then refit xterm if mounted.
-     *
-     * @param {boolean} [refocus] Focus window.term after layout update.
+     * Synchronize body classes, aria-hidden, and #terminal-container offset, then refit xterm.
      */
     function applyLayout(refocus) {
       if (!mounted || !doc.body) {
@@ -452,10 +441,154 @@
       }
     }
 
+    function updateDocumentTitle(tree) {
+      if (!tree || !tree.active_session) {
+        return;
+      }
+      var activeWinName = "";
+      for (var i = 0; i < tree.sessions.length; i++) {
+        var s = tree.sessions[i];
+        if (s.name !== tree.active_session) {
+          continue;
+        }
+        for (var j = 0; j < s.windows.length; j++) {
+          if (s.windows[j].id === tree.active_window || (!tree.active_window && s.windows[j].active)) {
+            activeWinName = s.windows[j].name;
+            break;
+          }
+        }
+      }
+      doc.title =
+        tree.active_session +
+        (activeWinName ? " \u00b7 " + activeWinName : "") +
+        " \u2014 Web Shell";
+    }
+
+    function applyTree(raw) {
+      var normalized = normalizeTreePayload(raw);
+      if (!normalized) {
+        return false;
+      }
+      lastTree = normalized;
+      apiError = "";
+      updateDocumentTitle(normalized);
+      render();
+      return true;
+    }
+
+    function apiRequest(method, url, body) {
+      if (!fetchFn) {
+        return Promise.reject(new Error("fetch unavailable"));
+      }
+      var opts = {
+        method: method,
+        headers: { "Content-Type": "application/json" },
+      };
+      if (body !== undefined) {
+        opts.body = JSON.stringify(body);
+      }
+      return fetchFn(url, opts).then(function (resp) {
+        if (!resp || !resp.ok) {
+          throw new Error("HTTP " + (resp ? resp.status : "error"));
+        }
+        return resp.json();
+      });
+    }
+
+    function refreshTree() {
+      if (!fetchFn) {
+        return Promise.resolve(false);
+      }
+      var url = "/api/tmux/tree?client_id=" + encodeURIComponent(clientId);
+      return apiRequest("GET", url)
+        .then(function (data) {
+          if (!applyTree(data)) {
+            apiError = "Invalid tmux tree response";
+            render();
+            return false;
+          }
+          return true;
+        })
+        .catch(function (err) {
+          apiError = err && err.message ? err.message : "Failed to load tmux tree";
+          render();
+          return false;
+        });
+    }
+
+    function switchTarget(payload) {
+      var reqBody = {
+        client_id: clientId,
+        session: payload.session,
+      };
+      if (payload.window_id) {
+        reqBody.window_id = payload.window_id;
+      }
+      if (payload.pane_id) {
+        reqBody.pane_id = payload.pane_id;
+      }
+      return apiRequest("POST", "/api/tmux/switch", reqBody)
+        .then(function (data) {
+          applyTree(data);
+          if (isDrawer) {
+            closeDrawer();
+          }
+          if (win && win.term && typeof win.term.focus === "function") {
+            win.term.focus();
+          }
+        })
+        .catch(function (err) {
+          apiError = err && err.message ? err.message : "Switch failed";
+          render();
+        });
+    }
+
+    function createWindowInSession(sessionName) {
+      return apiRequest("POST", "/api/tmux/new-window", {
+        client_id: clientId,
+        session: sessionName,
+      })
+        .then(function (data) {
+          collapsedSessions[sessionName] = false;
+          applyTree(data);
+          if (isDrawer) {
+            closeDrawer();
+          }
+          if (win && win.term && typeof win.term.focus === "function") {
+            win.term.focus();
+          }
+        })
+        .catch(function (err) {
+          apiError = err && err.message ? err.message : "New window failed";
+          render();
+        });
+    }
+
+    function createSession(name) {
+      return apiRequest("POST", "/api/tmux/new-session", {
+        client_id: clientId,
+        name: name,
+      })
+        .then(function (data) {
+          if (inputEl) {
+            inputEl.value = "";
+          }
+          applyTree(data);
+          if (isDrawer) {
+            closeDrawer();
+          }
+          if (win && win.term && typeof win.term.focus === "function") {
+            win.term.focus();
+          }
+        })
+        .catch(function (err) {
+          apiError = err && err.message ? err.message : "New session failed";
+          render();
+        });
+    }
+
     /**
-     * Reflect the current connection/session state in the UI.
-     *
-     * States: Loading, Error/Disconnected, Empty/Single hint, Success rows.
+     * Render the 4-state Ctrl+b s tree using textContent + createElement only.
      */
     function render() {
       if (!mounted || !listEl || !statusEl) {
@@ -464,14 +597,16 @@
       while (listEl.firstChild) {
         listEl.removeChild(listEl.firstChild);
       }
+      var hasError = wsDisconnected || !!apiError;
       if (statusEl.classList) {
-        if (failed) {
+        if (hasError) {
           statusEl.classList.add("clws-error");
         } else {
           statusEl.classList.remove("clws-error");
         }
       }
-      if (failed) {
+
+      if (wsDisconnected) {
         statusEl.textContent = "Disconnected";
         var reconnect = doc.createElement("button");
         reconnect.id = "web-shell-sidebar-reconnect";
@@ -485,65 +620,178 @@
         listEl.appendChild(reconnect);
         return;
       }
-      if (!connected || !lastModel) {
+
+      if (apiError) {
+        statusEl.textContent = apiError;
+        var retry = doc.createElement("button");
+        retry.id = "web-shell-sidebar-retry";
+        retry.type = "button";
+        retry.textContent = "Retry";
+        retry.addEventListener("click", function () {
+          refreshTree();
+        });
+        listEl.appendChild(retry);
+        return;
+      }
+
+      if (!lastTree) {
         statusEl.textContent = "Connecting to tmux...";
         return;
       }
-      var sessions = lastModel.sessions;
+
+      var sessions = lastTree.sessions;
       if (sessions.length <= 1) {
         statusEl.textContent = sessions.length ? "Only one session" : "No sessions yet";
       } else {
         statusEl.textContent = sessions.length + " sessions";
       }
+
       for (var i = 0; i < sessions.length; i++) {
-        var item = sessions[i];
-        var row = doc.createElement("a");
-        row.href = buildSessionUrl(item.n);
-        row.setAttribute("data-session", item.n);
-        if (item.n === lastModel.active) {
-          row.setAttribute("aria-current", "page");
-        }
-        var name = doc.createElement("span");
-        name.className = "clws-name";
-        // textContent only: a hostile name can never become markup.
-        name.textContent = item.n;
-        var meta = doc.createElement("span");
-        meta.className = "clws-meta";
-        meta.textContent =
-          item.w + (item.w === 1 ? " window" : " windows") + (item.c ? " | " + item.c : "");
-        row.appendChild(name);
-        row.appendChild(meta);
-        listEl.appendChild(row);
+        (function (sess) {
+          var isSessActive = sess.name === lastTree.active_session;
+          var isCollapsed = !!collapsedSessions[sess.name];
+
+          var group = doc.createElement("div");
+          group.className = "clws-session-group";
+
+          var header = doc.createElement("div");
+          header.className = "clws-session-header";
+          header.setAttribute("data-session", sess.name);
+          header.setAttribute("data-active", isSessActive ? "true" : "false");
+
+          var chevron = doc.createElement("button");
+          chevron.type = "button";
+          chevron.className = "clws-chevron";
+          chevron.setAttribute("aria-label", (isCollapsed ? "Expand " : "Collapse ") + sess.name);
+          chevron.textContent = isCollapsed ? "\u25b8" : "\u25be";
+          chevron.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) {
+              ev.stopPropagation();
+            }
+            collapsedSessions[sess.name] = !collapsedSessions[sess.name];
+            render();
+          });
+
+          var sessBtn = doc.createElement("button");
+          sessBtn.type = "button";
+          sessBtn.className = "clws-session-btn";
+          sessBtn.setAttribute("data-session", sess.name);
+          if (isSessActive) {
+            sessBtn.setAttribute("aria-current", "page");
+          }
+          var sName = doc.createElement("span");
+          sName.className = "clws-session-name";
+          sName.textContent = sess.name;
+          var sBadge = doc.createElement("span");
+          sBadge.className = "clws-badge";
+          sBadge.textContent = sess.windows.length + "w";
+          sessBtn.appendChild(sName);
+          sessBtn.appendChild(sBadge);
+          sessBtn.addEventListener("click", function () {
+            switchTarget({ session: sess.name });
+          });
+
+          var addWinBtn = doc.createElement("button");
+          addWinBtn.type = "button";
+          addWinBtn.className = "clws-add-win";
+          addWinBtn.setAttribute("aria-label", "New window in " + sess.name);
+          addWinBtn.textContent = "+";
+          addWinBtn.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) {
+              ev.stopPropagation();
+            }
+            createWindowInSession(sess.name);
+          });
+
+          header.appendChild(chevron);
+          header.appendChild(sessBtn);
+          header.appendChild(addWinBtn);
+          group.appendChild(header);
+
+          if (!isCollapsed && sess.windows.length) {
+            var winsBox = doc.createElement("div");
+            winsBox.className = "clws-windows";
+            for (var j = 0; j < sess.windows.length; j++) {
+              (function (w) {
+                var isWinActive = isSessActive && (w.id === lastTree.active_window || (!lastTree.active_window && w.active));
+                var activePaneObj = null;
+                for (var pIdx = 0; pIdx < w.panes.length; pIdx++) {
+                  if (w.panes[pIdx].active) {
+                    activePaneObj = w.panes[pIdx];
+                    break;
+                  }
+                }
+                if (!activePaneObj && w.panes.length) {
+                  activePaneObj = w.panes[0];
+                }
+
+                var winBtn = doc.createElement("button");
+                winBtn.type = "button";
+                winBtn.className = "clws-window-btn";
+                winBtn.setAttribute("data-session", sess.name);
+                winBtn.setAttribute("data-window-id", w.id);
+                if (isWinActive && w.panes.length <= 1) {
+                  winBtn.setAttribute("aria-current", "page");
+                }
+                var winLabel = doc.createElement("span");
+                winLabel.textContent = w.index + ": " + w.name;
+                var winMeta = doc.createElement("span");
+                winMeta.className = "clws-meta";
+                winMeta.textContent = activePaneObj && activePaneObj.cmd ? activePaneObj.cmd : "";
+                winBtn.appendChild(winLabel);
+                if (w.panes.length <= 1 && activePaneObj && activePaneObj.mode) {
+                  var wMode = doc.createElement("span");
+                  wMode.className = "clws-mode";
+                  wMode.textContent = "[mode]";
+                  winBtn.appendChild(wMode);
+                } else if (winMeta.textContent) {
+                  winBtn.appendChild(winMeta);
+                }
+                winBtn.addEventListener("click", function () {
+                  switchTarget({ session: sess.name, window_id: w.id });
+                });
+                winsBox.appendChild(winBtn);
+
+                // Expand nested panes automatically when a window is split.
+                if (w.panes.length > 1) {
+                  for (var k = 0; k < w.panes.length; k++) {
+                    (function (p) {
+                      var isPaneActive = isWinActive && (p.id === lastTree.active_pane || (!lastTree.active_pane && p.active));
+                      var paneBtn = doc.createElement("button");
+                      paneBtn.type = "button";
+                      paneBtn.className = "clws-pane-btn";
+                      paneBtn.setAttribute("data-session", sess.name);
+                      paneBtn.setAttribute("data-window-id", w.id);
+                      paneBtn.setAttribute("data-pane-id", p.id);
+                      if (isPaneActive) {
+                        paneBtn.setAttribute("aria-current", "page");
+                      }
+                      var pLabel = doc.createElement("span");
+                      pLabel.textContent = "pane " + p.index + (p.cmd ? " \u00b7 " + p.cmd : "");
+                      paneBtn.appendChild(pLabel);
+                      if (p.mode) {
+                        var pMode = doc.createElement("span");
+                        pMode.className = "clws-mode";
+                        pMode.textContent = "[mode]";
+                        paneBtn.appendChild(pMode);
+                      }
+                      paneBtn.addEventListener("click", function () {
+                        switchTarget({ session: sess.name, window_id: w.id, pane_id: p.id });
+                      });
+                      winsBox.appendChild(paneBtn);
+                    })(w.panes[k]);
+                  }
+                }
+              })(sess.windows[j]);
+            }
+            group.appendChild(winsBox);
+          }
+
+          listEl.appendChild(group);
+        })(sessions[i]);
       }
     }
 
-    /**
-     * Apply a validated sessions payload and keep the document title clean.
-     *
-     * @param {{active: string, sessions: Array<object>}} model Parsed payload.
-     */
-    function applySessions(model) {
-      lastModel = model;
-      connected = true;
-      failed = false;
-      doc.title = model.active + " \u2014 Web Shell";
-      render();
-    }
-
-    /**
-     * Feed raw terminal bytes through the OSC 0/2 parser.
-     *
-     * @param {Uint8Array} chunk Raw output bytes.
-     */
-    function ingest(chunk) {
-      oscParser.feed(chunk);
-    }
-
-    var oscParser = createOsc2SessionParser(applySessions);
-
-    /**
-     * Open the mobile drawer.
-     */
     function openDrawer() {
       if (!mounted || !rootEl || !backdropEl) {
         return;
@@ -553,9 +801,6 @@
       rootEl.setAttribute("aria-hidden", "false");
     }
 
-    /**
-     * Close the mobile drawer.
-     */
     function closeDrawer() {
       if (!mounted || !rootEl || !backdropEl) {
         return;
@@ -567,67 +812,46 @@
       }
     }
 
-    /**
-     * Collapse or expand the desktop rail and refit the terminal.
-     *
-     * @param {boolean} [force] Desired state; toggles when omitted.
-     */
     function toggleCollapse(force) {
       desktopCollapsed = typeof force === "boolean" ? force : !desktopCollapsed;
       safeSetStorage(storage, STORAGE_KEY, desktopCollapsed ? "1" : "0");
       applyLayout(true);
     }
 
-    // Wrap window.WebSocket IMMEDIATELY (even during <head>) so frame #1 is captured,
-    // preserving exact constructor arity and static readyState constants for ttyd + mobile.js.
+    // Wrap window.WebSocket IMMEDIATELY (even inside <head>) so `/ws` receives
+    // `clws_client` and lifecycle listeners bind before ttyd opens the socket.
     if (win && typeof win.WebSocket === "function") {
       var NativeSidebarWS = win.WebSocket;
       var SidebarWSProxy = function () {
         var args = Array.prototype.slice.call(arguments);
+        if (args.length >= 1 && typeof args[0] === "string") {
+          args[0] = appendClientIdToWsUrl(args[0], clientId);
+        }
         var ws =
           args.length === 0
             ? new NativeSidebarWS()
             : args.length === 1
               ? new NativeSidebarWS(args[0])
               : new NativeSidebarWS(args[0], args[1]);
-        var blobChain = Promise.resolve();
         ws.addEventListener("open", function () {
-          failed = false;
-          render();
+          wsDisconnected = false;
+          apiError = "";
+          refreshTree();
+          if (!env && typeof setTimeoutFn === "function") {
+            setTimeoutFn(function () {
+              if (!wsDisconnected) {
+                refreshTree();
+              }
+            }, 400);
+          }
         });
         ws.addEventListener("close", function () {
-          connected = false;
-          failed = true;
+          wsDisconnected = true;
           render();
         });
         ws.addEventListener("error", function () {
-          failed = true;
+          wsDisconnected = true;
           render();
-        });
-        ws.addEventListener("message", function (event) {
-          var data = event && event.data;
-          if (data instanceof Uint8Array) {
-            if (data.length > 1 && data[0] === 0x30) {
-              ingest(data.subarray(1));
-            }
-          } else if (data instanceof ArrayBuffer) {
-            var view = new Uint8Array(data);
-            if (view.length > 1 && view[0] === 0x30) {
-              ingest(view.subarray(1));
-            }
-          } else if (typeof Blob !== "undefined" && data instanceof Blob && typeof data.arrayBuffer === "function") {
-            blobChain = blobChain
-              .then(function () {
-                return data.arrayBuffer();
-              })
-              .then(function (ab) {
-                var v = new Uint8Array(ab);
-                if (v.length > 1 && v[0] === 0x30) {
-                  ingest(v.subarray(1));
-                }
-              })
-              .catch(function () {});
-          }
         });
         return ws;
       };
@@ -684,7 +908,7 @@
 
       listEl = doc.createElement("nav");
       listEl.id = "web-shell-sidebar-list";
-      listEl.setAttribute("aria-label", "session list");
+      listEl.setAttribute("aria-label", "session tree");
 
       var form = doc.createElement("form");
       form.id = "web-shell-new-session-form";
@@ -736,9 +960,17 @@
           closeDrawer();
         }
       });
+      doc.addEventListener("visibilitychange", function () {
+        if (doc.visibilityState === "visible") {
+          refreshTree();
+        }
+      });
       if (win && typeof win.addEventListener === "function") {
         win.addEventListener("resize", function () {
           applyLayout(false);
+        });
+        win.addEventListener("focus", function () {
+          refreshTree();
         });
       }
 
@@ -753,9 +985,7 @@
           return;
         }
         inputEl.setAttribute("aria-invalid", "false");
-        if (win && win.location && typeof win.location.assign === "function") {
-          win.location.assign(buildSessionUrl(name));
-        }
+        createSession(name);
       });
 
       pasteBtn.addEventListener("click", function () {
@@ -778,53 +1008,41 @@
 
       applyLayout(false);
       render();
+      refreshTree();
     }
 
-    // Mount immediately when body already exists (DOM ready / tests), else on DOMContentLoaded.
     if (doc.body && doc.readyState !== "loading") {
       mountDom();
     } else if (typeof doc.addEventListener === "function") {
       doc.addEventListener("DOMContentLoaded", mountDom);
     }
 
-    // Poll briefly for window.term so we attach OSC 0/2 handlers and re-apply
-    // #terminal-container offset + term.fit() as soon as ttyd mounts xterm.
-    var oscAttached = false;
+    // Poll briefly for window.term so #terminal-container offset and term.fit()
+    // apply as soon as ttyd mounts xterm after DOMContentLoaded.
     var layoutAppliedForTerm = false;
-    var oscPolls = 0;
-    function attachOscHandler() {
-      if (win && win.term) {
-        if (!layoutAppliedForTerm) {
-          layoutAppliedForTerm = true;
-          mountDom();
-          applyLayout(false);
-        }
-        if (
-          !oscAttached &&
-          win.term.parser &&
-          typeof win.term.parser.registerOscHandler === "function"
-        ) {
-          oscAttached = true;
-          var oscHandler = function (title) {
-            var parsed = parseSessionTitle(title);
-            if (!parsed) {
-              return false;
-            }
-            applySessions(parsed);
-            return true;
-          };
-          win.term.parser.registerOscHandler(2, oscHandler);
-          win.term.parser.registerOscHandler(0, oscHandler);
-        }
-        if (oscAttached) {
-          return;
-        }
+    var termPolls = 0;
+    function waitForTerm() {
+      if (win && win.term && !layoutAppliedForTerm) {
+        layoutAppliedForTerm = true;
+        mountDom();
+        applyLayout(false);
+        return;
       }
-      if (oscPolls++ < 50 && typeof setTimeout === "function") {
-        setTimeout(attachOscHandler, 100);
+      if (termPolls++ < 50 && typeof setTimeoutFn === "function") {
+        setTimeoutFn(waitForTerm, 100);
       }
     }
-    attachOscHandler();
+    waitForTerm();
+
+    // Visibility-aware periodic refresh keeps multi-tab/CLI changes reflected.
+    var setIntervalFn = scope.setInterval || (win && win.setInterval) || (typeof setInterval === "function" ? setInterval : null);
+    if (!env && typeof setIntervalFn === "function") {
+      setIntervalFn(function () {
+        if (!wsDisconnected && doc.visibilityState !== "hidden") {
+          refreshTree();
+        }
+      }, POLL_INTERVAL_MS);
+    }
 
     var controller = {
       get root() {
@@ -842,22 +1060,20 @@
       get isDrawer() {
         return isDrawer;
       },
-      applySessions: applySessions,
-      ingest: ingest,
+      get clientId() {
+        return clientId;
+      },
+      applyTree: applyTree,
+      refreshTree: refreshTree,
       render: render,
       applyLayout: applyLayout,
       toggleCollapse: toggleCollapse,
       openDrawer: openDrawer,
       closeDrawer: closeDrawer,
-      setConnected: function (value) {
-        connected = !!value;
-        render();
-      },
       setFailed: function (value) {
-        failed = !!value;
+        wsDisconnected = !!value;
         render();
       },
-      attachOscHandler: attachOscHandler,
     };
     if (!env && win) {
       win.__webShellSidebarController = controller;
@@ -867,13 +1083,14 @@
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-      SENTINEL_PREFIX: SENTINEL_PREFIX,
-      MAX_TITLE_BYTES: MAX_TITLE_BYTES,
       SESSION_NAME_RE: SESSION_NAME_RE,
-      parseSessionTitle: parseSessionTitle,
-      createOsc2SessionParser: createOsc2SessionParser,
+      WINDOW_ID_RE: WINDOW_ID_RE,
+      PANE_ID_RE: PANE_ID_RE,
+      CLIENT_ID_RE: CLIENT_ID_RE,
       validateNewSessionName: validateNewSessionName,
-      buildSessionUrl: buildSessionUrl,
+      validateWindowName: validateWindowName,
+      normalizeTreePayload: normalizeTreePayload,
+      appendClientIdToWsUrl: appendClientIdToWsUrl,
       installSidebarLayer: installSidebarLayer,
     };
   } else {

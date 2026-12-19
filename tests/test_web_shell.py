@@ -1165,6 +1165,7 @@ def test_concurrent_tmux_attach_is_race_free_and_sets_session_options(
         _terminate(procs, masters)
 
 
+
 def test_log_sink_rotates_retains_and_restricts_modes(tmp_path: pathlib.Path) -> None:
     """The log sink keeps 0700/0600 modes, size-capped rotation, and the newest N files."""
     log_dir = tmp_path / "logs"
@@ -1249,6 +1250,7 @@ def test_pipe_pane_logging_is_opt_in_and_single_sink(tmp_path: pathlib.Path) -> 
             check=False,
         )
         _terminate(procs, masters)
+
 
 
 def test_launcher_rejects_log_dir_regular_file_and_secret_symlink(
@@ -1471,6 +1473,7 @@ def test_prefix_session_web_does_not_collide_with_web_mobile(
         _terminate(procs, masters)
 
 
+
 def test_concurrent_pipe_pane_attach_creates_single_log_sink(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1535,6 +1538,7 @@ def test_concurrent_pipe_pane_attach_creates_single_log_sink(
             check=False,
         )
         _terminate(procs, masters)
+
 
 
 def _copy_restore_fixture(home: pathlib.Path) -> pathlib.Path:
@@ -1680,6 +1684,7 @@ def test_tmux_restore_wrapper_completes_under_attached_pty_without_hanging(
         _terminate(procs, masters)
 
 
+
 def test_tmux_restore_wrapper_timeout_kills_orphan_spinner_and_clears_status(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1753,7 +1758,7 @@ def test_sidebar_js_bans_innerhtml() -> None:
 
 
 def test_sidebar_helpers_and_dom_runtime_node_matrix() -> None:
-    """Sidebar helpers, OSC 2 parsing, and the Graphite Desk 4-state UI behave in a fake DOM."""
+    """Tree sidebar helpers, XSS guards, and Graphite Desk Ctrl+b s UI behave in a fake DOM."""
     if not shutil.which("node"):
         pytest.skip("node not available")
     node_script = r"""
@@ -1762,56 +1767,105 @@ const fs = require("fs");
 const assert = require("assert");
 const sandbox = {
   module: { exports: {} }, exports: {}, console, Buffer, TextDecoder, Uint8Array,
-  setTimeout, atob: (s) => Buffer.from(s, "base64").toString("binary"),
+  setTimeout, clearTimeout, setInterval, clearInterval,
 };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
 const {
-  SENTINEL_PREFIX, MAX_TITLE_BYTES, parseSessionTitle, createOsc2SessionParser,
-  validateNewSessionName, buildSessionUrl, installSidebarLayer,
+  SESSION_NAME_RE, WINDOW_ID_RE, PANE_ID_RE, CLIENT_ID_RE,
+  validateNewSessionName, validateWindowName, normalizeTreePayload,
+  appendClientIdToWsUrl, installSidebarLayer,
 } = sandbox.module.exports;
 
-const b64 = (obj) => Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
-const titleOf = (obj) => SENTINEL_PREFIX + b64(obj);
+assert(Object.prototype.toString.call(SESSION_NAME_RE) === "[object RegExp]");
+assert(Object.prototype.toString.call(WINDOW_ID_RE) === "[object RegExp]");
+assert(Object.prototype.toString.call(PANE_ID_RE) === "[object RegExp]");
+assert(Object.prototype.toString.call(CLIENT_ID_RE) === "[object RegExp]");
 
-// --- parseSessionTitle: happy, malformed, non-sentinel, oversize, filtering, XSS ---
-const valid = { a: "web", s: [{ n: "web", w: 2, t: 1, c: "bash" }, { n: "work", w: 1, t: 0, c: "nvim" }] };
-let parsed = parseSessionTitle(titleOf(valid));
-assert(parsed && parsed.active === "web" && parsed.sessions.length === 2);
-assert.strictEqual(parsed.sessions[1].n, "work");
-assert.strictEqual(parseSessionTitle(SENTINEL_PREFIX + Buffer.from("{not-json").toString("base64")), null);
-assert.strictEqual(parseSessionTitle("bash"), null);
-assert.strictEqual(parseSessionTitle(""), null);
-assert.strictEqual(parseSessionTitle(SENTINEL_PREFIX + "A".repeat(MAX_TITLE_BYTES)), null);
-const filtered = parseSessionTitle(titleOf({ a: "web", s: [{ n: "bad name", w: 1 }, { n: "ok", w: 1 }] }));
-assert.deepStrictEqual(Array.from(filtered.sessions, (s) => s.n), ["ok"]);
-const xss = parseSessionTitle(titleOf({ a: "web", s: [{ n: "web", w: 1, c: "<script>alert(1)</script>" }] }));
-assert.strictEqual(xss.sessions[0].c, "scriptalert1script");
-
-// --- OSC 2 parser across byte boundaries ---
-let got = null;
-const p = createOsc2SessionParser((m) => { got = m; });
-for (const byte of Buffer.from("\x1b]2;" + titleOf(valid) + "\x07", "utf8")) {
-  p.feed(new Uint8Array([byte]));
-}
-assert(got && got.active === "web");
-
-// --- validateNewSessionName / buildSessionUrl ---
+// --- Validators ---
 assert.strictEqual(validateNewSessionName("work"), true);
 assert.strictEqual(validateNewSessionName("agent_1"), true);
-for (const bad of ["", "-bad", "a:b", "x".repeat(49)]) {
+for (const bad of ["", "-bad", "a:b", "a.b", "bad name", "x".repeat(49)]) {
   assert.strictEqual(validateNewSessionName(bad), false, bad);
 }
-assert.strictEqual(buildSessionUrl("work"), "/?arg=work");
-assert.strictEqual(buildSessionUrl("a b"), "/?arg=a%20b");
+assert.strictEqual(validateWindowName("agent"), true);
+assert.strictEqual(validateWindowName("log.1_a-b"), true);
+for (const bad of ["", "-bad", "a:b", "bad name", "x".repeat(33)]) {
+  assert.strictEqual(validateWindowName(bad), false, bad);
+}
+
+// --- appendClientIdToWsUrl ---
+assert.strictEqual(
+  appendClientIdToWsUrl("ws://127.0.0.1:7681/ws", "cl_0123456789abcdef"),
+  "ws://127.0.0.1:7681/ws?clws_client=cl_0123456789abcdef"
+);
+assert.strictEqual(
+  appendClientIdToWsUrl("ws://127.0.0.1:7681/ws?arg=foo", "cl_0123456789abcdef"),
+  "ws://127.0.0.1:7681/ws?arg=foo&clws_client=cl_0123456789abcdef"
+);
+assert.strictEqual(
+  appendClientIdToWsUrl("ws://127.0.0.1:7681/ws?clws_client=old", "cl_0123456789abcdef"),
+  "ws://127.0.0.1:7681/ws?clws_client=cl_0123456789abcdef"
+);
+assert.strictEqual(
+  appendClientIdToWsUrl("ws://127.0.0.1:7681/other", "cl_0123456789abcdef"),
+  "ws://127.0.0.1:7681/other"
+);
+
+// --- normalizeTreePayload: happy, filtering, XSS sanitization, malformed/oversize ---
+assert.strictEqual(normalizeTreePayload(null), null);
+assert.strictEqual(normalizeTreePayload({}), null);
+assert.strictEqual(normalizeTreePayload({ sessions: "nope" }), null);
+const validTree = normalizeTreePayload({
+  active_session: "cando",
+  active_window: "@5",
+  active_pane: "%5",
+  sessions: [
+    { id: "$1", name: "bad name", attached: true, windows: [] },
+    {
+      id: "$5",
+      name: "cando",
+      attached: true,
+      windows: [
+        {
+          id: "@5",
+          index: 0,
+          name: "<script>alert(1)</script>",
+          active: true,
+          panes: [
+            { id: "%5", index: 0, cmd: "<script>agy</script>", active: true, mode: true },
+            { id: "%6", index: 1, cmd: "bash", active: false, mode: false },
+          ],
+        },
+        { id: "badwin", index: 1, name: "dropme", active: false, panes: [] },
+      ],
+    },
+  ],
+});
+assert(validTree);
+assert.strictEqual(validTree.active_session, "cando");
+assert.strictEqual(validTree.sessions.length, 1);
+assert.strictEqual(validTree.sessions[0].windows.length, 1);
+assert.strictEqual(validTree.sessions[0].windows[0].name, "<script>alert(1)</script>");
+assert.strictEqual(validTree.sessions[0].windows[0].panes[0].cmd, "scriptagyscript");
+assert.strictEqual(validTree.sessions[0].windows[0].panes[0].mode, true);
+assert.strictEqual(validTree.sessions[0].windows[0].panes.length, 2);
+
+// Oversize payload (> 128 KiB) rejected
+assert.strictEqual(normalizeTreePayload({
+  sessions: Array.from({ length: 4000 }, (_, i) => ({ id: "$" + i, name: "s" + i, windows: [] })),
+}), null);
 
 // --- fake DOM ---
-function makeClassList() {
+function makeClassList(owner) {
   const set = new Set();
+  const sync = () => { owner.className = Array.from(set).join(" "); };
   return {
-    add: (c) => set.add(c), remove: (c) => set.delete(c),
-    contains: (c) => set.has(c), toggle: (c) => (set.has(c) ? set.delete(c) : set.add(c)),
+    add: (c) => { set.add(c); sync(); },
+    remove: (c) => { set.delete(c); sync(); },
+    contains: (c) => set.has(c),
+    toggle: (c) => { if (set.has(c)) set.delete(c); else set.add(c); sync(); },
   };
 }
 function makeEl(tag) {
@@ -1832,52 +1886,42 @@ function makeEl(tag) {
     addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); },
     dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev || {})); },
   };
-  el.classList = makeClassList();
+  el.classList = makeClassList(el);
   return el;
+}
+function walkAll(root, pred, out = []) {
+  if (!root) return out;
+  if (pred(root)) out.push(root);
+  for (const child of root.children || []) walkAll(child, pred, out);
+  return out;
 }
 function makeDoc() {
   const body = makeEl("body");
   const head = makeEl("head");
   const doc = {
-    body, head, documentElement: makeEl("html"), title: "", _listeners: {},
+    body, head, documentElement: makeEl("html"), title: "", readyState: "complete",
+    visibilityState: "visible", _listeners: {},
     createElement: (t) => makeEl(t),
     createTextNode: (t) => ({ nodeType: 3, textContent: t }),
     getElementById(id) {
-      const walk = (el) => {
-        if (el.id === id) return el;
-        for (const child of el.children) {
-          const hit = walk(child);
-          if (hit) return hit;
-        }
-        return null;
-      };
-      return walk(body) || walk(head);
+      return walkAll(body, (e) => e.id === id)[0] || walkAll(head, (e) => e.id === id)[0] || null;
     },
     addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); },
-    dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev)); },
+    dispatch(type, ev) { (this._listeners[type] || []).forEach((fn) => fn(ev || {})); },
   };
   return doc;
 }
 function makeTerm() {
-  let osc2 = null;
   const pastes = [];
   let fits = 0;
   let focuses = 0;
   return {
-    parser: { registerOscHandler: (code, fn) => { if (code === 2) osc2 = fn; } },
-    fit: () => fits++, paste: (t) => pastes.push(t), focus: () => focuses++,
-    _osc2: () => osc2, _pastes: pastes, _fits: () => fits,
-  };
-}
-function makeWin(term, mobile) {
-  return {
-    term,
-    matchMedia: (q) => ({ matches: !!mobile, media: q, addEventListener() {} }),
-    location: {
-      assigned: [],
-      assign(u) { this.assigned.push(u); },
-      reload() { this.reloaded = true; },
-    },
+    fit: () => fits++,
+    paste: (t) => pastes.push(t),
+    focus: () => focuses++,
+    _pastes: pastes,
+    _fits: () => fits,
+    _focuses: () => focuses,
   };
 }
 function makeStorage() {
@@ -1885,87 +1929,165 @@ function makeStorage() {
   return { getItem: (k) => (k in map ? map[k] : null), setItem: (k, v) => { map[k] = v; } };
 }
 
-// --- desktop: 4-state UI, collapse, paste, form, OSC 2 handler, CSS contract ---
-const doc = makeDoc();
-const term = makeTerm();
-const win = makeWin(term, false);
-const storage = makeStorage();
-const nav = { clipboard: { readText: () => ({ then: (ok) => ok("hello") }) } };
-const c = installSidebarLayer({ document: doc, window: win, navigator: nav, localStorage: storage });
-assert(c);
-// Loading
-assert.strictEqual(c.status.textContent, "Connecting to tmux...");
-// Error / Disconnected
-c.setFailed(true);
-assert.strictEqual(c.status.textContent, "Disconnected");
-assert(doc.getElementById("web-shell-sidebar-reconnect"), "reconnect button missing");
-c.setFailed(false);
-// Empty / single hint
-c.applySessions({ active: "web", sessions: [{ n: "web", w: 1, t: 1, c: "bash" }] });
-assert.strictEqual(c.status.textContent, "Only one session");
-// Success
-c.applySessions({ active: "web", sessions: [{ n: "web", w: 2, t: 1, c: "bash" }, { n: "work", w: 1, t: 0, c: "nvim" }] });
-const rows = c.list.children;
-assert.strictEqual(rows.length, 2);
-assert.strictEqual(rows[0].getAttribute("aria-current"), "page");
-assert.strictEqual(rows[1].getAttribute("aria-current"), null);
-assert.strictEqual(rows[1].href, "/?arg=work");
-// XSS stays text
-c.applySessions({ active: "web", sessions: [{ n: "web", w: 1, c: "scriptalert1script" }] });
-const meta = c.list.children[0].children[1];
-assert.strictEqual(meta.children.length, 0);
-assert.strictEqual(meta.textContent, "1 window | scriptalert1script");
-// Collapse / expand with fit + persisted state
-const container = makeEl("div");
-container.id = "terminal-container";
-doc.body.appendChild(container);
-c.toggleCollapse();
-assert.strictEqual(storage.getItem("web-shell-sidebar-collapsed"), "1");
-assert.strictEqual(container.style.marginLeft, "0px");
-assert(term._fits() > 0);
-c.toggleCollapse();
-assert.strictEqual(storage.getItem("web-shell-sidebar-collapsed"), "0");
-assert.strictEqual(container.style.marginLeft, "260px");
-assert.strictEqual(container.style.width, "calc(100% - 260px)");
-// Paste button
-doc.getElementById("web-shell-sidebar-paste").dispatch("click");
-assert.deepStrictEqual(term._pastes, ["hello"]);
-// New session form validation
-const input = c.input;
-const form = doc.getElementById("web-shell-new-session-form");
-let prevented = 0;
-input.value = "bad name";
-form.dispatch("submit", { preventDefault: () => prevented++ });
-assert.strictEqual(prevented, 1);
-assert.strictEqual(input.getAttribute("aria-invalid"), "true");
-input.value = "worksess";
-form.dispatch("submit", { preventDefault: () => prevented++ });
-assert.deepStrictEqual(win.location.assigned, ["/?arg=worksess"]);
-// OSC 2 handler: ours consumed, normal titles untouched
-const osc2 = term._osc2();
-assert.strictEqual(typeof osc2, "function");
-assert.strictEqual(osc2("normal title"), false);
-assert.strictEqual(osc2(titleOf({ a: "work", s: [{ n: "work", w: 1 }] })), true);
-assert.strictEqual(doc.title, "work \u2014 Web Shell");
-// CSS contract: DESIGN.md tokens plus responsive/reduced-motion rules
-const css = doc.getElementById("web-shell-sidebar-style").textContent;
-for (const token of ["#0B0E14", "#141A23", "#1B2430", "#263141", "#E6EBF2", "#8C99AB", "#5EEAD4", "260px", "min(85vw,300px)", "rgba(4,7,12,0.72)", "prefers-reduced-motion", "border-left:2px solid #5EEAD4", "min-height:44px", "min-height:40px"]) {
-  assert(css.includes(token), "missing CSS token: " + token);
+async function runDom() {
+  const fetchCalls = [];
+  let nextTree = {
+    active_session: "cando",
+    active_window: "@5",
+    active_pane: "%6",
+    sessions: [
+      {
+        id: "$5",
+        name: "cando",
+        attached: true,
+        windows: [
+          {
+            id: "@5",
+            index: 0,
+            name: "<script>main</script>",
+            active: true,
+            panes: [
+              { id: "%5", index: 0, cmd: "agy", active: false, mode: true },
+              { id: "%6", index: 1, cmd: "bash", active: true, mode: false },
+            ],
+          },
+          {
+            id: "@7",
+            index: 1,
+            name: "logs",
+            active: false,
+            panes: [{ id: "%7", index: 0, cmd: "tail", active: true, mode: false }],
+          },
+        ],
+      },
+    ],
+  };
+  let failNextFetch = false;
+  const fakeFetch = async (url, init) => {
+    fetchCalls.push({ url, method: (init && init.method) || "GET", body: init && init.body ? JSON.parse(init.body) : null });
+    if (failNextFetch) {
+      failNextFetch = false;
+      return { ok: false, status: 500, json: async () => ({ error: "boom" }) };
+    }
+    return { ok: true, status: 200, json: async () => nextTree };
+  };
+
+  const doc = makeDoc();
+  const term = makeTerm();
+  const win = {
+    term,
+    fetch: fakeFetch,
+    matchMedia: (q) => ({ matches: false, media: q, addEventListener() {} }),
+    location: {
+      assigned: [],
+      assign(u) { this.assigned.push(u); },
+      reload() { this.reloaded = true; },
+    },
+    addEventListener() {},
+  };
+  const storage = makeStorage();
+  const nav = { clipboard: { readText: () => Promise.resolve("hello-clip") } };
+  const c = installSidebarLayer({
+    document: doc,
+    window: win,
+    navigator: nav,
+    localStorage: storage,
+    fetch: fakeFetch,
+    clientId: "cl_0123456789abcdef",
+  });
+  assert(c);
+
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(c.status.textContent, "Only one session");
+  assert.strictEqual(doc.title, "cando \u00b7 <script>main</script> \u2014 Web Shell");
+
+  const winBtns = walkAll(c.list, (e) => e.getAttribute("data-window-id") === "@5");
+  assert(winBtns.length >= 1, "window button @5 must exist");
+  const paneBtns = walkAll(c.list, (e) => e.getAttribute("data-pane-id"));
+  assert.strictEqual(paneBtns.length, 2, "multi-pane window must render 2 pane rows");
+  const modeBadges = walkAll(c.list, (e) => e.textContent === "[mode]");
+  assert.strictEqual(modeBadges.length, 1, "[mode] warning badge must render");
+
+  fetchCalls.length = 0;
+  const win7 = walkAll(c.list, (e) => e.getAttribute("data-window-id") === "@7")[0];
+  win7.dispatch("click", { preventDefault() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(win.location.assigned.length, 0, "must never reload page on switch");
+  assert.strictEqual(fetchCalls[0].url, "/api/tmux/switch");
+  assert.strictEqual(fetchCalls[0].method, "POST");
+  assert.strictEqual(fetchCalls[0].body.session, "cando");
+  assert.strictEqual(fetchCalls[0].body.window_id, "@7");
+  assert(term._focuses() >= 1);
+
+  fetchCalls.length = 0;
+  const pane5 = walkAll(c.list, (e) => e.getAttribute("data-pane-id") === "%5")[0];
+  pane5.dispatch("click", { preventDefault() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(fetchCalls[0].url, "/api/tmux/switch");
+  assert.strictEqual(fetchCalls[0].body.pane_id, "%5");
+
+  fetchCalls.length = 0;
+  const newWinBtn = walkAll(c.list, (e) => e.getAttribute("aria-label") === "New window in cando")[0];
+  assert(newWinBtn, "new window + button missing");
+  newWinBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(fetchCalls[0].url, "/api/tmux/new-window");
+  assert.strictEqual(fetchCalls[0].body.session, "cando");
+
+  const input = c.input;
+  const form = doc.getElementById("web-shell-new-session-form");
+  input.value = "bad name";
+  form.dispatch("submit", { preventDefault() {} });
+  assert.strictEqual(input.getAttribute("aria-invalid"), "true");
+  fetchCalls.length = 0;
+  input.value = "worksess";
+  form.dispatch("submit", { preventDefault() {} });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(win.location.assigned.length, 0);
+  assert.strictEqual(fetchCalls[0].url, "/api/tmux/new-session");
+  assert.strictEqual(fetchCalls[0].body.name, "worksess");
+  assert.strictEqual(input.value, "");
+
+  failNextFetch = true;
+  await c.refreshTree();
+  assert(doc.getElementById("web-shell-sidebar-retry"), "Retry button expected on API failure");
+
+  doc.getElementById("web-shell-sidebar-paste").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  assert.deepStrictEqual(term._pastes, ["hello-clip"]);
+
+  const container = makeEl("div");
+  container.id = "terminal-container";
+  doc.body.appendChild(container);
+  c.toggleCollapse();
+  assert.strictEqual(storage.getItem("web-shell-sidebar-collapsed"), "1");
+  assert.strictEqual(container.style.marginLeft, "0px");
+  assert(term._fits() > 0);
+  c.toggleCollapse();
+  assert.strictEqual(storage.getItem("web-shell-sidebar-collapsed"), "0");
+  assert.strictEqual(container.style.marginLeft, "260px");
+  assert.strictEqual(container.style.width, "calc(100% - 260px)");
+
+  const css = doc.getElementById("web-shell-sidebar-style").textContent;
+  for (const token of ["#0B0E14", "#141A23", "#1B2430", "#263141", "#E6EBF2", "#8C99AB", "#5EEAD4", "#04211D", "#34D399", "#FBBF24", "#F87171", "260px", "min(85vw,300px)", "rgba(4,7,12,0.72)", "prefers-reduced-motion", "border-left:2px solid #5EEAD4", "min-height:44px", "min-height:40px", "min-height:32px"]) {
+    assert(css.includes(token), "missing CSS token: " + token);
+  }
+
+  const doc2 = makeDoc();
+  const term2 = makeTerm();
+  const win2 = { term: term2, fetch: fakeFetch, matchMedia: (q) => ({ matches: true, media: q, addEventListener() {} }), addEventListener() {} };
+  const c2 = installSidebarLayer({ document: doc2, window: win2, navigator: nav, localStorage: makeStorage(), fetch: fakeFetch, clientId: "cl_0123456789abcdef" });
+  assert.strictEqual(c2.isDrawer, true);
+  assert(doc2.body.classList.contains("clws-drawer"));
+  doc2.getElementById("web-shell-sidebar-open").dispatch("click");
+  assert(c2.root.classList.contains("clws-open"));
+  assert(doc2.getElementById("web-shell-sidebar-backdrop").classList.contains("clws-open"));
+  doc2.dispatch("keydown", { key: "Escape" });
+  assert(!c2.root.classList.contains("clws-open"));
+  console.log("SIDEBAR_TREE_MATRIX_OK");
 }
 
-// --- mobile drawer: open, backdrop, Escape close ---
-const doc2 = makeDoc();
-const term2 = makeTerm();
-const win2 = makeWin(term2, true);
-const c2 = installSidebarLayer({ document: doc2, window: win2, navigator: nav, localStorage: makeStorage() });
-assert.strictEqual(c2.isDrawer, true);
-assert(doc2.body.classList.contains("clws-drawer"));
-doc2.getElementById("web-shell-sidebar-open").dispatch("click");
-assert(c2.root.classList.contains("clws-open"));
-assert(doc2.getElementById("web-shell-sidebar-backdrop").classList.contains("clws-open"));
-doc2.dispatch("keydown", { key: "Escape" });
-assert(!c2.root.classList.contains("clws-open"));
-console.log("SIDEBAR_MATRIX_OK");
+runDom().catch((err) => { console.error(err); process.exit(1); });
 """
     res = subprocess.run(
         [
@@ -1979,8 +2101,8 @@ console.log("SIDEBAR_MATRIX_OK");
         timeout=30,
         check=False,
     )
-    assert res.returncode == 0, res.stderr
-    assert "SIDEBAR_MATRIX_OK" in res.stdout
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "SIDEBAR_TREE_MATRIX_OK" in res.stdout
 
 
 def test_sidebar_toggle_changes_cache_key_and_omits_script(
@@ -2106,16 +2228,30 @@ function makeSocket() {
   };
 }
 
-function runCase(opts) {
+async function runCase(opts) {
   const doc = makeDoc({ readyState: "loading", body: null });
   const term = makeTerm();
-  let wins = 0;
+  let fetchCount = 0;
+  const fakeFetch = async () => {
+    fetchCount++;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        active_session: "web",
+        active_window: "@1",
+        active_pane: "%1",
+        sessions: [{ id: "$1", name: "web", attached: true, windows: [{ id: "@1", index: 0, name: "bash", active: true, panes: [{ id: "%1", index: 0, cmd: "bash", active: true, mode: false }] }] }],
+      }),
+    };
+  };
   const win = {
     document: doc,
     term: null,
     WebSocket: null,
+    fetch: fakeFetch,
     localStorage: makeStorage(),
-    navigator: { clipboard: { readText: () => ({ then: (ok) => ok("clip") }) }, platform: "Linux" },
+    navigator: { clipboard: { readText: () => Promise.resolve("clip") }, platform: "Linux" },
     matchMedia: (q) => {
       if (q === "(max-width: 859px)") return { matches: !!opts.mobile, media: q, addEventListener() {} };
       if (q === "(max-width: 520px)") return { matches: !!opts.mobile, media: q, addEventListener() {} };
@@ -2126,8 +2262,11 @@ function runCase(opts) {
     visualViewport: null,
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
     requestAnimationFrame: (cb) => cb(),
     screen: { wakeLock: null },
+    addEventListener() {},
     console,
     atob: (s) => Buffer.from(s, "base64").toString("binary"),
   };
@@ -2151,10 +2290,13 @@ function runCase(opts) {
     navigator: win.navigator,
     localStorage: win.localStorage,
     WebSocket: win.WebSocket,
+    fetch: fakeFetch,
     screen: win.screen,
     console,
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
     requestAnimationFrame: win.requestAnimationFrame,
     atob: win.atob,
     Buffer,
@@ -2187,13 +2329,13 @@ function runCase(opts) {
   assert.strictEqual(sandbox.window.WebSocket.CLOSING, 2);
   assert.strictEqual(sandbox.window.WebSocket.CLOSED, 3);
 
-  // 0-arg, 1-arg, and 2-arg construction arity preserved.
+  // 0-arg, 1-arg, and 2-arg construction arity preserved + /ws gets clws_client tag.
   const ws0 = new sandbox.window.WebSocket();
   assert.strictEqual(ws0.url, undefined);
   const ws1 = new sandbox.window.WebSocket("ws://127.0.0.1:7681/ws");
-  assert.strictEqual(ws1.url, "ws://127.0.0.1:7681/ws");
+  assert(/^ws:\/\/127\.0\.0\.1:7681\/ws\?clws_client=cl_[0-9a-f]{16,32}$/.test(ws1.url), ws1.url);
   const ws2 = new sandbox.window.WebSocket("ws://127.0.0.1:7681/ws", ["tty"]);
-  assert.strictEqual(ws2.url, "ws://127.0.0.1:7681/ws");
+  assert(/^ws:\/\/127\.0\.0\.1:7681\/ws\?clws_client=cl_[0-9a-f]{16,32}$/.test(ws2.url), ws2.url);
 
   // Mount DOM after head-load.
   doc.body = makeEl("body");
@@ -2231,12 +2373,11 @@ function runCase(opts) {
     assert.strictEqual(termContainer.style.marginLeft, "0px");
   }
 
-  // Publish term and let poll attach.
+  // Publish term and let the controller apply layout + fit.
   sandbox.window.term = term;
   win.term = term;
-  // Manually tick the OSC poll by re-running the attach on the exposed controller when present.
-  if (sandbox.window.__webShellSidebarController && typeof sandbox.window.__webShellSidebarController.attachOscHandler === "function") {
-    sandbox.window.__webShellSidebarController.attachOscHandler();
+  if (sandbox.window.__webShellSidebarController && typeof sandbox.window.__webShellSidebarController.applyLayout === "function") {
+    sandbox.window.__webShellSidebarController.applyLayout(false);
   }
 
   if (!opts.mobile) {
@@ -2262,20 +2403,17 @@ function runCase(opts) {
     assert(style.textContent.includes("right:12px"));
   }
 
+  // WS open refreshes tree automatically.
+  const before = fetchCount;
+  ws2.dispatch("open", {});
+  await new Promise((r) => setImmediate(r));
+  assert(fetchCount > before, "WS open must refresh tree");
+
   // Close event drives disconnected state automatically.
   ws2.dispatch("close", {});
   const status = doc.getElementById("web-shell-sidebar-status");
   assert.strictEqual(status.textContent, "Disconnected");
   assert(doc.getElementById("web-shell-sidebar-reconnect"), "reconnect button expected");
-
-  // Valid OSC 0 binary frame recovers the sidebar.
-  const payload = Buffer.from(JSON.stringify({ a: "web", s: [{ n: "web", w: 2, t: 1, c: "bash" }] }), "utf8").toString("base64");
-  const frame = Buffer.concat([Buffer.from([0x30]), Buffer.from("\x1b]0;__CLWS_SESSIONS_V1__:" + payload + "\x07", "utf8")]);
-  ws2.dispatch("message", { data: frame });
-  // If Blob path exists, also ensure ArrayBuffer works.
-  const ab = frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength);
-  ws2.dispatch("message", { data: ab });
-  assert.notStrictEqual(status.textContent, "Disconnected");
 
   // Re-executing sidebar script is a no-op.
   vm.runInContext(sidebarSrc, sandbox, { filename: "web-shell-sidebar.js" });
@@ -2289,9 +2427,13 @@ function runCase(opts) {
   return { ok: true };
 }
 
-runCase({ mobile: false, width: 1280, height: 800 });
-runCase({ mobile: true, width: 390, height: 844 });
-console.log("SIDEBAR_HEAD_CHAIN_OK");
+Promise.all([
+  runCase({ mobile: false, width: 1280, height: 800 }),
+  runCase({ mobile: true, width: 390, height: 844 }),
+]).then(() => { console.log("SIDEBAR_HEAD_CHAIN_OK"); process.exit(0); }).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 """
     res = subprocess.run(
         [
@@ -2335,10 +2477,10 @@ def test_tmux_attach_url_arg_validation() -> None:
         assert res.returncode == 2, (args, res.returncode, res.stderr)
 
 
-def test_tmux_attach_url_arg_routes_to_target_and_sessions_title(
+def test_tmux_attach_url_arg_routes_to_target_and_registers_client_tag(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A url-arg session attaches the target (not the default) and the title serializer lists both."""
+    """Client tags register @clws_tty_<id> on default web; explicit session names still route for fallback."""
     env = _isolated_tmux_env(tmp_path)
     procs: list[subprocess.Popen[bytes]] = []
     masters: list[int] = []
@@ -2357,41 +2499,33 @@ def test_tmux_attach_url_arg_routes_to_target_and_sessions_title(
             timeout=10,
             check=False,
         )
+        tag = "cl_0123456789abcdef"
+        tag_proc, tag_master = _spawn_attach(env, "web", (tag,))
+        procs.append(tag_proc)
+        masters.append(tag_master)
+        time.sleep(1.2)
+        names_after_tag = _tmux(
+            env, "list-sessions", "-F", "#{session_name}"
+        ).stdout.split()
+        assert "web" in names_after_tag
+        assert tag not in names_after_tag, (
+            f"client tag leaked as session: {names_after_tag}"
+        )
+        tty_opt = _tmux(
+            env, "show-option", "-gqv", f"@clws_tty_{tag}"
+        ).stdout.strip()
+        assert re.fullmatch(r"/dev/pts/[0-9]+", tty_opt), repr(tty_opt)
+
         proc, master = _spawn_attach(env, "web", ("work",))
         procs.append(proc)
         masters.append(master)
-        time.sleep(1.5)
+        time.sleep(1.2)
         names = _tmux(env, "list-sessions", "-F", "#{session_name}").stdout.split()
         assert "web" in names and "work" in names, names
-        assert _tmux(env, "show-options", "-g", "-v", "mouse").stdout.strip() == "off"
-        assert (
-            _tmux(env, "show-options", "-t", "=web:", "-v", "mouse").stdout.strip()
-            == ""
-        )
         assert (
             _tmux(env, "show-options", "-t", "=work:", "-v", "mouse").stdout.strip()
             == "on"
         )
-
-        title_res = subprocess.run(
-            [BASH, str(LAUNCHER), "--tmux-sessions-title", "work"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        assert title_res.returncode == 0, title_res.stderr
-        assert title_res.stdout.startswith("__CLWS_SESSIONS_V1__:")
-        payload = json.loads(
-            base64.b64decode(title_res.stdout.strip().split(":", 1)[1])
-        )
-        assert payload["a"] == "work"
-        by_name = {item["n"]: item for item in payload["s"]}
-        assert {"web", "work"} <= set(by_name), by_name
-        assert by_name["work"]["w"] >= 1
-        for item in payload["s"]:
-            assert re.fullmatch(r"[A-Za-z0-9._+-]{0,24}", item["c"]), item
     finally:
         subprocess.run(
             ["tmux", "kill-server"],
@@ -2401,6 +2535,7 @@ def test_tmux_attach_url_arg_routes_to_target_and_sessions_title(
             check=False,
         )
         _terminate(procs, masters)
+
 
 
 def test_tmux_tui_ergonomics_extended_keys_history_and_bash_enter(
@@ -2455,3 +2590,1004 @@ def test_tmux_tui_ergonomics_extended_keys_history_and_bash_enter(
             check=False,
         )
         _terminate(procs, masters)
+
+
+
+# ---------------------------------------------------------------------------
+# Task 491: Hook regression, stdlib loopback proxy, multi-tab in-place tree
+# ---------------------------------------------------------------------------
+
+PROXY_PY = REPO_ROOT / "scripts" / "web-shell-proxy.py"
+
+
+def _basic_auth(cred: str = "user:strongpass1") -> str:
+    """Build an HTTP Basic Authorization header from user:password."""
+    return "Basic " + base64.b64encode(cred.encode("utf-8")).decode("ascii")
+
+
+def _wait_for_tcp(port: int, timeout: float = 5.0) -> None:
+    """Poll until loopback TCP port accepts connections."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                return
+        except OSError:
+            time.sleep(0.05)
+    raise AssertionError(f"proxy port 127.0.0.1:{port} did not become ready")
+
+
+def _http_raw(
+    port: int,
+    method: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    body: bytes = b"",
+) -> tuple[int, dict[str, str], bytes]:
+    """Send one raw HTTP/1.1 request over loopback and return (status, lower-headers, body)."""
+    req_lines = [f"{method} {path} HTTP/1.1", f"Host: 127.0.0.1:{port}"]
+    hdrs = dict(headers or {})
+    if body and "Content-Length" not in hdrs:
+        hdrs["Content-Length"] = str(len(body))
+    hdrs.setdefault("Connection", "close")
+    for k, v in hdrs.items():
+        req_lines.append(f"{k}: {v}")
+    raw = ("\r\n".join(req_lines) + "\r\n\r\n").encode("iso-8859-1") + body
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(raw)
+        chunks: list[bytes] = []
+        while True:
+            data = sock.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+    data = b"".join(chunks)
+    head, rest = data.split(b"\r\n\r\n", 1)
+    lines = head.decode("iso-8859-1").split("\r\n")
+    status = int(lines[0].split()[1])
+    resp_headers: dict[str, str] = {}
+    for line in lines[1:]:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            resp_headers[k.strip().lower()] = v.strip()
+    return status, resp_headers, rest
+
+
+def _start_fake_upstream_ws_http() -> (
+    tuple[int, threading.Event, threading.Thread, list[str]]
+):
+    """Start a minimal loopback HTTP + raw WebSocket echo upstream server."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(8)
+    srv.settimeout(0.25)
+    port = srv.getsockname()[1]
+    stop = threading.Event()
+    captured_requests: list[str] = []
+
+    def serve() -> None:
+        try:
+            while not stop.is_set():
+                try:
+                    conn, _addr = srv.accept()
+                except socket.timeout:
+                    continue
+                threading.Thread(target=_handle, args=(conn,), daemon=True).start()
+        finally:
+            srv.close()
+
+    def _handle(conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(3.0)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            head, rest = buf.split(b"\r\n\r\n", 1)
+            text = head.decode("iso-8859-1")
+            req_line = text.split("\r\n", 1)[0]
+            captured_requests.append(req_line)
+            if "upgrade: websocket" in text.lower():
+                conn.sendall(
+                    b"HTTP/1.1 101 Switching Protocols\r\n"
+                    b"Upgrade: websocket\r\n"
+                    b"Connection: Upgrade\r\n\r\n"
+                )
+                if rest:
+                    conn.sendall(rest)
+                while True:
+                    try:
+                        chunk = conn.recv(4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    conn.sendall(chunk)
+            else:
+                body = b"upstream-ok"
+                conn.sendall(
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Type: text/plain\r\n"
+                    + f"Content-Length: {len(body)}\r\n".encode("ascii")
+                    + b"Connection: close\r\n\r\n"
+                    + body
+                )
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    return port, stop, t, captured_requests
+
+
+def test_creating_detached_session_and_window_never_triggers_no_current_client(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Global bare refresh-client -S hooks must be absent so detached creates never enter view mode."""
+    env = _isolated_tmux_env(tmp_path)
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    try:
+        # Pre-seed stale global hooks on the isolated server to prove self-healing on attach.
+        _tmux(env, "new-session", "-d", "-s", "seed")
+        _tmux(env, "set-hook", "-g", "session-created", "refresh-client -S")
+        _tmux(env, "set-hook", "-g", "window-linked", "refresh-client -S")
+        attach, master = _spawn_attach(env, "web")
+        procs.append(attach)
+        masters.append(master)
+        time.sleep(1.2)
+        hooks_out = _tmux(env, "show-hooks", "-g").stdout
+        assert "refresh-client -S" not in hooks_out, hooks_out
+        _tmux(env, "new-session", "-d", "-s", "cando")
+        _tmux(env, "new-window", "-d", "-t", "=cando:")
+        time.sleep(0.6)
+        mode = _tmux(
+            env, "display-message", "-p", "-t", "=cando:0.0", "#{pane_in_mode}"
+        ).stdout.strip()
+        assert mode == "0", f"pane unexpectedly entered mode={mode}"
+        pane_text = _tmux(env, "capture-pane", "-p", "-t", "=cando:0.0").stdout
+        assert "no current client" not in pane_text, pane_text
+    finally:
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+
+def test_proxy_auth_origin_csrf_and_input_validation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Proxy enforces Basic auth, Origin/CSRF, Content-Type, bounds, validation, and WS tunnel."""
+    assert PROXY_PY.is_file(), "scripts/web-shell-proxy.py missing"
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    upstream_port, stop_ev, upstream_thread, captured_requests = (
+        _start_fake_upstream_ws_http()
+    )
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        _tmux(env, "new-session", "-d", "-s", "web")
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+                "--upstream-port",
+                str(upstream_port),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        auth = _basic_auth(cred)
+        origin = f"http://127.0.0.1:{proxy_port}"
+
+        for path in ("/", "/api/tmux/tree"):
+            code, hdrs, _ = _http_raw(proxy_port, "GET", path)
+            assert code == 401, (path, code)
+            assert "www-authenticate" in hdrs
+            assert hdrs.get("cache-control") == "no-store"
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "GET",
+            "/api/tmux/tree",
+            headers={"Authorization": _basic_auth("user:wrongpassword")},
+        )
+        assert code == 401
+
+        code, _, body = _http_raw(
+            proxy_port, "GET", "/", headers={"Authorization": auth}
+        )
+        assert code == 200 and body == b"upstream-ok"
+
+        code, hdrs, body = _http_raw(
+            proxy_port, "GET", "/api/tmux/tree", headers={"Authorization": auth}
+        )
+        assert code == 200
+        assert hdrs.get("cache-control") == "no-store"
+        tree = json.loads(body.decode("utf-8"))
+        assert any(s["name"] == "web" for s in tree["sessions"])
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers={
+                "Authorization": auth,
+                "Content-Type": "application/json",
+                "Origin": "https://evil.example",
+            },
+            body=json.dumps({"session": "web"}).encode("utf-8"),
+        )
+        assert code == 403
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers={"Authorization": auth, "Content-Type": "application/json"},
+            body=json.dumps({"session": "web"}).encode("utf-8"),
+        )
+        assert code == 403
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers={
+                "Authorization": auth,
+                "Content-Type": "text/plain",
+                "Origin": origin,
+            },
+            body=b'{"session":"web"}',
+        )
+        assert code == 415
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers={
+                "Authorization": auth,
+                "Content-Type": "application/json",
+                "Origin": origin,
+            },
+            body=b"{" + b" " * 8200 + b"}",
+        )
+        assert code == 413
+
+        bad_payloads = [
+            ("/api/tmux/switch", {"session": "-bad"}, 400),
+            ("/api/tmux/switch", {"session": "web", "window_id": "bad"}, 400),
+            ("/api/tmux/switch", {"session": "web", "pane_id": ";id"}, 400),
+            ("/api/tmux/new-session", {"name": "a:b"}, 400),
+            ("/api/tmux/switch", {"session": "nonexistent_sess"}, 404),
+        ]
+        for path, payload, expected in bad_payloads:
+            code, _, _ = _http_raw(
+                proxy_port,
+                "POST",
+                path,
+                headers={
+                    "Authorization": auth,
+                    "Content-Type": "application/json",
+                    "Origin": origin,
+                },
+                body=json.dumps(payload).encode("utf-8"),
+            )
+            assert code == expected, (path, payload, code)
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "GET",
+            "/ws?clws_client=cl_0123456789abcdef",
+            headers={
+                "Authorization": auth,
+                "Upgrade": "websocket",
+                "Connection": "Upgrade",
+                "Origin": "https://evil.example",
+                "Sec-WebSocket-Key": base64.b64encode(b"0123456789abcdef").decode(),
+                "Sec-WebSocket-Version": "13",
+            },
+        )
+        assert code == 403
+
+        with socket.create_connection(("127.0.0.1", proxy_port), timeout=5) as sock:
+            req = (
+                "GET /ws?arg=evil&clws_client=cl_0123456789abcdef HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{proxy_port}\r\n"
+                f"Authorization: {auth}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Origin: {origin}\r\n"
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            ).encode("ascii")
+            sock.sendall(req)
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                resp += sock.recv(4096)
+            assert resp.startswith(b"HTTP/1.1 101 ")
+            # Pre-seed @clws_tty tag to verify V4 cleanup when WS closes.
+            _tmux(
+                env,
+                "set-option",
+                "-g",
+                "@clws_tty_cl_0123456789abcdef",
+                "/dev/pts/99",
+            )
+            sock.sendall(b"ping-tunnel")
+            assert sock.recv(64) == b"ping-tunnel"
+
+        # T-M3: ?arg=evil stripped and only validated clws_client forwarded.
+        assert "GET /ws?arg=cl_0123456789abcdef HTTP/1.1" in captured_requests, (
+            captured_requests
+        )
+        assert not any("arg=evil" in line for line in captured_requests), (
+            captured_requests
+        )
+
+        # V4: @clws_tty_<client_id> is unset when the WS closes.
+        deadline = time.monotonic() + 2.0
+        tag_val = "stale"
+        while time.monotonic() < deadline:
+            tag_val = _tmux(
+                env, "show-option", "-gqv", "@clws_tty_cl_0123456789abcdef"
+            ).stdout.strip()
+            if not tag_val:
+                break
+            time.sleep(0.05)
+        assert tag_val == "", f"expected @clws_tty tag cleared on WS close, got {tag_val!r}"
+
+        # T-M2: >16 KiB header block -> 431.
+        code, _, _ = _http_raw(
+            proxy_port,
+            "GET",
+            "/api/tmux/tree",
+            headers={"Authorization": auth, "X-Pad": "a" * 17000},
+        )
+        assert code == 431, f"expected 431 on oversize headers, got {code}"
+
+        # T-M2: Sec-Fetch-Site same-origin succeeds without Origin; cross-site returns 403.
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/new-session",
+            headers={
+                "Authorization": auth,
+                "Content-Type": "application/json",
+                "Sec-Fetch-Site": "same-origin",
+            },
+            body=json.dumps({"name": "secfetch_ok"}).encode("utf-8"),
+        )
+        assert code == 200, f"expected 200 on Sec-Fetch-Site: same-origin, got {code}"
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/new-session",
+            headers={
+                "Authorization": auth,
+                "Content-Type": "application/json",
+                "Sec-Fetch-Site": "cross-site",
+            },
+            body=json.dumps({"name": "secfetch_bad"}).encode("utf-8"),
+        )
+        assert code == 403, f"expected 403 on Sec-Fetch-Site: cross-site, got {code}"
+
+        # T-M3 (V5): duplicate Origin header -> 400.
+        raw_dup_origin = (
+            "POST /api/tmux/switch HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{proxy_port}\r\n"
+            f"Authorization: {auth}\r\n"
+            "Content-Type: application/json\r\n"
+            "Origin: https://evil.example\r\n"
+            f"Origin: {origin}\r\n"
+            "Content-Length: 17\r\n"
+            "Connection: close\r\n\r\n"
+            '{"session":"web"}'
+        ).encode("iso-8859-1")
+        with socket.create_connection(("127.0.0.1", proxy_port), timeout=5) as s_dup:
+            s_dup.sendall(raw_dup_origin)
+            raw_resp = s_dup.recv(4096)
+        assert int(raw_resp.split(b"\r\n", 1)[0].split()[1]) == 400, raw_resp
+
+        # T-M3 (V5): lone LF inside header value -> 400.
+        raw_lone_lf = (
+            "GET /api/tmux/tree HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{proxy_port}\r\n"
+            f"Authorization: {auth}\r\n"
+            "X-Bad: a\nb\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("iso-8859-1")
+        with socket.create_connection(("127.0.0.1", proxy_port), timeout=5) as s_lf:
+            s_lf.sendall(raw_lone_lf)
+            raw_resp = s_lf.recv(4096)
+        assert int(raw_resp.split(b"\r\n", 1)[0].split()[1]) == 400, raw_resp
+
+        # T-M3 (V5): truncated JSON body (Content-Length 500, 17 bytes sent) -> 400.
+        raw_trunc = (
+            "POST /api/tmux/switch HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{proxy_port}\r\n"
+            f"Authorization: {auth}\r\n"
+            "Content-Type: application/json\r\n"
+            f"Origin: {origin}\r\n"
+            "Content-Length: 500\r\n"
+            "Connection: close\r\n\r\n"
+            '{"session":"web"}'
+        ).encode("iso-8859-1")
+        with socket.create_connection(("127.0.0.1", proxy_port), timeout=5) as s_tr:
+            s_tr.sendall(raw_trunc)
+            s_tr.shutdown(socket.SHUT_WR)
+            raw_resp = s_tr.recv(4096)
+        assert int(raw_resp.split(b"\r\n", 1)[0].split()[1]) == 400, raw_resp
+    finally:
+        stop_ev.set()
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        upstream_thread.join(timeout=2)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+
+def test_proxy_sigterm_reaps_internal_ttyd_without_killing_tmux(
+    tmp_path: pathlib.Path,
+) -> None:
+    """SIGTERM on the proxy exits 0, reaps its child process, and keeps tmux sessions alive."""
+    assert PROXY_PY.is_file(), "scripts/web-shell-proxy.py missing"
+    env = _isolated_tmux_env(tmp_path)
+    env["WEB_SHELL_CREDENTIAL"] = "user:strongpass1"
+    proxy_port = _free_loopback_port()
+    pid_file = tmp_path / "child.pid"
+    child_script = tmp_path / "fake_child.py"
+    child_script.write_text(
+        "import os, pathlib, socket, sys, time\n"
+        "port = int(sys.argv[1])\n"
+        "pathlib.Path(sys.argv[2]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "s.bind(('127.0.0.1', port)); s.listen(4)\n"
+        "try:\n"
+        "    while True: time.sleep(0.5)\n"
+        "finally:\n"
+        "    s.close()\n",
+        encoding="utf-8",
+    )
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        _tmux(env, "new-session", "-d", "-s", "keepalive")
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--",
+                "python3",
+                str(child_script),
+                "__PROXY_INTERNAL_PORT__",
+                str(pid_file),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        proxy_proc.terminate()
+        rc = proxy_proc.wait(timeout=5)
+        assert rc == 0, f"expected clean exit 0 on SIGTERM, got {rc}"
+        for _ in range(20):
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail(f"internal child {child_pid} survived proxy SIGTERM")
+        sessions = _tmux(env, "list-sessions", "-F", "#{session_name}").stdout.split()
+        assert "keepalive" in sessions
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.kill()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+
+def test_proxy_multitab_inplace_switch_new_session_and_new_window(
+    tmp_path: pathlib.Path,
+) -> None:
+    """In-place new-session, new-window, and pane switch in Tab A leave Tab B on web."""
+    assert PROXY_PY.is_file(), "scripts/web-shell-proxy.py missing"
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        tab_a = "cl_1111111111111111"
+        tab_b = "cl_2222222222222222"
+        pa, ma = _spawn_attach(env, "web", (tab_a,))
+        pb, mb = _spawn_attach(env, "web", (tab_b,))
+        procs.extend([pa, pb])
+        masters.extend([ma, mb])
+        time.sleep(1.5)
+        tty_a = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_a}").stdout.strip()
+        tty_b = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_b}").stdout.strip()
+        assert tty_a and tty_b and tty_a != tty_b, (tty_a, tty_b)
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{proxy_port}",
+        }
+
+        def post(path: str, payload: dict[str, object]) -> dict[str, object]:
+            code, _, body = _http_raw(
+                proxy_port,
+                "POST",
+                path,
+                headers=hdrs,
+                body=json.dumps(payload).encode("utf-8"),
+            )
+            assert code == 200, (path, code, body)
+            return json.loads(body.decode("utf-8"))
+
+        t1 = post("/api/tmux/new-session", {"name": "cando", "client_id": tab_a})
+        assert t1["active_session"] == "cando"
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_a, "#{session_name}"
+            ).stdout.strip()
+            == "cando"
+        )
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+
+        t2 = post(
+            "/api/tmux/new-window",
+            {"session": "cando", "name": "agent", "client_id": tab_a},
+        )
+        assert t2["active_session"] == "cando"
+        cando_obj = next(s for s in t2["sessions"] if s["name"] == "cando")
+        assert len(cando_obj["windows"]) == 2
+        agent_win = next(w for w in cando_obj["windows"] if w["name"] == "agent")
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+
+        _tmux(env, "split-window", "-t", "=cando:agent")
+        code, _, body = _http_raw(
+            proxy_port,
+            "GET",
+            f"/api/tmux/tree?client_id={tab_a}",
+            headers={"Authorization": _basic_auth(cred)},
+        )
+        assert code == 200
+        tree = json.loads(body.decode("utf-8"))
+        cando_obj2 = next(s for s in tree["sessions"] if s["name"] == "cando")
+        agent_win2 = next(w for w in cando_obj2["windows"] if w["name"] == "agent")
+        assert len(agent_win2["panes"]) == 2
+        pane0 = agent_win2["panes"][0]["id"]
+
+        t3 = post(
+            "/api/tmux/switch",
+            {
+                "session": "cando",
+                "window_id": agent_win["id"],
+                "pane_id": pane0,
+                "client_id": tab_a,
+            },
+        )
+        assert t3["active_pane"] == pane0
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+def test_proxy_startup_failure_reaps_internal_child(tmp_path: pathlib.Path) -> None:
+    """V1: Bind failure on the public port must terminate and reap the internal child."""
+    env = _isolated_tmux_env(tmp_path)
+    env["WEB_SHELL_CREDENTIAL"] = "user:strongpass1"
+    busy_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    busy_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    busy_sock.bind(("127.0.0.1", 0))
+    busy_sock.listen(1)
+    busy_port = busy_sock.getsockname()[1]
+    pid_file = tmp_path / "orphan.pid"
+    child_script = tmp_path / "fake_child.py"
+    child_script.write_text(
+        "import os, pathlib, socket, sys, time\n"
+        "port = int(sys.argv[1])\n"
+        "pathlib.Path(sys.argv[2]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "s.bind(('127.0.0.1', port)); s.listen(4)\n"
+        "try:\n"
+        "    while True: time.sleep(0.5)\n"
+        "finally:\n"
+        "    s.close()\n",
+        encoding="utf-8",
+    )
+    try:
+        res = subprocess.run(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(busy_port),
+                "--check-origin",
+                "1",
+                "--",
+                "python3",
+                str(child_script),
+                "__PROXY_INTERNAL_PORT__",
+                str(pid_file),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        assert res.returncode != 0, "expected non-zero exit when public port is busy"
+        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail(f"internal child {child_pid} survived startup bind failure")
+    finally:
+        busy_sock.close()
+
+
+def test_proxy_pane_only_switch_inactive_window_and_client_isolation_409(
+    tmp_path: pathlib.Path,
+) -> None:
+    """V2 + V3: pane-only switch selects owning inactive window; explicit unknown/stale client_id returns 409."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        tab_a = "cl_aaaaaaaaaaaaaaaa"
+        tab_b = "cl_bbbbbbbbbbbbbbbb"
+        pa, ma = _spawn_attach(env, "web", (tab_a,))
+        pb, mb = _spawn_attach(env, "web", (tab_b,))
+        procs.extend([pa, pb])
+        masters.extend([ma, mb])
+        time.sleep(1.5)
+        tty_a = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_a}").stdout.strip()
+        tty_b = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_b}").stdout.strip()
+        assert tty_a and tty_b and tty_a != tty_b, (tty_a, tty_b)
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{proxy_port}",
+        }
+
+        # Missing client_id with 2 live clients -> 409.
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers=hdrs,
+            body=json.dumps({"session": "web"}).encode("utf-8"),
+        )
+        assert code == 409, code
+
+        # Malformed client_id -> 400.
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers=hdrs,
+            body=json.dumps({"session": "web", "client_id": "bad!"}).encode("utf-8"),
+        )
+        assert code == 400, code
+
+        # Create session cando with w0 (split) and w1 (active), switch Tab A to cando:w1.
+        _tmux(env, "new-session", "-d", "-s", "cando", "-n", "w0")
+        w0_id = _tmux(
+            env, "list-windows", "-t", "=cando:", "-F", "#{window_id}"
+        ).stdout.strip()
+        _tmux(env, "split-window", "-t", w0_id)
+        panes_w0 = _tmux(
+            env, "list-panes", "-t", w0_id, "-F", "#{pane_id}"
+        ).stdout.split()
+        assert len(panes_w0) == 2
+        pane_in_w0 = panes_w0[0]
+        w1_id = _tmux(
+            env, "new-window", "-P", "-F", "#{window_id}", "-t", "=cando:", "-n", "w1"
+        ).stdout.strip()
+        _tmux(env, "switch-client", "-c", tty_a, "-t", "=cando")
+        _tmux(env, "select-window", "-t", w1_id)
+
+        # V2: pane_id ONLY (no window_id) switches to inactive w0 and selects pane_in_w0.
+        code, _, body = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/switch",
+            headers=hdrs,
+            body=json.dumps(
+                {"session": "cando", "pane_id": pane_in_w0, "client_id": tab_a}
+            ).encode("utf-8"),
+        )
+        assert code == 200, (code, body)
+        tree = json.loads(body.decode("utf-8"))
+        assert tree["active_window"] == w0_id, tree
+        assert tree["active_pane"] == pane_in_w0, tree
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_a, "#{window_id}|#{pane_id}"
+            ).stdout.strip()
+            == f"{w0_id}|{pane_in_w0}"
+        )
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+
+        # V3: terminate Tab A so ONLY Tab B remains; explicit unknown/stale tags MUST return 409.
+        _terminate([pa], [ma])
+        time.sleep(0.5)
+        for bad_tag in ("cl_deadbeefdeadbeef", tab_a):
+            code, _, _ = _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/switch",
+                headers=hdrs,
+                body=json.dumps({"session": "cando", "client_id": bad_tag}).encode(
+                    "utf-8"
+                ),
+            )
+            assert code == 409, f"expected 409 for {bad_tag}, got {code}"
+            assert (
+                _tmux(
+                    env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+                ).stdout.strip()
+                == "web"
+            )
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+def test_proxy_concurrent_api_requests_preserve_tab_isolation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """T-M4: Concurrent new-session/tree/switch requests succeed cleanly without hijacking tabs."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        tab_a = "cl_1234567890abcdef"
+        tab_b = "cl_fedcba0987654321"
+        pa, ma = _spawn_attach(env, "web", (tab_a,))
+        pb, mb = _spawn_attach(env, "web", (tab_b,))
+        procs.extend([pa, pb])
+        masters.extend([ma, mb])
+        time.sleep(1.5)
+        tty_a = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_a}").stdout.strip()
+        tty_b = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tab_b}").stdout.strip()
+        assert tty_a and tty_b and tty_a != tty_b, (tty_a, tty_b)
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{proxy_port}",
+        }
+        barrier = threading.Barrier(4)
+        results: list[tuple[str, int]] = []
+        lock = threading.Lock()
+
+        def worker(label: str, method: str, path: str, body: bytes = b"") -> None:
+            barrier.wait(timeout=10)
+            req_hdrs = (
+                hdrs if method == "POST" else {"Authorization": _basic_auth(cred)}
+            )
+            code, _, _ = _http_raw(
+                proxy_port, method, path, headers=req_hdrs, body=body
+            )
+            with lock:
+                results.append((label, code))
+
+        threads = [
+            threading.Thread(
+                target=worker,
+                args=(
+                    "new1",
+                    "POST",
+                    "/api/tmux/new-session",
+                    json.dumps({"name": "racesess", "client_id": tab_a}).encode(),
+                ),
+            ),
+            threading.Thread(
+                target=worker,
+                args=(
+                    "new2",
+                    "POST",
+                    "/api/tmux/new-session",
+                    json.dumps({"name": "racesess", "client_id": tab_a}).encode(),
+                ),
+            ),
+            threading.Thread(
+                target=worker,
+                args=("tree_b", "GET", f"/api/tmux/tree?client_id={tab_b}"),
+            ),
+            threading.Thread(
+                target=worker,
+                args=(
+                    "switch_b",
+                    "POST",
+                    "/api/tmux/switch",
+                    json.dumps({"session": "web", "client_id": tab_b}).encode(),
+                ),
+            ),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=15)
+
+        assert len(results) == 4, results
+        assert all(code == 200 for _, code in results), results
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_a, "#{session_name}"
+            ).stdout.strip()
+            == "racesess"
+        )
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
