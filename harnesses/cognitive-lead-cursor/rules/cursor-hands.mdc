@@ -9,7 +9,7 @@ The HQ protocol (`AGENTS.md` and `agents/cognitive-executor.md`) is written for 
 
 | OpenCode contract says | In Cursor / Grok Build do this |
 | --- | --- |
-| Route MCP calls through `execute` as `tools.<server>.<tool>` (Code Mode) | Call the configured MCP tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; in Grok TUI namespaced as `<server>__<tool>`). Always pass `project_root`. |
+| Route MCP calls through `execute` as `tools.<server>.<tool>` (Code Mode) | Call the configured MCP tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`; in Grok TUI namespaced as `<server>__<tool>`). Always pass `project_root`. |
 | `custom_context_*`, `project_memory_*`, `lint_*`, `brain_turn`, `blowsh_*` | Same tool names on those servers (`custom_context_x` is server `context` / `x`, `search_memory` is `memory` / `search_memory`, `blowsh_x` is `web` / `x`). |
 | `todowrite` / todolist plugin | Built-in `TodoWrite` tool. No plugin needed. |
 | Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`) | Built-in `/goal` (`CreateGoal`) for long-running objectives. The Kanban task file stays the source of truth for Verification Evidence and QA. |

@@ -43,3 +43,10 @@
 - **Decision:** Set `KillMode=mixed` and `TimeoutStopSec=15` across all five `services/acp-{opencode,agy,grok,cursor,gemini}.service` units so systemd sends `SIGTERM` to the main `acp_daemon.py` process (allowing its process-group teardown to run cleanly) and caps stop escalation at 15 seconds.
 - **Consequences:** `systemctl --user stop` and `restart` complete within seconds without 90-second hangs, and any lingering cgroup processes are cleaned up at 15 seconds.
 - **Rollback:** Remove `KillMode=mixed` and `TimeoutStopSec=15` from `services/acp-*.service` and reload systemd.
+
+## [2026-12-19] ADR-006: `mcp-browser.service` loopback singleton with memory and task caps
+
+- **Context:** Agents need a shared headless Chromium MCP server on `127.0.0.1:8109/mcp` for local UI verification without spawning per-session browsers or breaching `blowsh`'s (`:8107`) public-web SSRF boundary.
+- **Decision:** Ship `services/mcp-browser.service` invoking `%h/.config/opencode/mcp-browser-server/run-browser-mcp.sh` with `TZ=UTC`, `MCP_BROWSER_HOST=127.0.0.1`, `MCP_BROWSER_PORT=8109`, `Restart=always`, `MemoryMax=1536M`, `TasksMax=256`, and zero secrets.
+- **Consequences:** One bounded singleton serves all 8 harnesses; host provisioning and Chromium binary installation run separately after Task 494 closure.
+- **Rollback:** Remove `services/mcp-browser.service` (and installed copy if deployed) and reload systemd user units.

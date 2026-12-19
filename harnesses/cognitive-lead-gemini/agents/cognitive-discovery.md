@@ -15,7 +15,7 @@ tools:
 > **Gemini CLI (`gemini`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
-> - MCP calls: call the registered MCP tools (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; matched as `mcp_<server>_<tool>`) with `project_root`.
+> - MCP calls: call the registered MCP tools (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`; matched as `mcp_<server>_<tool>`) with `project_root`.
 > - `todowrite`/`todoread`: built-in `write_todos` (`Ctrl+T`). Smart Compact: built-in `/compress`. Goal tracking: Kanban task file + `write_todos`.
 > - `subagent`: built-in `@cognitive-discovery`, `@codebase_investigator`, `@generalist`.
 > - ZAC deny list: `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.

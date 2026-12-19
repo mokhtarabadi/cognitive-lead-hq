@@ -1,0 +1,19 @@
+[Unit]
+Description=MCP Browser Server singleton (Playwright MCP streamable HTTP, loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.config/opencode/mcp-browser-server
+Environment=TZ=UTC
+Environment=MCP_BROWSER_HOST=127.0.0.1
+Environment=MCP_BROWSER_PORT=8109
+ExecStart=%h/.config/opencode/mcp-browser-server/run-browser-mcp.sh
+Restart=always
+RestartSec=3
+MemoryMax=1536M
+TasksMax=256
+
+[Install]
+WantedBy=default.target

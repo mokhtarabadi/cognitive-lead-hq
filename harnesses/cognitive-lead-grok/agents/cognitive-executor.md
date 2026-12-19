@@ -7,7 +7,7 @@ model: inherit
 > **Grok Build TUI (`grok`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
-> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`) with `project_root`.
+> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`) with `project_root`.
 > - `todowrite`/`todoread`: built-in `TodoWrite`. Goal plugin: built-in `/goal` (`CreateGoal`). Smart Compact: built-in `/compact`.
 > - `subagent`: built-in subagents (`cognitive-discovery`, `explore`, `general-purpose`).
 > - ZAC deny list: `~/.grok/hooks/zac_guard.json` (`PreToolUse` -> `zac_guard_grok.py`) + `[permission]` rules in `~/.grok/config.toml`.
@@ -548,7 +548,7 @@ When discovery finishes, extract the `Context-Paths` manifest from its report an
 
 ## Code Mode Tool Calling Protocol (tools.<server>.<tool>)
 
-All 7 MCP servers run under `codemode: true`: `brain`, `custom_context`, `lint`, `planner`, `project_memory`, `blowsh`, and `telegram`. Every MCP tool call routes through the `execute` runtime as `tools.<server>.<tool>(...)` — `tools.brain.brain_turn`, `tools.custom_context.*`, `tools.lint.*`, `tools.planner.*`, `tools.project_memory.*`, `tools.blowsh.*`, `tools.telegram.*`. Never call a session tool directly; always go through `execute`, resolving the exact path with the global `search` function first and never guessing tool names. Batch multi-tool queries inside a single `execute` call to reduce round-trip latency, awaiting independent calls concurrently. Pass `project_root: process.cwd()` on all MCP calls to prevent working-directory fallback warnings. A `brain_turn` result is returned whole — `return res` verbatim without slicing or field-shaping (see the Code-mode output discipline under State machine below).
+All 8 MCP servers run under `codemode: true`: `brain`, `custom_context`, `lint`, `planner`, `project_memory`, `blowsh`, `telegram`, and `browser`. Every MCP tool call routes through the `execute` runtime as `tools.<server>.<tool>(...)` — `tools.brain.brain_turn`, `tools.custom_context.*`, `tools.lint.*`, `tools.planner.*`, `tools.project_memory.*`, `tools.blowsh.*`, `tools.telegram.*`, `tools.browser.*` (`http://127.0.0.1:8109/mcp`, local headless Chromium UI/a11y QA via Playwright MCP; separate from `blowsh` public web research). Never call a session tool directly; always go through `execute`, resolving the exact path with the global `search` function first and never guessing tool names. Batch multi-tool queries inside a single `execute` call to reduce round-trip latency, awaiting independent calls concurrently. Pass `project_root: process.cwd()` on all MCP calls to prevent working-directory fallback warnings. A `brain_turn` result is returned whole — `return res` verbatim without slicing or field-shaping (see the Code-mode output discipline under State machine below).
 
 ## Brain Bridge (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 

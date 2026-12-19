@@ -8,7 +8,7 @@ readonly: true
 > **Grok Build TUI (`grok`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
-> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`) with `project_root`.
+> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`) with `project_root`.
 > - `todowrite`/`todoread`: built-in `TodoWrite`. Goal plugin: built-in `/goal` (`CreateGoal`). Smart Compact: built-in `/compact`.
 > - `subagent`: built-in subagents (`cognitive-discovery`, `explore`, `general-purpose`).
 > - ZAC deny list: `~/.grok/hooks/zac_guard.json` (`PreToolUse` -> `zac_guard_grok.py`) + `[permission]` rules in `~/.grok/config.toml`.

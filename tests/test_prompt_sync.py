@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.103.0"
+    assert shipped == "9.104.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -379,9 +379,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_103_0():
+def test_shipped_prompt_version_is_9_104_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.103.0" in prompt
+    assert "9.104.0" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -736,7 +736,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.103.0</system_version>" in manual
+    assert "<system_version>9.104.0</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual

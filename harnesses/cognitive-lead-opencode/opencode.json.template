@@ -43,6 +43,12 @@
       "url": "http://127.0.0.1:8108/mcp",
       "enabled": true,
       "timeout": 30000
+    },
+    "browser": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8109/mcp",
+      "enabled": true,
+      "timeout": 60000
     }
   },
   "permission": {
@@ -74,6 +80,9 @@
     "blowsh_*": "allow",
     "telegram_*": "allow",
     "brain_turn": "allow",
-    "planner_*": "allow"
+    "planner_*": "allow",
+    "browser_*": "allow",
+    "browser_run_code_unsafe": "deny",
+    "browser_browser_run_code_unsafe": "deny"
   }
 }

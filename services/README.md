@@ -8,6 +8,7 @@ OS service singletons for MCP daemons: systemd units plus launchd plists and Win
 
 - `mcp-context.service` / `mcp-brain.service` / `mcp-lint.service` / `mcp-memory.service` — systemd units (streamable HTTP, loopback only).
 - `mcp-planner.service` — Planner singleton on `127.0.0.1:8108`: the capacity-aware, QA-gated planning layer over `tasks/` Markdown, serving the MCP endpoint at `/mcp` and the standalone dashboard at `/` plus `/api/status`. Reads `PLANNER_PROJECT_ROOT` (default: nearest ancestor of the working directory holding `tasks/`); `PLANNER_PROJECTS` feeds the dashboard's project switcher. Needs no credentials.
+- `mcp-browser.service` — Browser QA singleton on `127.0.0.1:8109`: loopback Streamable HTTP wrapper around pinned Microsoft `@playwright/mcp@0.0.88` (`--headless --isolated`, `MemoryMax=1536M`, `TasksMax=256`, `TZ=UTC`, zero secrets) for local web UI verification, separate from `blowsh` (`:8107`). See `mcp-browser-server/README.md`.
 - `brain-viewer.service` — Brain ACP Chat singleton on `127.0.0.1:8110`: loopback ACP stdio bridge (`acp_bridge.py`, zero-tool `cognitive-brain` subprocesses) plus the authenticated two-pane chat UI, `/api/sessions`, and `/api/events` SSE. FastMCP and `/mcp` are removed (`/mcp` returns `404`). See `docs/brain-viewer.md`.
 - `code-server.service` — Browser VS Code IDE on `127.0.0.1:8080` (optional): loopback `code-server` paired with the integrated right-side terminal for Hands launchers (`agy-hands`, `oc-hands`, `grok-hands`). See `docs/code-server.md`.
 - `mcp-telegram.service` — Telegram sync service unit.

@@ -1,0 +1,16 @@
+{
+  "name": "cognitive-lead-mcp-browser-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned Microsoft Playwright MCP loopback Streamable HTTP server wrapper for cognitive-lead-hq",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@playwright/mcp": "0.0.88"
+  },
+  "scripts": {
+    "start": "bash ./run-browser-mcp.sh",
+    "dry-run": "bash ./run-browser-mcp.sh --dry-run"
+  }
+}

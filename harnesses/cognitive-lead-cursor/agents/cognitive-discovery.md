@@ -8,7 +8,7 @@ readonly: true
 > **Cursor / Grok Build platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs. Wherever the contract names an OpenCode tool, use the Cursor equivalent:
 >
-> - Code Mode `execute` with `tools.<server>.<tool>`: call the configured MCP server tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; in Grok TUI namespaced as `<server>__<tool>`) with `project_root`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
+> - Code Mode `execute` with `tools.<server>.<tool>`: call the configured MCP server tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`; in Grok TUI namespaced as `<server>__<tool>`) with `project_root`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
 > - `todowrite` / `todoread` and the todolist plugin: built-in `TodoWrite`.
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): built-in `/goal` (`CreateGoal`). Keep Verification Evidence and QA checks in the Kanban task file.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: built-in `/compact` and native auto-compact; rely on the active task file for durable state.

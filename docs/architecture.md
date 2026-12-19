@@ -36,8 +36,9 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 | 8104 | retired             | No listener, kept for numbering continuity              |
 | 8105 | mcp-brain-bridge    | Brain turn orchestration (the ONLY automation path)     |
 | 8106 | mcp-telegram-server | Telegram integration                                    |
-| 8107 | blowsh-singleton    | Web search, fetch, crawl                                |
+| 8107 | blowsh-singleton    | Public web search, fetch, crawl (SSRF-guarded)          |
 | 8108 | mcp-planner-server  | Daily workload and queue circuit-breaking               |
+| 8109 | mcp-browser-server  | Local headless Chromium UI/a11y QA (`@playwright/mcp`)  |
 
 ### Agent Architecture
 

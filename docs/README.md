@@ -9,7 +9,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
 - `architecture.md` — Repository topology for Manual and Automatic modes and the prompt assembly pipeline.
 - `data_model.md` — Kanban task file schema, session transcripts, brain outputs, goal state, and memory shards.
-- `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
+- `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
 - `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
 - `antigravity.md` — Antigravity as a Hands: plugin contents, native replacements for OpenCode plugins, install steps.
 - `cursor.md` — Cursor / Grok Build as a Hands: plugin bundle, `~/.cursor/` global setup, permissions, `grok` migration path.
@@ -27,7 +27,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `kanban-board-manager-guide.md` — Manager guide for the Planner Kanban board and dashboard.
 - `kanban-policies.md` — Kanban lane rules, WIP limits, and capacity policies.
 - `planner-mcp-plan.md` — Architecture and roadmap for `mcp-planner-server`.
-- `web-shell.md` — Optional `ttyd` + `tmux` browser shell fallback (`web-shell.service`).
+- `web-shell.md` — Loopback `scripts/web-shell-proxy.py` + `ttyd` + `tmux` browser shell with in-place `Ctrl+b s` tree sidebar (`web-shell.service`).
 - `telegram-setup.md` — Telegram sync setup.
 - `telegram-message-formatting.md` — Message formatting contract for the Telegram MCP (parse mode, length limit, ZWNJ, topic targeting).
 - `living-folder-docs-roadmap.md` — Rollout roadmap for Living Folder Docs.

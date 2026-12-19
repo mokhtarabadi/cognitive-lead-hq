@@ -124,7 +124,7 @@ commandExecutionPolicy: "off"
 BANNER = """> **Antigravity platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs. Wherever the contract names an OpenCode tool, use the Antigravity equivalent:
 >
-> - Code Mode `execute` with `tools.<server>.<tool>`: call `call_mcp_tool` with `ServerName` `cognitive-lead_<server>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`), the bare `ToolName`, and `project_root` in `Arguments`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
+> - Code Mode `execute` with `tools.<server>.<tool>`: call `call_mcp_tool` with `ServerName` `cognitive-lead_<server>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`), the bare `ToolName`, and `project_root` in `Arguments`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
 > - `todowrite` / `todoread` and the todolist plugin: the native `update_steps` checklist.
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): native `/goal` for the Manager and `update_steps` for steps. The Kanban task file stays the source of truth.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: native `/compact`; you cannot run slash commands, so rely on the task file and ask the Manager once if needed.
@@ -306,7 +306,7 @@ color: cyan
 CURSOR_BANNER = """> **Cursor / Grok Build platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs. Wherever the contract names an OpenCode tool, use the Cursor equivalent:
 >
-> - Code Mode `execute` with `tools.<server>.<tool>`: call the configured MCP server tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; in Grok TUI namespaced as `<server>__<tool>`) with `project_root`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
+> - Code Mode `execute` with `tools.<server>.<tool>`: call the configured MCP server tools directly (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`; in Grok TUI namespaced as `<server>__<tool>`) with `project_root`. `custom_context_x` is server `context`, tool `x`; `project_memory_x` is `memory`; `blowsh_x` is `web`.
 > - `todowrite` / `todoread` and the todolist plugin: built-in `TodoWrite`.
 > - Goal plugin (`goal_set`, `goal_evidence`, `goal_complete`): built-in `/goal` (`CreateGoal`). Keep Verification Evidence and QA checks in the Kanban task file.
 > - Smart Compact (`compact_context`, `/magic-*`) and compaction sections: built-in `/compact` and native auto-compact; rely on the active task file for durable state.
@@ -519,7 +519,7 @@ model: inherit
 GROK_BANNER = """> **Grok Build TUI (`grok`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
-> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`) with `project_root`.
+> - MCP calls: call `<server>__<tool>` (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`) with `project_root`.
 > - `todowrite`/`todoread`: built-in `TodoWrite`. Goal plugin: built-in `/goal` (`CreateGoal`). Smart Compact: built-in `/compact`.
 > - `subagent`: built-in subagents (`cognitive-discovery`, `explore`, `general-purpose`).
 > - ZAC deny list: `~/.grok/hooks/zac_guard.json` (`PreToolUse` -> `zac_guard_grok.py`) + `[permission]` rules in `~/.grok/config.toml`.
@@ -558,7 +558,7 @@ description: Hands for the Cognitive Lead AI HQ in Gemini CLI. Use when executin
 GEMINI_BANNER = """> **Gemini CLI (`gemini`) platform layer (generated; edit the OpenCode source, then run `scripts/build_antigravity_plugin.py`).**
 > The contract below is the OpenCode agent, ported verbatim so no protocol rule is lost. Only the tooling differs:
 >
-> - MCP calls: call the registered MCP tools (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`; matched as `mcp_<server>_<tool>`) with `project_root`.
+> - MCP calls: call the registered MCP tools (`context`, `memory`, `lint`, `brain`, `web`, `telegram`, `planner`, `browser`; matched as `mcp_<server>_<tool>`) with `project_root`.
 > - `todowrite`/`todoread`: built-in `write_todos` (`Ctrl+T`). Smart Compact: built-in `/compress`. Goal tracking: Kanban task file + `write_todos`.
 > - `subagent`: built-in `@cognitive-discovery`, `@codebase_investigator`, `@generalist`.
 > - ZAC deny list: `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.

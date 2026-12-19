@@ -22,3 +22,9 @@ commandPrefix = ["git add", "git checkout", "git commit", "git push"]
 decision = "deny"
 priority = 999
 denyMessage = "Zero-Autonomous-Commit: staging goes through the custom_context staging tools and commits only after the Manager says 'Approved for closure'. git mv is allowed for Kanban moves."
+
+[[rule]]
+toolName = "mcp_browser_browser_run_code_unsafe"
+decision = "deny"
+priority = 999
+denyMessage = "browser_run_code_unsafe is RCE-equivalent and denied across Cognitive Lead AI HQ harnesses."

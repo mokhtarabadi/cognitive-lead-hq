@@ -661,8 +661,8 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
         "acp-grok",
         "acp-cursor",
         "acp-gemini",
-        "26",
         "27",
+        "28",
         "manual",
         "automatic",
         "LLM.txt",
@@ -702,7 +702,7 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
 
     for doc_name in ("docs/cursor.md", "docs/grok.md"):
         doc_text = (REPO / doc_name).read_text(encoding="utf-8")
-        assert "26 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 26 HQ + `cognitive-executor`"
+        assert "27 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 27 HQ + `cognitive-executor`"
 
 
 def test_acp_daemon_default_targets_and_clean_shutdown_matrix(tmp_path):

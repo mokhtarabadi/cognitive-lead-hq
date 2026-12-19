@@ -14,6 +14,7 @@
       "mcp(cognitive-lead_web/*)",
       "mcp(cognitive-lead_telegram/*)",
       "mcp(cognitive-lead_planner/*)",
+      "mcp(cognitive-lead_browser/*)",
       "mcp(cognitive-lead_memory/list_namespaces)",
       "mcp(cognitive-lead_memory/search_memory)",
       "mcp(cognitive-lead_memory/read_memory)",
@@ -27,6 +28,7 @@
       "command(regex:.*\\brm\\b.*)"
     ],
     "deny": [
+      "mcp(cognitive-lead_browser/browser_run_code_unsafe)",
       "command(git add)",
       "command(git checkout)",
       "command(git commit)",

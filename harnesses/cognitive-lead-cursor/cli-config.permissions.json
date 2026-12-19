@@ -12,6 +12,7 @@
       "Mcp(web:*)",
       "Mcp(telegram:*)",
       "Mcp(planner:*)",
+      "Mcp(browser:*)",
       "Mcp(memory:list_namespaces)",
       "Mcp(memory:search_memory)",
       "Mcp(memory:read_memory)",
@@ -19,6 +20,7 @@
       "Mcp(memory:rebuild_memory_index)"
     ],
     "deny": [
+      "Mcp(browser:browser_run_code_unsafe)",
       "Shell(git add)",
       "Shell(git add *)",
       "Shell(git checkout)",

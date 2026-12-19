@@ -14,10 +14,11 @@ One supervised instance of each MCP server, shared across all sessions and proje
 | telegram            | 8106 | mcp-telegram                                                                                               |
 | blowsh              | 8107 | blowsh-singleton (Docker)                                                                                  |
 | planner             | 8108 | mcp-planner                                                                                                |
+| browser             | 8109 | mcp-browser (`@playwright/mcp@0.0.88`, `--headless --isolated`, `MemoryMax=1536M`, `TasksMax=256`; local UI QA) |
 | zen-bridge          | 8081 | zen-bridge (not MCP — the Brain's provider hop)                                                                                |
 | brain-viewer        | 8110 | brain-viewer (Brain ACP Chat UI + stdio bridge; see `docs/brain-viewer.md`)                                                     |
 | code-server         | 8080 | code-server (browser VS Code IDE, optional; see `docs/code-server.md`)                                                          |
-| web-shell           | 7681 | web-shell (optional legacy fallback: `ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
+| web-shell           | 7681 | web-shell (`scripts/web-shell-proxy.py` + `ttyd` + `tmux` web shell, `EnvironmentFile=%h/.config/web-shell/env`; see `docs/web-shell.md`) |
 
 `planner` is the capacity-aware, QA-gated planning layer over `tasks/`
 Markdown. It serves the MCP Streamable HTTP endpoint at `/mcp` and a
@@ -32,11 +33,11 @@ Five `systemd --user` units keep ACP agent children alive across Zed SSH drops: 
 ### Code Mode policy (v2 `mcp.servers.<name>.codemode`)
 
 Code Mode keeps a server's tool schemas out of the system prompt, but it
-adds one `execute` hop per call. Code Mode applies uniformly to all seven servers:
+adds one `execute` hop per call. Code Mode applies uniformly to all eight servers:
 
-| Servers                                                                                          | `codemode`       | Why                                                                                                                     |
-| ------------------------------------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| all seven (`custom_context`, `project_memory`, `lint`, `brain`, `planner`, `blowsh`, `telegram`) | `true` (default) | Manager decision 2026-11-06: every server's tools route through `execute`, keeping all schemas out of the system prompt |
+| Servers                                                                                                     | `codemode`       | Why                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| all eight (`custom_context`, `project_memory`, `lint`, `brain`, `planner`, `blowsh`, `telegram`, `browser`) | `true` (default) | Manager decision 2026-11-06 (extended for `browser`): every server's tools route through `execute`, keeping all schemas out of the system prompt |
 
 Setting `codemode: false` would put each tool in the native tool list
 (`lint_task_file`, `claim_next`, `brain_turn`, …) instead of behind
@@ -264,7 +265,7 @@ path for `{HOME}`); the inline template below shows the shape
 ```
 
 Load with `launchctl load ~/Library/LaunchAgents/mcp-<name>.plist`.
-Repeat for the remaining ports (8102-8106 and 8108) with the matching
+Repeat for the remaining ports (8102-8106 and 8108-8109) with the matching
 server directory. Credentials
 are self-loaded by each server from `~/.config/opencode/.env`
 (`<server-dir>/../.env`) — no `EnvironmentVariables` entry is needed for
@@ -296,6 +297,7 @@ environment (see the Credentials section above).
 opencode mcp list            # every configured server connected
 ps aux | grep mcp- | grep -v grep   # exactly one process per server
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8108/   # planner dashboard: 200
+systemctl --user is-active mcp-browser                            # browser QA singleton: active (127.0.0.1:8109/mcp)
 ```
 
 Open a second session and repeat: process count must not grow.

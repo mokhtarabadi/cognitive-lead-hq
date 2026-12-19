@@ -8,8 +8,8 @@ Docs checked 2026-12-08: `cursor.com/docs/{plugins,subagents,cli/mcp,cli/using,m
 
 | Need                                  | Cursor mechanism                                                                                                                                                                                                                                                                                       | Status                                                                  |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| MCP servers                           | `~/.cursor/mcp.json` and plugin `mcp.json`, Streamable HTTP via `url`                                                                                                                                                                                                                                  | `agent mcp list` reports all 7 daemons `ready`                          |
-| Skills (26 HQ + `cognitive-executor`) | `~/.cursor/skills/` (global) and plugin `skills/` (unsplit, no 24 KB limit)                                                                                                                                                                                                                            | Loaded on demand or via `/<skill-name>` (and Custom Mode `Alt+Enter`)   |
+| MCP servers                           | `~/.cursor/mcp.json` and plugin `mcp.json`, Streamable HTTP via `url`                                                                                                                                                                                                                                  | `agent mcp list` reports all 8 daemons `ready`                          |
+| Skills (27 HQ + `cognitive-executor`) | `~/.cursor/skills/` (global) and plugin `skills/` (unsplit, no 24 KB limit)                                                                                                                                                                                                                            | Loaded on demand or via `/<skill-name>` (and Custom Mode `Alt+Enter`)   |
 | Read-only subagent                    | `~/.cursor/agents/cognitive-discovery.md` (`readonly: true`, `model: inherit`)                                                                                                                                                                                                                         | Tested live in `agent -p`                                               |
 | Git deny list (ZAC)                   | Agents Window and standalone `cursor-agent`: `beforeShellExecution` (`zac_guard_cursor.py`) + `~/.cursor/cli-config.json` `deny`. Unified `grok` / `agent`: `PreToolUse` `zac_guard_grok.py` + `[permission]` deny rules. `beforeShellExecution` in `~/.cursor/hooks.json` does not run on that binary | Denies `git add/commit/checkout/push`; allows `git mv` and `git status` |
 | Protocol and tool-name mapping        | Always-on rule `cursor-hands.mdc`                                                                                                                                                                                                                                                                      | Loaded from `~/.cursor/rules/`, not a project `.cursor/rules/`          |
@@ -46,7 +46,7 @@ cp harnesses/cognitive-lead-cursor/rules/cursor-hands.mdc ~/.cursor/rules/
 
 `~/.cursor/hooks.json` runs with cwd `~/.cursor`, so Option A copies `hooks/hooks.home.json`. `hooks/hooks.json` keeps `python3 ./scripts/zac_guard_cursor.py` for `--plugin-dir`.
 
-Configure `~/.cursor/cli-config.json` from `harnesses/cognitive-lead-cursor/cli-config.permissions.json` (`"approvalMode": "allowlist"`, preserving auth/model cache fields) with colon-syntax `Mcp(server:tool)` allow rules (`Mcp(context:*)`, `Mcp(lint:*)`, `Mcp(brain:*)`, `Mcp(web:*)`, `Mcp(telegram:*)`, `Mcp(planner:*)`, non-destructive `Mcp(memory:...)`), `Read(**)`, `Write(**)`, `Write(/tmp/**)`, `Shell(*)`, and `deny` rules for `Shell(git add)`, `Shell(git add *)`, `Shell(git checkout)`, `Shell(git checkout *)`, `Shell(git commit)`, `Shell(git commit *)`, `Shell(git push)`, `Shell(git push *)`, and `Shell(rm -rf *)`. Then run:
+Configure `~/.cursor/cli-config.json` from `harnesses/cognitive-lead-cursor/cli-config.permissions.json` (`"approvalMode": "allowlist"`, preserving auth/model cache fields) with colon-syntax `Mcp(server:tool)` allow rules (`Mcp(context:*)`, `Mcp(lint:*)`, `Mcp(brain:*)`, `Mcp(web:*)`, `Mcp(telegram:*)`, `Mcp(planner:*)`, `Mcp(browser:*)`, non-destructive `Mcp(memory:...)`), `Read(**)`, `Write(**)`, `Write(/tmp/**)`, `Shell(*)`, and `deny` rules for `Mcp(browser:browser_run_code_unsafe)`, `Shell(git add)`, `Shell(git add *)`, `Shell(git checkout)`, `Shell(git checkout *)`, `Shell(git commit)`, `Shell(git commit *)`, `Shell(git push)`, `Shell(git push *)`, and `Shell(rm -rf *)`. Then run:
 
 ```bash
 agent --approve-mcps
@@ -58,7 +58,7 @@ agent --approve-mcps
 agent --plugin-dir /path/to/cognitive-lead-hq/harnesses/cognitive-lead-cursor --approve-mcps
 ```
 
-Start the 7 MCP daemons first (see `services.md`).
+Start the 8 MCP daemons first (see `services.md`).
 
 ## Easy migration to `grok` Terminal UI
 

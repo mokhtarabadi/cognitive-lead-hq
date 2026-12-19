@@ -22,3 +22,6 @@ url = "http://127.0.0.1:8106/mcp"
 
 [mcp_servers.planner]
 url = "http://127.0.0.1:8108/mcp"
+
+[mcp_servers.browser]
+url = "http://127.0.0.1:8109/mcp"
