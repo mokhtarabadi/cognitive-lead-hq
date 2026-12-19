@@ -211,6 +211,13 @@ allow refined by the ZAC shell denies. `agents/cognitive-discovery.md`
 denies everything first, then allows the read-only surface, and closes
 with explicit `edit` and `shell` denies.
 
+## CDN-First Frontend Policy (Zero Vendoring)
+
+- All external third-party frontend CSS, fonts, and JS libraries across the repository MUST load from pinned CDNs.
+- CSS/JS: use jsDelivr with verified SHA-384 SRI hashes for versioned packages (for example Bootstrap `5.3.3` via `https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/...` with `integrity="sha384-..."` and `crossorigin="anonymous"`).
+- Webfonts: use Google Fonts v2 with `display=swap` (for example `Inter`, `Vazirmatn`, `JetBrains Mono`).
+- Never vendor third-party CSS, font binaries, or JS inside `vendor/` directories. Local project-owned assets (for example `theme.css`, app JS) remain local.
+
 ## Living Folder Docs Standard
 
 All vertical slices and component directories across projects in this ecosystem MUST maintain colocated documentation and decision records:

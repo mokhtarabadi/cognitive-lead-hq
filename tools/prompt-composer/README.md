@@ -11,7 +11,7 @@ Standalone Graphite Desk web tool for composing a Brain↔Hands message and copy
 - `README.md` — This contract.
 - `DECISIONS.md` — Architectural decisions for the slice.
 - `theme.css` — Graphite Desk token adapter over the local Bootstrap stylesheet, including `.openui-*` preview styles.
-- `vendor/` — Local Bootstrap CSS only. Bootstrap JS loads from a pinned jsDelivr URL. No build step.
+- Bootstrap 5.3.3 CSS/JS and Google Fonts load from pinned CDNs (jsDelivr SRI + Google Fonts v2 `display=swap`). No vendored third-party frontend assets. No build step.
 
 ## Key Risks & Invariants
 

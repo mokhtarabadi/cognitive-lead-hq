@@ -42,7 +42,9 @@ def _fast_viewer_pbkdf2(monkeypatch):
 
 def test_viewer_production_pbkdf2_iterations_pinned_at_600k():
     """Guard against accidental weakening of production PBKDF2 iterations in auth.py."""
-    spec = importlib.util.spec_from_file_location("_auth_prod_check", VIEWER_DIR / "auth.py")
+    spec = importlib.util.spec_from_file_location(
+        "_auth_prod_check", VIEWER_DIR / "auth.py"
+    )
     assert spec and spec.loader
     fresh_auth = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh_auth)
@@ -138,12 +140,16 @@ class _FakeAcpConn:
     async def initialize(self, **_kwargs):
         return s.InitializeResponse(
             protocol_version=1,
-            agent_info=s.Implementation(name="fake-agy", title="Fake Agy", version="1.0.0"),
+            agent_info=s.Implementation(
+                name="fake-agy", title="Fake Agy", version="1.0.0"
+            ),
         )
 
     async def new_session(self, cwd: str, mcp_servers: list):
         assert mcp_servers == []
-        return SimpleNamespace(session_id="acp-sess-1", config_options=self.config_options)
+        return SimpleNamespace(
+            session_id="acp-sess-1", config_options=self.config_options
+        )
 
     async def load_session(self, cwd: str, mcp_servers: list, session_id: str):
         assert mcp_servers == []
@@ -152,24 +158,34 @@ class _FakeAcpConn:
                 session_id,
                 s.AgentThoughtChunk(
                     session_update="agent_thought_chunk",
-                    content=s.TextContentBlock(type="text", text="Old replayed thought"),
+                    content=s.TextContentBlock(
+                        type="text", text="Old replayed thought"
+                    ),
                 ),
             )
             await self.client.session_update(
                 session_id,
                 s.AgentMessageChunk(
                     session_update="agent_message_chunk",
-                    content=s.TextContentBlock(type="text", text="Old replayed message"),
+                    content=s.TextContentBlock(
+                        type="text", text="Old replayed message"
+                    ),
                 ),
             )
-        return SimpleNamespace(session_id=session_id, config_options=self.config_options)
+        return SimpleNamespace(
+            session_id=session_id, config_options=self.config_options
+        )
 
     async def prompt(self, prompt: list, session_id: str):
         self.prompts.append((session_id, prompt))
         if self.raise_on_prompt is not None:
             raise self.raise_on_prompt
         idx = len(self.prompts) - 1
-        forced_stop = self.stop_reason_sequence[idx] if idx < len(self.stop_reason_sequence) else "end_turn"
+        forced_stop = (
+            self.stop_reason_sequence[idx]
+            if idx < len(self.stop_reason_sequence)
+            else "end_turn"
+        )
         is_prep = any(
             getattr(b, "type", None) == "text"
             and "Store the attached paste batch" in (getattr(b, "text", "") or "")
@@ -180,7 +196,9 @@ class _FakeAcpConn:
                 session_id,
                 s.AgentThoughtChunk(
                     session_update="agent_thought_chunk",
-                    content=s.TextContentBlock(type="text", text="Prep thought should be suppressed"),
+                    content=s.TextContentBlock(
+                        type="text", text="Prep thought should be suppressed"
+                    ),
                 ),
             )
             await self.client.session_update(
@@ -204,7 +222,7 @@ class _FakeAcpConn:
                 session_update="agent_message_chunk",
                 content=s.TextContentBlock(
                     type="text",
-                    text="```mermaid\nflowchart LR\nA-->B\n```\n\n```xml\n<hands_implementation_task id=\"1\"/>\n```",
+                    text='```mermaid\nflowchart LR\nA-->B\n```\n\n```xml\n<hands_implementation_task id="1"/>\n```',
                 ),
             ),
         )
@@ -218,7 +236,9 @@ class _FakeAcpConn:
             await self.gate.wait()
         return s.PromptResponse(
             stop_reason=forced_stop,
-            usage=s.Usage(input_tokens=100, output_tokens=50, thought_tokens=20, total_tokens=170),
+            usage=s.Usage(
+                input_tokens=100, output_tokens=50, thought_tokens=20, total_tokens=170
+            ),
         )
 
     async def set_config_option(self, config_id: str, session_id: str, value: str):
@@ -295,23 +315,38 @@ def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
         app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path)
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 assert login.status_code == 200
 
                 harnesses = await client.get("/api/harnesses")
                 assert harnesses.status_code == 200
-                assert [h["id"] for h in harnesses.json()["harnesses"]] == ["agy", "opencode", "grok", "gemini"]
+                assert [h["id"] for h in harnesses.json()["harnesses"]] == [
+                    "agy",
+                    "opencode",
+                    "grok",
+                    "gemini",
+                ]
 
-                s1 = await client.post("/api/sessions", json={"harness": "agy", "title": "Tab 1"})
-                s2 = await client.post("/api/sessions", json={"harness": "opencode", "title": "Tab 2"})
+                s1 = await client.post(
+                    "/api/sessions", json={"harness": "agy", "title": "Tab 1"}
+                )
+                s2 = await client.post(
+                    "/api/sessions", json={"harness": "opencode", "title": "Tab 2"}
+                )
                 assert s1.status_code == 201
                 assert s2.status_code == 201
                 sid1 = s1.json()["session"]["session_id"]
 
                 q = app.state.hub.subscribe(sid1)
                 try:
-                    turn = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Hello Brain"})
+                    turn = await client.post(
+                        f"/api/sessions/{sid1}/prompt", json={"text": "Hello Brain"}
+                    )
                     assert turn.status_code == 202
                     assert turn.json()["accepted"] is True
 
@@ -321,11 +356,20 @@ def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
                         events.append((ev_name, ev_data))
                         if ev_name == "done":
                             break
-                    assert [e[0] for e in events] == ["status", "thought", "chunk", "meta", "meta", "done"]
+                    assert [e[0] for e in events] == [
+                        "status",
+                        "thought",
+                        "chunk",
+                        "meta",
+                        "meta",
+                        "done",
+                    ]
                     done_payload = events[-1][1]
                     assert done_payload["message"]["role"] == "assistant"
                     assert "flowchart LR" in done_payload["message"]["content"]
-                    assert "Checking constraints..." in done_payload["message"]["thoughts"]
+                    assert (
+                        "Checking constraints..." in done_payload["message"]["thoughts"]
+                    )
                 finally:
                     app.state.hub.unsubscribe(q)
 
@@ -339,7 +383,9 @@ def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
                     json={"config_id": "model", "value": "claude-sonnet-4"},
                 )
                 assert cfg.status_code == 200
-                assert fake_conns[0].config_calls == [("acp-sess-1", "model", "claude-sonnet-4")]
+                assert fake_conns[0].config_calls == [
+                    ("acp-sess-1", "model", "claude-sonnet-4")
+                ]
 
                 cancel = await client.post(f"/api/sessions/{sid1}/cancel")
                 assert cancel.status_code == 200
@@ -356,17 +402,25 @@ def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
 
 def test_boundary_paste_utf8_thresholds_and_session_load_replay_suppression(tmp_path):
     async def _run():
-        app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path, replay_on_load=True)
+        app, _users, fake_conns, _procs, _mods = _make_test_app(
+            tmp_path, replay_on_load=True
+        )
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
 
                 # 4095 bytes stays inline.
                 q = app.state.hub.subscribe(sid1)
-                r1 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "a" * 4095})
+                r1 = await client.post(
+                    f"/api/sessions/{sid1}/prompt", json={"text": "a" * 4095}
+                )
                 assert r1.status_code == 202
                 assert r1.json()["user_message"]["pastes"] == []
                 while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
@@ -376,7 +430,9 @@ def test_boundary_paste_utf8_thresholds_and_session_load_replay_suppression(tmp_
                 multibyte = "\u0633" * 2048  # 2048 chars == 4096 UTF-8 bytes
                 assert len(multibyte) < 4096
                 assert len(multibyte.encode("utf-8")) == 4096
-                r2 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": multibyte})
+                r2 = await client.post(
+                    f"/api/sessions/{sid1}/prompt", json={"text": multibyte}
+                )
                 assert r2.status_code == 202
                 assert r2.json()["user_message"]["pastes"][0]["name"] == "Pasted file"
                 assert r2.json()["user_message"]["pastes"][0]["bytes"] == 4096
@@ -392,7 +448,9 @@ def test_boundary_paste_utf8_thresholds_and_session_load_replay_suppression(tmp_
                 )
 
                 # Empty/whitespace prompt returns 400.
-                empty = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "   \n  "})
+                empty = await client.post(
+                    f"/api/sessions/{sid1}/prompt", json={"text": "   \n  "}
+                )
                 assert empty.status_code == 400
 
                 # session/load replay suppresses historical chunks on SSE.
@@ -415,16 +473,24 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
         )
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
                 assert (await client.get("/api/sessions")).status_code == 401
                 for bad_json in ("[]", '"hello"', "null", "{bad"):
                     resp = await client.post(
-                        "/api/login", content=bad_json, headers={"Content-Type": "application/json"}
+                        "/api/login",
+                        content=bad_json,
+                        headers={"Content-Type": "application/json"},
                     )
                     assert resp.status_code == 400
 
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
-                bad_harness = await client.post("/api/sessions", json={"harness": "unknown"})
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
+                bad_harness = await client.post(
+                    "/api/sessions", json={"harness": "unknown"}
+                )
                 assert bad_harness.status_code == 400
 
                 for path in (
@@ -437,7 +503,9 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
                         assert (await client.get(path)).status_code == 404
                         assert (await client.delete(path)).status_code == 404
                     else:
-                        assert (await client.post(path, json={"text": "x"})).status_code == 404
+                        assert (
+                            await client.post(path, json={"text": "x"})
+                        ).status_code == 404
 
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
@@ -469,7 +537,10 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
                 try:
                     r = await client.post(
                         f"/api/sessions/{sid1}/prompt",
-                        json={"text": "hi", "pastes": [{"id": "p1", "text": "hello", "bytes": 999999}]},
+                        json={
+                            "text": "hi",
+                            "pastes": [{"id": "p1", "text": "hello", "bytes": 999999}],
+                        },
                     )
                     assert r.status_code == 202
                     assert r.json()["user_message"]["pastes"][0]["bytes"] == 5
@@ -486,7 +557,11 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
         # Fail-closed env builders when zero-tool profile/settings are missing.
         bridge_mod = mods["acp_bridge"]
         gemini_spec = next(h for h in bridge_mod.DEFAULT_HARNESSES if h.id == "gemini")
-        assert "-e" in gemini_spec.args and "none" in gemini_spec.args and "--acp" in gemini_spec.args
+        assert (
+            "-e" in gemini_spec.args
+            and "none" in gemini_spec.args
+            and "--acp" in gemini_spec.args
+        )
         empty_root = tmp_path / "empty_repo"
         empty_root.mkdir()
         fake_home = tmp_path / "empty_home"
@@ -508,7 +583,12 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
         # Disabling user revokes active SSE stream.
         app2, users2, _c, _p, _m = _make_test_app(tmp_path / "sse_revoke")
         with TestClient(app2, base_url="http://127.0.0.1:8110") as tc:
-            assert tc.post("/api/login", json={"username": "admin", "password": "secret-pass"}).status_code == 200
+            assert (
+                tc.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                ).status_code
+                == 200
+            )
             data = json.loads(users2.read_text(encoding="utf-8"))
             data["users"][0]["enabled"] = False
             users2.write_text(json.dumps(data), encoding="utf-8")
@@ -518,7 +598,9 @@ def test_negative_validation_fail_closed_envs_turn_error_and_sse_revocation(tmp_
     asyncio.run(_run())
 
 
-def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_delete(tmp_path):
+def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_delete(
+    tmp_path,
+):
     async def _run():
         gate = asyncio.Event()
         entered = asyncio.Event()
@@ -527,8 +609,12 @@ def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_dele
         )
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
 
                 # Two concurrent open_session calls for the same id spawn only one subprocess.
                 await asyncio.gather(
@@ -540,7 +626,9 @@ def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_dele
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
 
-                r1 = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Long turn"})
+                r1 = await client.post(
+                    f"/api/sessions/{sid1}/prompt", json={"text": "Long turn"}
+                )
                 assert r1.status_code == 202
                 await asyncio.wait_for(entered.wait(), timeout=2.0)
 
@@ -551,7 +639,9 @@ def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_dele
                 assert "flowchart LR" in snap.json()["pending"]["reply"]
                 assert "Checking constraints..." in snap.json()["pending"]["thoughts"]
 
-                conflict = await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Overlap"})
+                conflict = await client.post(
+                    f"/api/sessions/{sid1}/prompt", json={"text": "Overlap"}
+                )
                 assert conflict.status_code == 409
 
                 # Deleting session while turn is blocked cancels cleanly without IntegrityError.
@@ -566,7 +656,9 @@ def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_dele
                 fake_procs[-1].returncode = 1
                 q2 = app.state.hub.subscribe(sid2)
                 try:
-                    r2 = await client.post(f"/api/sessions/{sid2}/prompt", json={"text": "Recover"})
+                    r2 = await client.post(
+                        f"/api/sessions/{sid2}/prompt", json={"text": "Recover"}
+                    )
                     assert r2.status_code == 202
                     while (await asyncio.wait_for(q2.get(), timeout=2.0))[0] != "done":
                         pass
@@ -580,7 +672,9 @@ def test_concurrency_in_flight_409_single_spawn_dead_recovery_and_cancel_on_dele
 def test_acp_client_denies_all_permissions_and_filesystem_calls():
     mods = _load_viewer_modules()
     events = []
-    client = mods["acp_bridge"].BrainAcpClient(lambda name, data: events.append((name, data)))
+    client = mods["acp_bridge"].BrainAcpClient(
+        lambda name, data: events.append((name, data))
+    )
 
     async def _run():
         perm = await client.request_permission([], "s1", SimpleNamespace())
@@ -611,7 +705,7 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
         assert all(len(c.encode("utf-8")) <= limit for c in ml_chunks)
 
         # 2. Single-line >130 KB multi-byte UTF-8 string (zero newlines) splits on valid UTF-8 boundaries.
-        single_line = ("\u0633\u0644\u0627\u0645\U0001f680" * 12000)
+        single_line = "\u0633\u0644\u0627\u0645\U0001f680" * 12000
         assert len(single_line.encode("utf-8")) > 130_000
         sl_chunks = bridge_mod._chunk_utf8_text(single_line, limit)
         assert len(sl_chunks) >= 3
@@ -622,8 +716,12 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
         #    and single paste://<id> for <=64 KiB.
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
 
@@ -631,7 +729,10 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
                 try:
                     r_big = await client.post(
                         f"/api/sessions/{sid1}/prompt",
-                        json={"text": "Check tail", "pastes": [{"id": "big1", "text": multiline}]},
+                        json={
+                            "text": "Check tail",
+                            "pastes": [{"id": "big1", "text": multiline}],
+                        },
                     )
                     assert r_big.status_code == 202
                     while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
@@ -639,7 +740,10 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
 
                     r_small = await client.post(
                         f"/api/sessions/{sid1}/prompt",
-                        json={"text": "Check small", "pastes": [{"id": "sm1", "text": "small-body"}]},
+                        json={
+                            "text": "Check small",
+                            "pastes": [{"id": "sm1", "text": "small-body"}],
+                        },
                     )
                     assert r_small.status_code == 202
                     while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
@@ -655,12 +759,17 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
             if getattr(b, "type", None) == "resource"
         ]
         assert len(big_res) == len(ml_chunks)
-        assert [r.uri for r in big_res] == [f"paste://big1#part{i}of{len(ml_chunks)}" for i in range(1, len(ml_chunks) + 1)]
+        assert [r.uri for r in big_res] == [
+            f"paste://big1#part{i}of{len(ml_chunks)}"
+            for i in range(1, len(ml_chunks) + 1)
+        ]
         assert "".join(r.text for r in big_res) == multiline
         assert "TAIL_SENTINEL_160KB_OK" in big_res[-1].text
 
         _, small_blocks = fake_conns[0].prompts[2]
-        small_res = [b.resource for b in small_blocks if getattr(b, "type", None) == "resource"]
+        small_res = [
+            b.resource for b in small_blocks if getattr(b, "type", None) == "resource"
+        ]
         assert len(small_res) == 1
         assert small_res[0].uri == "paste://sm1"
         assert small_res[0].text == "small-body"
@@ -668,7 +777,9 @@ def test_large_paste_utf8_chunking_and_multi_resource_dispatch(tmp_path):
     asyncio.run(_run())
 
 
-def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payload(tmp_path):
+def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payload(
+    tmp_path,
+):
     async def _run():
         app, _users, fake_conns, _procs, mods = _make_test_app(tmp_path)
         limit_turn = mods["acp_bridge"].MAX_SINGLE_TURN_PASTE_BYTES
@@ -677,8 +788,12 @@ def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payl
 
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
 
@@ -687,7 +802,10 @@ def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payl
                 try:
                     resp = await client.post(
                         f"/api/sessions/{sid1}/prompt",
-                        json={"text": "Analyze 300KB file", "pastes": [{"id": "big300", "text": payload}]},
+                        json={
+                            "text": "Analyze 300KB file",
+                            "pastes": [{"id": "big300", "text": payload}],
+                        },
                     )
                     assert resp.status_code == 202
                     while True:
@@ -702,7 +820,9 @@ def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payl
         assert len(fake_conns[0].prompts) == 3
         reconstructed = []
         for _acp_sid, blocks in fake_conns[0].prompts:
-            res_blocks = [b.resource for b in blocks if getattr(b, "type", None) == "resource"]
+            res_blocks = [
+                b.resource for b in blocks if getattr(b, "type", None) == "resource"
+            ]
             batch_bytes = sum(len(r.text.encode("utf-8")) for r in res_blocks)
             assert batch_bytes <= limit_turn
             reconstructed.extend(r.text for r in res_blocks)
@@ -713,7 +833,9 @@ def test_strategy_c_multi_turn_ingestion_suppresses_ack_and_preserves_300kb_payl
         assert any("batch 1/3" in m for m in status_msgs)
         assert any("batch 2/3" in m for m in status_msgs)
         assert not any(d.get("text") == "ACK" for n, d in events if n == "chunk")
-        assert not any("Prep thought" in d.get("text", "") for n, d in events if n == "thought")
+        assert not any(
+            "Prep thought" in d.get("text", "") for n, d in events if n == "thought"
+        )
         done_msg = events[-1][1]["message"]
         assert "ACK" not in done_msg["content"]
         assert "Prep thought" not in done_msg["thoughts"]
@@ -731,15 +853,22 @@ def test_strategy_c_cancel_mid_ingestion_aborts_cleanly(tmp_path):
         payload = ("row_0123456789abcdef_\n" * 14000) + "TAIL_SENTINEL_300KB_OK\n"
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 sid1 = s1.json()["session"]["session_id"]
                 q = app.state.hub.subscribe(sid1)
                 try:
                     await client.post(
                         f"/api/sessions/{sid1}/prompt",
-                        json={"text": "Analyze", "pastes": [{"id": "c1", "text": payload}]},
+                        json={
+                            "text": "Analyze",
+                            "pastes": [{"id": "c1", "text": payload}],
+                        },
                     )
                     while True:
                         ev_name, ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
@@ -758,13 +887,20 @@ def test_sse_stream_emits_retry_2000_hint(tmp_path):
         app, _users, _c, _p, _m = _make_test_app(tmp_path)
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 assert login.status_code == 200
                 cookie = login.cookies["bv_session"]
 
             from starlette.requests import Request
-            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+
+            route = next(
+                r for r in app.routes if getattr(r, "path", None) == "/api/events"
+            )
             scope = {
                 "type": "http",
                 "method": "GET",
@@ -791,7 +927,9 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
     viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
     viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    assert "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js" in index_html
+    assert (
+        "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js" in index_html
+    )
     assert not (STATIC / "mermaid.min.js").exists()
     assert "mermaid.initialize" in viewer_js
     assert "mermaid.render" in viewer_js
@@ -813,43 +951,68 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert "btn-record-voice" in index_html and "btn-record-voice" in viewer_js
     assert "voice-tray" in index_html and "voice-tray" in viewer_js
     assert "btn-focus-mode" in index_html and "btn-focus-mode" in viewer_js
-    assert "btn-fullscreen-toggle" in index_html and "btn-fullscreen-toggle" in viewer_js
+    assert (
+        "btn-fullscreen-toggle" in index_html and "btn-fullscreen-toggle" in viewer_js
+    )
     assert "focus-restore-bar" in index_html and "focus-restore-bar" in viewer_js
     assert "btn-exit-focus" in index_html and "btn-exit-focus" in viewer_js
     assert "session-more-btn" in viewer_js
-    assert "selection-comment-popover" in index_html and "selection-comment-popover" in viewer_js
-    assert "btn-selection-comment" in index_html and "btn-selection-comment" in viewer_js
+    assert (
+        "selection-comment-popover" in index_html
+        and "selection-comment-popover" in viewer_js
+    )
+    assert (
+        "btn-selection-comment" in index_html and "btn-selection-comment" in viewer_js
+    )
     assert "review-comments-tray" in index_html and "review-comments-tray" in viewer_js
     assert "review-comments-list" in index_html and "review-comments-list" in viewer_js
-    assert "btn-clear-review-comments" in index_html and "btn-clear-review-comments" in viewer_js
-    assert "?v=12" in index_html
-    assert 'rel="preconnect" href="https://fonts.googleapis.com"' in index_html
-    assert 'rel="preconnect" href="https://fonts.gstatic.com" crossorigin' in index_html
+    assert (
+        "btn-clear-review-comments" in index_html
+        and "btn-clear-review-comments" in viewer_js
+    )
+    # CDN-first: Google Fonts v2 + jsDelivr Bootstrap 5.3.3 (SRI); no vendored frontend assets.
     assert "https://fonts.googleapis.com/css2?" in index_html
     assert "family=Inter:wght@400;500;600;700" in index_html
-    assert "family=JetBrains+Mono:wght@400;500;600" in index_html
+    assert "family=JetBrains+Mono:wght@400;500;600;700" in index_html
     assert "family=Vazirmatn:wght@400;500;600;700" in index_html
     assert "display=swap" in index_html
-    assert "/composer/theme.css?v=12" in index_html
-    assert "/static/viewer.css?v=12" in index_html
-    assert "/static/viewer.js?v=12" in index_html
+    assert (
+        "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        in index_html
+    )
+    assert 'integrity="sha384-' in index_html
+    assert 'crossorigin="anonymous"' in index_html
+    assert "vendor/bootstrap.min.css" not in index_html
+    assert "?v=13" in index_html
+    assert "/composer/theme.css?v=13" in index_html
+    assert "/static/viewer.css?v=13" in index_html
+    assert "/static/viewer.js?v=13" in index_html
     assert "width: 196px" in viewer_css
+    assert "width: 260px" in viewer_css
     assert "padding-top: 4.25rem" in viewer_css
     assert "Copy XML" in viewer_js
 
     node = shutil.which("node")
     assert node, "node required"
-    res = subprocess.run([node, "--check", str(STATIC / "viewer.js")], capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "--check", str(STATIC / "viewer.js")], capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr
 
 
-def test_persisted_config_reapplied_openui_pref_first_turn_only_and_meta_telemetry(tmp_path):
+def test_persisted_config_reapplied_openui_pref_first_turn_only_and_meta_telemetry(
+    tmp_path,
+):
     async def _run():
         app, _users, fake_conns, _procs, _mods = _make_test_app(tmp_path)
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 s1 = await client.post("/api/sessions", json={"harness": "agy"})
                 assert s1.status_code == 201
                 sid1 = s1.json()["session"]["session_id"]
@@ -864,11 +1027,16 @@ def test_persisted_config_reapplied_openui_pref_first_turn_only_and_meta_telemet
                     json={"config_id": "variant", "value": "low"},
                 )
                 assert c1.status_code == 200 and c2.status_code == 200
-                assert c2.json()["session"]["selected_config"] == {"model": "claude-sonnet-4", "variant": "low"}
+                assert c2.json()["session"]["selected_config"] == {
+                    "model": "claude-sonnet-4",
+                    "variant": "low",
+                }
 
                 q = app.state.hub.subscribe(sid1)
                 try:
-                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "First turn"})
+                    await client.post(
+                        f"/api/sessions/{sid1}/prompt", json={"text": "First turn"}
+                    )
                     seen_meta = False
                     while True:
                         ev_name, _ev_data = await asyncio.wait_for(q.get(), timeout=2.0)
@@ -878,35 +1046,57 @@ def test_persisted_config_reapplied_openui_pref_first_turn_only_and_meta_telemet
                             break
                     assert seen_meta is True
 
-                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Second turn"})
+                    await client.post(
+                        f"/api/sessions/{sid1}/prompt", json={"text": "Second turn"}
+                    )
                     while (await asyncio.wait_for(q.get(), timeout=2.0))[0] != "done":
                         pass
                 finally:
                     app.state.hub.unsubscribe(q)
 
-                turn1_texts = [b.text for b in fake_conns[0].prompts[0][1] if getattr(b, "type", None) == "text"]
-                turn2_texts = [b.text for b in fake_conns[0].prompts[1][1] if getattr(b, "type", None) == "text"]
+                turn1_texts = [
+                    b.text
+                    for b in fake_conns[0].prompts[0][1]
+                    if getattr(b, "type", None) == "text"
+                ]
+                turn2_texts = [
+                    b.text
+                    for b in fake_conns[0].prompts[1][1]
+                    if getattr(b, "type", None) == "text"
+                ]
                 assert any("root = Stack" in t for t in turn1_texts)
                 assert not any("Explicit Manager Request" in t for t in turn2_texts)
-                assert any("Brain ACP Chat: Manager explicitly requests OpenUI Lang" in t for t in turn2_texts)
+                assert any(
+                    "Brain ACP Chat: Manager explicitly requests OpenUI Lang" in t
+                    for t in turn2_texts
+                )
 
                 await app.state.acp_bridge.close_session(sid1)
                 q2 = app.state.hub.subscribe(sid1)
                 try:
-                    await client.post(f"/api/sessions/{sid1}/prompt", json={"text": "After restart"})
+                    await client.post(
+                        f"/api/sessions/{sid1}/prompt", json={"text": "After restart"}
+                    )
                     while (await asyncio.wait_for(q2.get(), timeout=2.0))[0] != "done":
                         pass
                 finally:
                     app.state.hub.unsubscribe(q2)
 
-                assert ("acp-sess-1", "model", "claude-sonnet-4") in fake_conns[1].config_calls
+                assert ("acp-sess-1", "model", "claude-sonnet-4") in fake_conns[
+                    1
+                ].config_calls
                 assert ("acp-sess-1", "variant", "low") in fake_conns[1].config_calls
 
                 state = await client.get(f"/api/sessions/{sid1}")
                 meta = state.json()["session"]["meta"]
                 assert meta["usage"]["used"] == 12000
                 assert meta["usage"]["size"] == 100000
-                assert meta["last_usage"].get("totalTokens", meta["last_usage"].get("total_tokens")) == 170
+                assert (
+                    meta["last_usage"].get(
+                        "totalTokens", meta["last_usage"].get("total_tokens")
+                    )
+                    == 170
+                )
 
     asyncio.run(_run())
 
@@ -941,7 +1131,11 @@ def test_sqlite_store_migrates_legacy_chat_sessions_idempotently(tmp_path):
         assert sess["meta"] == {}
         assert sess["pinned"] is False
         assert sess["archived"] is False
-        updated = store.update_chat_session("s1", selected_config={"model": "m1"}, meta={"usage": {"used": 5, "size": 10}})
+        updated = store.update_chat_session(
+            "s1",
+            selected_config={"model": "m1"},
+            meta={"usage": {"used": 5, "size": 10}},
+        )
         assert updated["selected_config"] == {"model": "m1"}
         assert updated["meta"] == {"usage": {"used": 5, "size": 10}}
     finally:
@@ -1094,7 +1288,9 @@ def test_node_viewer_js_thought_throttling_incremental_poll_and_theme_toggle():
       assert.strictEqual(docTheme, "dark");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
@@ -1102,7 +1298,9 @@ def test_stale_brain_viewer_references_cleaned():
     aliases = (ROOT / "scripts" / "shell-aliases.sh").read_text(encoding="utf-8")
     assert "prompts/brain.md" in aliases
     assert "prompts/brain-viewer.md" not in aliases
-    grok_cfg = (ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template").read_text(encoding="utf-8")
+    grok_cfg = (
+        ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
+    ).read_text(encoding="utf-8")
     assert "brain-viewer" not in grok_cfg
 
 
@@ -1137,14 +1335,18 @@ def test_acp_slash_commands_and_openui_bypass(tmp_path):
             self._on_update = on_update
 
         async def initialize(self, **_kw):
-            return SimpleNamespace(agent_info=SimpleNamespace(name="agy", version="1.0"))
+            return SimpleNamespace(
+                agent_info=SimpleNamespace(name="agy", version="1.0")
+            )
 
         async def new_session(self, **_kw):
             await self._on_update(
                 "acp-s1",
                 s.AvailableCommandsUpdate(
                     session_update="available_commands_update",
-                    available_commands=[s.AvailableCommand(name="usage", description="Quota")],
+                    available_commands=[
+                        s.AvailableCommand(name="usage", description="Quota")
+                    ],
                 ),
             )
             return SimpleNamespace(session_id="acp-s1", config_options=[], modes=None)
@@ -1172,7 +1374,9 @@ def test_acp_slash_commands_and_openui_bypass(tmp_path):
         )
         acp_sid, _cfg = await mgr.open_session("local-1", "agy")
         assert acp_sid == "acp-s1"
-        assert mgr.get_available_commands("local-1") == [{"name": "usage", "description": "Quota", "input_hint": ""}]
+        assert mgr.get_available_commands("local-1") == [
+            {"name": "usage", "description": "Quota", "input_hint": ""}
+        ]
 
         # Turn 1: full OpenUI preference prepended.
         await mgr.send_prompt("local-1", "agy", acp_sid, "Plan task X")
@@ -1196,7 +1400,9 @@ def test_acp_slash_commands_and_openui_bypass(tmp_path):
 
         # Boundary M5b: paste-only turn still receives ACP_CHAT_OPENUI_PREFERENCE.
         acp_sid3, _ = await mgr.open_session("local-3", "agy")
-        await mgr.send_prompt("local-3", "agy", acp_sid3, "", pastes=[{"id": "p1", "text": "hello"}])
+        await mgr.send_prompt(
+            "local-3", "agy", acp_sid3, "", pastes=[{"id": "p1", "text": "hello"}]
+        )
         assert ACP_CHAT_OPENUI_PREFERENCE in recorded_prompts[5][0]
         await mgr.shutdown()
 
@@ -1215,7 +1421,9 @@ def test_grok_brain_env_fail_closed_and_available(tmp_path, monkeypatch):
     grok_agent = fake_home / ".grok" / "agents" / "cognitive-brain.md"
     grok_agent.parent.mkdir(parents=True, exist_ok=True)
     grok_agent.write_text(
-        (ROOT / "harnesses" / "cognitive-lead-grok" / "agents" / "cognitive-brain.md").read_text(encoding="utf-8"),
+        (
+            ROOT / "harnesses" / "cognitive-lead-grok" / "agents" / "cognitive-brain.md"
+        ).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
 
@@ -1252,7 +1460,14 @@ def test_store_and_patch_session_pin_archive_rename(tmp_path, monkeypatch):
             return "acp-1", []
 
         async def send_prompt(self, *_a, **_kw):
-            return {"acp_session_id": "acp-1", "reply": "ok", "thoughts": "", "stop_reason": "end_turn", "config_options": [], "meta": {}}
+            return {
+                "acp_session_id": "acp-1",
+                "reply": "ok",
+                "thoughts": "",
+                "stop_reason": "end_turn",
+                "config_options": [],
+                "meta": {},
+            }
 
         async def close_session(self, _sid):
             return None
@@ -1262,13 +1477,28 @@ def test_store_and_patch_session_pin_archive_rename(tmp_path, monkeypatch):
 
     app = create_app(db_path=db_file, users_path=users_file, bridge=_FakeBridge())
     with TestClient(app) as client:
-        assert client.post("/api/login", json={"username": "admin", "password": "secret-pass"}).status_code == 200
-        s1 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"]["session_id"]
-        s2 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"]["session_id"]
+        assert (
+            client.post(
+                "/api/login", json={"username": "admin", "password": "secret-pass"}
+            ).status_code
+            == 200
+        )
+        s1 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"][
+            "session_id"
+        ]
+        s2 = client.post("/api/sessions", json={"harness": "agy"}).json()["session"][
+            "session_id"
+        ]
 
         # Pin s1 -> s1 sorts before newer s2 and updated_at stays unchanged.
-        before_updated = next(s["updated_at"] for s in client.get("/api/sessions").json()["sessions"] if s["session_id"] == s1)
-        patch_ok = client.patch(f"/api/sessions/{s1}", json={"pinned": True, "title": "Pinned Chat"})
+        before_updated = next(
+            s["updated_at"]
+            for s in client.get("/api/sessions").json()["sessions"]
+            if s["session_id"] == s1
+        )
+        patch_ok = client.patch(
+            f"/api/sessions/{s1}", json={"pinned": True, "title": "Pinned Chat"}
+        )
         assert patch_ok.status_code == 200
         assert patch_ok.json()["session"]["pinned"] is True
         assert patch_ok.json()["session"]["title"] == "Pinned Chat"
@@ -1283,24 +1513,43 @@ def test_store_and_patch_session_pin_archive_rename(tmp_path, monkeypatch):
         assert arch.json()["session"]["updated_at"] == before_updated
 
         # Negative cases: empty/too-long title, bad types, empty body -> 400; unknown -> 404.
-        assert client.patch(f"/api/sessions/{s1}", json={"title": "   "}).status_code == 400
-        assert client.patch(f"/api/sessions/{s1}", json={"title": "x" * 121}).status_code == 400
-        assert client.patch(f"/api/sessions/{s1}", json={"pinned": "true"}).status_code == 400
-        assert client.patch(f"/api/sessions/{s1}", json={"archived": 1}).status_code == 400
+        assert (
+            client.patch(f"/api/sessions/{s1}", json={"title": "   "}).status_code
+            == 400
+        )
+        assert (
+            client.patch(f"/api/sessions/{s1}", json={"title": "x" * 121}).status_code
+            == 400
+        )
+        assert (
+            client.patch(f"/api/sessions/{s1}", json={"pinned": "true"}).status_code
+            == 400
+        )
+        assert (
+            client.patch(f"/api/sessions/{s1}", json={"archived": 1}).status_code == 400
+        )
         assert client.patch(f"/api/sessions/{s1}", json={}).status_code == 400
-        assert client.patch("/api/sessions/missing-id", json={"pinned": True}).status_code == 404
+        assert (
+            client.patch("/api/sessions/missing-id", json={"pinned": True}).status_code
+            == 404
+        )
 
         # Unauthenticated PATCH returns 401 without triggering lifespan teardown.
         saved_cookie = client.cookies.get("bv_session")
         client.cookies.delete("bv_session")
         try:
-            assert client.patch(f"/api/sessions/{s1}", json={"pinned": True}).status_code == 401
+            assert (
+                client.patch(f"/api/sessions/{s1}", json={"pinned": True}).status_code
+                == 401
+            )
         finally:
             if saved_cookie is not None:
                 client.cookies.set("bv_session", saved_cookie)
 
         # Slash command must not overwrite default "agy chat" title.
-        resp = client.post(f"/api/sessions/{s2}/prompt", json={"text": "/usage", "pastes": []})
+        resp = client.post(
+            f"/api/sessions/{s2}/prompt", json={"text": "/usage", "pastes": []}
+        )
         assert resp.status_code == 202
         assert resp.json()["session"]["title"] == "agy chat"
 
@@ -1320,7 +1569,11 @@ def test_sse_stream_replays_cached_commands_on_connect(tmp_path):
             return None
 
         def get_available_commands(self, sid):
-            return [{"name": "usage", "description": "Quota", "input_hint": ""}] if sid == "s-cmd" else []
+            return (
+                [{"name": "usage", "description": "Quota", "input_hint": ""}]
+                if sid == "s-cmd"
+                else []
+            )
 
         def get_session_meta(self, _sid):
             return {}
@@ -1335,14 +1588,20 @@ def test_sse_stream_replays_cached_commands_on_connect(tmp_path):
         app = create_app(db_path=db_file, users_path=users_file, bridge=_FakeBridge())
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 assert login.status_code == 200
                 cookie = login.cookies["bv_session"]
 
             from starlette.requests import Request
 
-            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+            route = next(
+                r for r in app.routes if getattr(r, "path", None) == "/api/events"
+            )
             scope = {
                 "type": "http",
                 "method": "GET",
@@ -1634,7 +1893,9 @@ def test_segmenter_generic_code_fences_and_viewer_js_final_pass():
       assert.strictEqual(elements["btn-slash-cmds"].hidden, true, "logout hides slash button");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
@@ -1683,21 +1944,107 @@ def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
     async def _run():
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                assert (await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})).status_code == 200
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                assert (
+                    await client.post(
+                        "/api/login",
+                        json={"username": "admin", "password": "secret-pass"},
+                    )
+                ).status_code == 200
                 created = await client.post("/api/sessions", json={"harness": "agy"})
                 assert created.status_code == 201
                 sess = created.json()["session"]
-                assert sess["meta"]["prompt_capabilities"] == {"image": True, "audio": True}
+                assert sess["meta"]["prompt_capabilities"] == {
+                    "image": True,
+                    "audio": True,
+                }
                 sid = sess["session_id"]
 
                 # Negative: malformed attachments -> 400 (M3: bad bytes, mismatched MIME, invalid base64).
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": "bad"})).status_code == 400
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "video", "mime_type": "video/mp4", "data_b64": b64_png}]})).status_code == 400
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": ""}]})).status_code == 400
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": b64_png, "bytes": "abc"}]})).status_code == 400
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "text/html", "data_b64": b64_png}]})).status_code == 400
-                assert (await client.post(f"/api/sessions/{sid}/prompt", json={"text": "x", "attachments": [{"kind": "image", "mime_type": "image/png", "data_b64": "!!!not-base64!!!"}]})).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={"text": "x", "attachments": "bad"},
+                    )
+                ).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "x",
+                            "attachments": [
+                                {
+                                    "kind": "video",
+                                    "mime_type": "video/mp4",
+                                    "data_b64": b64_png,
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "x",
+                            "attachments": [
+                                {
+                                    "kind": "image",
+                                    "mime_type": "image/png",
+                                    "data_b64": "",
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "x",
+                            "attachments": [
+                                {
+                                    "kind": "image",
+                                    "mime_type": "image/png",
+                                    "data_b64": b64_png,
+                                    "bytes": "abc",
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "x",
+                            "attachments": [
+                                {
+                                    "kind": "image",
+                                    "mime_type": "text/html",
+                                    "data_b64": b64_png,
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 400
+                assert (
+                    await client.post(
+                        f"/api/sessions/{sid}/prompt",
+                        json={
+                            "text": "x",
+                            "attachments": [
+                                {
+                                    "kind": "image",
+                                    "mime_type": "image/png",
+                                    "data_b64": "!!!not-base64!!!",
+                                }
+                            ],
+                        },
+                    )
+                ).status_code == 400
 
                 # Happy: valid image + audio attachments dispatch image_block + audio_block,
                 # and spoofed bytes is overwritten by server-computed decoded byte length.
@@ -1709,8 +2056,20 @@ def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
                             "text": "Describe image and audio",
                             "pastes": [],
                             "attachments": [
-                                {"kind": "image", "name": "shot.png", "mime_type": "image/png", "data_b64": b64_png, "bytes": 999999},
-                                {"kind": "audio", "name": "voice.wav", "mime_type": "audio/wav", "data_b64": b64_wav, "bytes": 12},
+                                {
+                                    "kind": "image",
+                                    "name": "shot.png",
+                                    "mime_type": "image/png",
+                                    "data_b64": b64_png,
+                                    "bytes": 999999,
+                                },
+                                {
+                                    "kind": "audio",
+                                    "name": "voice.wav",
+                                    "mime_type": "audio/wav",
+                                    "data_b64": b64_wav,
+                                    "bytes": 12,
+                                },
                             ],
                         },
                     )
@@ -1725,14 +2084,24 @@ def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
 
     asyncio.run(_run())
 
-    assert any(getattr(b, "type", None) == "image" and getattr(b, "mime_type", None) == "image/png" for b in recorded_prompts[0])
-    assert any(getattr(b, "type", None) == "audio" and getattr(b, "mime_type", None) == "audio/wav" for b in recorded_prompts[0])
+    assert any(
+        getattr(b, "type", None) == "image"
+        and getattr(b, "mime_type", None) == "image/png"
+        for b in recorded_prompts[0]
+    )
+    assert any(
+        getattr(b, "type", None) == "audio"
+        and getattr(b, "mime_type", None) == "audio/wav"
+        for b in recorded_prompts[0]
+    )
 
     # Boundary: agent advertising image=False rejects image attachment via turn_error cleanly,
     # and non-Pydantic SimpleNamespace capabilities fallback works (M4b).
     caps_flag["image"] = False
     caps_flag["audio"] = False
-    mgr2 = AcpBridgeManager(tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_connect)
+    mgr2 = AcpBridgeManager(
+        tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_connect
+    )
 
     class _NsCapsConn(_FakeMediaConn):
         async def initialize(self, **_kw):
@@ -1746,7 +2115,9 @@ def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
     async def _fake_ns_connect(_spec, _client, _cwd):
         return _NsCapsConn(), None, AsyncExitStack()
 
-    mgr3 = AcpBridgeManager(tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_ns_connect)
+    mgr3 = AcpBridgeManager(
+        tmp_path, publish_fn=lambda _e, _d: None, connector=_fake_ns_connect
+    )
 
     async def _check_unsupported():
         acp_sid, _ = await mgr2.open_session("local-u", "agy")
@@ -1756,12 +2127,17 @@ def test_acp_media_attachments_capabilities_dispatch_and_validation(tmp_path):
                 "agy",
                 acp_sid,
                 "Check",
-                attachments=[{"kind": "image", "mime_type": "image/png", "data_b64": b64_png}],
+                attachments=[
+                    {"kind": "image", "mime_type": "image/png", "data_b64": b64_png}
+                ],
             )
         await mgr2.shutdown()
 
         await mgr3.open_session("local-ns", "agy")
-        assert mgr3.get_session_meta("local-ns")["prompt_capabilities"] == {"image": True, "audio": False}
+        assert mgr3.get_session_meta("local-ns")["prompt_capabilities"] == {
+            "image": True,
+            "audio": False,
+        }
         await mgr3.shutdown()
 
     asyncio.run(_check_unsupported())
@@ -1990,11 +2366,15 @@ def test_node_viewer_js_incremental_streaming_no_dom_rebuild_and_logout_paste_cl
       assert.strictEqual(elements["chat-input"].value, "", "logout clears composer input");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
-def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediately(tmp_path):
+def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediately(
+    tmp_path,
+):
     """Verify 50ms SSE coalescing preserves order and UserStore stat-cache invalidates on disable (M2)."""
     from starlette.requests import Request
     from server import create_app
@@ -2006,12 +2386,18 @@ def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediat
         app = create_app(db_path=db_file, users_path=users_file)
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                login = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 assert login.status_code == 200
                 cookie = login.cookies["bv_session"]
 
-            route = next(r for r in app.routes if getattr(r, "path", None) == "/api/events")
+            route = next(
+                r for r in app.routes if getattr(r, "path", None) == "/api/events"
+            )
             scope = {
                 "type": "http",
                 "method": "GET",
@@ -2023,14 +2409,26 @@ def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediat
             resp = await route.endpoint(Request(scope))
             it = resp.body_iterator
             try:
-                assert await asyncio.wait_for(it.__anext__(), timeout=2.0) == "retry: 2000\n\n"
-                assert await asyncio.wait_for(it.__anext__(), timeout=2.0) == "event: ping\ndata: {}\n\n"
+                assert (
+                    await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                    == "retry: 2000\n\n"
+                )
+                assert (
+                    await asyncio.wait_for(it.__anext__(), timeout=2.0)
+                    == "event: ping\ndata: {}\n\n"
+                )
 
                 for i in range(30):
-                    app.state.hub.publish("thought", {"session_id": "s-coal", "text": f"th{i}-"})
+                    app.state.hub.publish(
+                        "thought", {"session_id": "s-coal", "text": f"th{i}-"}
+                    )
                 for i in range(30):
-                    app.state.hub.publish("chunk", {"session_id": "s-coal", "text": f"ch{i}-"})
-                app.state.hub.publish("done", {"session_id": "s-coal", "message": {"message_id": "m1"}})
+                    app.state.hub.publish(
+                        "chunk", {"session_id": "s-coal", "text": f"ch{i}-"}
+                    )
+                app.state.hub.publish(
+                    "done", {"session_id": "s-coal", "message": {"message_id": "m1"}}
+                )
 
                 frames = []
                 while True:
@@ -2043,15 +2441,21 @@ def test_sse_coalesces_chunk_thought_bursts_preserves_order_and_revokes_immediat
                 chunk_frames = [f for f in frames if f.startswith("event: chunk\n")]
                 assert 0 < len(thought_frames) < 30
                 assert 0 < len(chunk_frames) < 30
-                thought_text = "".join(json.loads(f.split("data: ", 1)[1])["text"] for f in thought_frames)
-                chunk_text = "".join(json.loads(f.split("data: ", 1)[1])["text"] for f in chunk_frames)
+                thought_text = "".join(
+                    json.loads(f.split("data: ", 1)[1])["text"] for f in thought_frames
+                )
+                chunk_text = "".join(
+                    json.loads(f.split("data: ", 1)[1])["text"] for f in chunk_frames
+                )
                 assert thought_text == "".join(f"th{i}-" for i in range(30))
                 assert chunk_text == "".join(f"ch{i}-" for i in range(30))
                 assert frames[-1].startswith("event: done\n")
 
                 # Disable user in planner-users.json -> stat cache invalidates and stream closes cleanly.
                 _write_users(tmp_path, enabled=False)
-                app.state.hub.publish("chunk", {"session_id": "s-coal", "text": "after-revoke"})
+                app.state.hub.publish(
+                    "chunk", {"session_id": "s-coal", "text": "after-revoke"}
+                )
                 with pytest.raises(StopAsyncIteration):
                     await asyncio.wait_for(it.__anext__(), timeout=2.0)
             finally:
@@ -2071,53 +2475,86 @@ def test_windowed_message_pagination_store_and_http_matrix(tmp_path):
     async def _run():
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
                 # Unauthenticated /messages -> 401
-                assert (await client.get("/api/sessions/s-any/messages")).status_code == 401
+                assert (
+                    await client.get("/api/sessions/s-any/messages")
+                ).status_code == 401
 
-                assert (await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})).status_code == 200
+                assert (
+                    await client.post(
+                        "/api/login",
+                        json={"username": "admin", "password": "secret-pass"},
+                    )
+                ).status_code == 200
                 sess = app.state.store.create_chat_session("agy", "Paged Chat")
                 sid = sess["session_id"]
                 for i in range(1, 56):
-                    app.state.store.append_message(sid, "user" if i % 2 else "assistant", f"msg-{i}")
+                    app.state.store.append_message(
+                        sid, "user" if i % 2 else "assistant", f"msg-{i}"
+                    )
 
                 # Unknown session -> 404
-                assert (await client.get("/api/sessions/missing/messages")).status_code == 404
+                assert (
+                    await client.get("/api/sessions/missing/messages")
+                ).status_code == 404
 
                 # Initial GET /api/sessions/{sid} returns latest 20 (36..55)
                 s_resp = await client.get(f"/api/sessions/{sid}")
                 assert s_resp.status_code == 200
                 s_data = s_resp.json()
-                assert [m["created_seq"] for m in s_data["messages"]] == list(range(36, 56))
+                assert [m["created_seq"] for m in s_data["messages"]] == list(
+                    range(36, 56)
+                )
                 assert s_data["has_more"] is True
                 assert s_data["oldest_seq"] == 36
                 assert s_data["total_messages"] == 55
 
                 # Older page 1: before_seq=36 -> 16..35
-                p1 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=36&limit=20")).json()
+                p1 = (
+                    await client.get(
+                        f"/api/sessions/{sid}/messages?before_seq=36&limit=20"
+                    )
+                ).json()
                 assert [m["created_seq"] for m in p1["messages"]] == list(range(16, 36))
                 assert p1["has_more"] is True
                 assert p1["oldest_seq"] == 16
 
                 # Older page 2: before_seq=16 -> 1..15
-                p2 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=16&limit=20")).json()
+                p2 = (
+                    await client.get(
+                        f"/api/sessions/{sid}/messages?before_seq=16&limit=20"
+                    )
+                ).json()
                 assert [m["created_seq"] for m in p2["messages"]] == list(range(1, 16))
                 assert p2["has_more"] is False
                 assert p2["oldest_seq"] == 1
 
                 # Older page 3: before_seq=1 -> []
-                p3 = (await client.get(f"/api/sessions/{sid}/messages?before_seq=1&limit=20")).json()
+                p3 = (
+                    await client.get(
+                        f"/api/sessions/{sid}/messages?before_seq=1&limit=20"
+                    )
+                ).json()
                 assert p3["messages"] == []
                 assert p3["has_more"] is False
                 assert p3["oldest_seq"] is None
 
                 # Delta after_seq=53 -> [54, 55]; after_seq=55 -> []
-                d1 = (await client.get(f"/api/sessions/{sid}?after_seq=53&limit=200")).json()
+                d1 = (
+                    await client.get(f"/api/sessions/{sid}?after_seq=53&limit=200")
+                ).json()
                 assert [m["created_seq"] for m in d1["messages"]] == [54, 55]
                 assert d1["total_messages"] == 55
-                d2 = (await client.get(f"/api/sessions/{sid}/messages?after_seq=53")).json()
+                d2 = (
+                    await client.get(f"/api/sessions/{sid}/messages?after_seq=53")
+                ).json()
                 assert [m["created_seq"] for m in d2["messages"]] == [54, 55]
-                d3 = (await client.get(f"/api/sessions/{sid}/messages?after_seq=55")).json()
+                d3 = (
+                    await client.get(f"/api/sessions/{sid}/messages?after_seq=55")
+                ).json()
                 assert d3["messages"] == []
 
                 # Negative/boundary validation -> 400 (including 64-bit overflow, huge ints, and underscores)
@@ -2133,8 +2570,12 @@ def test_windowed_message_pagination_store_and_http_matrix(tmp_path):
                     "after_seq=9223372036854775808",
                     "before_seq=999999999999999999999999999999",
                 ):
-                    assert (await client.get(f"/api/sessions/{sid}/messages?{bad_q}")).status_code == 400
-                    assert (await client.get(f"/api/sessions/{sid}?{bad_q}")).status_code == 400
+                    assert (
+                        await client.get(f"/api/sessions/{sid}/messages?{bad_q}")
+                    ).status_code == 400
+                    assert (
+                        await client.get(f"/api/sessions/{sid}?{bad_q}")
+                    ).status_code == 400
 
                 with pytest.raises(ValueError):
                     app.state.store.list_messages_page(sid, before_seq=1 << 63)
@@ -2436,7 +2877,9 @@ def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup(
       assert(elements["feed-error-text"].textContent.toLowerCase().includes("audio"));
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
@@ -2448,7 +2891,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
     from server import create_app
 
     ffmpeg_bin = resolve_ffmpeg_bin()
-    assert ffmpeg_bin, "Host ffmpeg binary is required for happy-path real transcoding test"
+    assert ffmpeg_bin, (
+        "Host ffmpeg binary is required for happy-path real transcoding test"
+    )
 
     webm_path = tmp_path / "sample.webm"
     gen = subprocess.run(
@@ -2476,7 +2921,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
     assert gen.returncode == 0, gen.stderr
     webm_bytes = webm_path.read_bytes()
     b64_webm = base64.b64encode(webm_bytes).decode("ascii")
-    b64_wav = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00").decode("ascii")
+    b64_wav = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00").decode(
+        "ascii"
+    )
 
     users_file = _write_users(tmp_path)
     db_file = tmp_path / "voice.sqlite"
@@ -2515,8 +2962,12 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
     async def _run_http():
         transport = httpx.ASGITransport(app=app)
         async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8110") as client:
-                login_res = await client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login_res = await client.post(
+                    "/api/login", json={"username": "admin", "password": "secret-pass"}
+                )
                 assert login_res.status_code == 200
                 csp = login_res.headers.get("content-security-policy", "")
                 assert "media-src 'self' blob:" in csp
@@ -2605,7 +3056,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                 monkeypatch.delenv("BRAIN_VIEWER_AUDIO_FORMAT", raising=False)
 
                 # Negative: missing ffmpeg -> 503 without persisting DB message
-                before_msgs = (await client.get(f"/api/sessions/{sid}")).json()["messages"]
+                before_msgs = (await client.get(f"/api/sessions/{sid}")).json()[
+                    "messages"
+                ]
                 monkeypatch.setenv("BRAIN_VIEWER_FFMPEG", "/nonexistent/ffmpeg")
                 res_503 = await client.post(
                     f"/api/sessions/{sid}/prompt",
@@ -2623,12 +3076,16 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                     },
                 )
                 assert res_503.status_code == 503
-                after_msgs = (await client.get(f"/api/sessions/{sid}")).json()["messages"]
+                after_msgs = (await client.get(f"/api/sessions/{sid}")).json()[
+                    "messages"
+                ]
                 assert len(after_msgs) == len(before_msgs)
                 monkeypatch.delenv("BRAIN_VIEWER_FFMPEG", raising=False)
 
                 # Negative: corrupt WebM audio -> real FFmpeg fails -> 422 without persisting DB message or leaking bv-audio-* dirs
-                before_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+                before_tmp = {
+                    p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")
+                }
                 res_422 = await client.post(
                     f"/api/sessions/{sid}/prompt",
                     json={
@@ -2638,16 +3095,22 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                                 "kind": "audio",
                                 "name": "corrupt.webm",
                                 "mime_type": "audio/webm",
-                                "data_b64": base64.b64encode(b"\x1a\x45\xdf\xa3not-valid-webm-body").decode("ascii"),
+                                "data_b64": base64.b64encode(
+                                    b"\x1a\x45\xdf\xa3not-valid-webm-body"
+                                ).decode("ascii"),
                                 "transcode": True,
                             }
                         ],
                     },
                 )
                 assert res_422.status_code == 422
-                after_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+                after_tmp = {
+                    p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")
+                }
                 assert after_tmp == before_tmp
-                assert len((await client.get(f"/api/sessions/{sid}")).json()["messages"]) == len(before_msgs)
+                assert len(
+                    (await client.get(f"/api/sessions/{sid}")).json()["messages"]
+                ) == len(before_msgs)
 
                 # Security (V1): HLS #EXTM3U and ffconcat payloads rejected with 422 before spawning FFmpeg
                 spawned_on_playlist = False
@@ -2655,11 +3118,16 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                 async def _fail_if_spawned(*_a, **_kw):
                     nonlocal spawned_on_playlist
                     spawned_on_playlist = True
-                    raise AssertionError("FFmpeg must never spawn on playlist/unrecognized payloads")
+                    raise AssertionError(
+                        "FFmpeg must never spawn on playlist/unrecognized payloads"
+                    )
 
                 monkeypatch.setattr(asyncio, "create_subprocess_exec", _fail_if_spawned)
                 for bad_name, bad_payload in (
-                    ("evil.m3u8", b"#EXTM3U\n#EXTINF:1,\nhttp://169.254.169.254/latest\n"),
+                    (
+                        "evil.m3u8",
+                        b"#EXTM3U\n#EXTINF:1,\nhttp://169.254.169.254/latest\n",
+                    ),
                     ("evil.txt", b"ffconcat version 1.0\nfile '/etc/passwd'\n"),
                 ):
                     res_sec = await client.post(
@@ -2671,7 +3139,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                                     "kind": "audio",
                                     "name": bad_name,
                                     "mime_type": "audio/webm",
-                                    "data_b64": base64.b64encode(bad_payload).decode("ascii"),
+                                    "data_b64": base64.b64encode(bad_payload).decode(
+                                        "ascii"
+                                    ),
                                     "transcode": True,
                                 }
                             ],
@@ -2694,9 +3164,16 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                         base_url="http://127.0.0.1:8110",
                     ) as tiny_client:
                         assert (
-                            await tiny_client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+                            await tiny_client.post(
+                                "/api/login",
+                                json={"username": "admin", "password": "secret-pass"},
+                            )
                         ).status_code == 200
-                        tiny_sid = (await tiny_client.post("/api/sessions", json={"harness": "agy"})).json()["session"]["session_id"]
+                        tiny_sid = (
+                            await tiny_client.post(
+                                "/api/sessions", json={"harness": "agy"}
+                            )
+                        ).json()["session"]["session_id"]
                         res_413 = await tiny_client.post(
                             f"/api/sessions/{tiny_sid}/prompt",
                             json={
@@ -2713,19 +3190,32 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
                             },
                         )
                         assert res_413.status_code == 413
-                        assert len((await tiny_client.get(f"/api/sessions/{tiny_sid}")).json()["messages"]) == 0
+                        assert (
+                            len(
+                                (
+                                    await tiny_client.get(f"/api/sessions/{tiny_sid}")
+                                ).json()["messages"]
+                            )
+                            == 0
+                        )
 
                 # Negative: session with prompt_capabilities.audio=False -> 400 without invoking FFmpeg
                 caps_flag["audio"] = False
-                no_aud_sid = (await client.post("/api/sessions", json={"harness": "agy"})).json()["session"]["session_id"]
+                no_aud_sid = (
+                    await client.post("/api/sessions", json={"harness": "agy"})
+                ).json()["session"]["session_id"]
                 called_ffmpeg = False
 
                 async def _fail_if_called(*_a, **_kw):
                     nonlocal called_ffmpeg
                     called_ffmpeg = True
-                    raise AssertionError("FFmpeg should not be invoked when audio capability is False")
+                    raise AssertionError(
+                        "FFmpeg should not be invoked when audio capability is False"
+                    )
 
-                monkeypatch.setattr(app.state.audio_transcoder, "transcode_attachment", _fail_if_called)
+                monkeypatch.setattr(
+                    app.state.audio_transcoder, "transcode_attachment", _fail_if_called
+                )
                 res_no_cap = await client.post(
                     f"/api/sessions/{no_aud_sid}/prompt",
                     json={
@@ -2757,7 +3247,15 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
     # plus mocked argv (-t 200, -map 0:a:0), timeout -> 504 with clean temp dir, and Concurrency max_concurrency=1.
     async def _run_unit_matrix():
         t_pass = AudioTranscoder(ffmpeg_bin="/nonexistent/ffmpeg")
-        att = {"id": "a1", "kind": "audio", "name": "clip.wav", "mime_type": "audio/wav", "data_b64": b64_wav, "bytes": 24, "transcode": False}
+        att = {
+            "id": "a1",
+            "kind": "audio",
+            "name": "clip.wav",
+            "mime_type": "audio/wav",
+            "data_b64": b64_wav,
+            "bytes": 24,
+            "transcode": False,
+        }
         assert t_pass.needs_transcode(att) is False
         out_att = await t_pass.transcode_attachment(att)
         assert "transcode" not in out_att
@@ -2809,7 +3307,10 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
         assert peak_active == 1
         cmd0 = captured_cmds[0]
         idx_i = cmd0.index("-i")
-        assert cmd0.index("-protocol_whitelist") < idx_i and cmd0[cmd0.index("-protocol_whitelist") + 1] == "file"
+        assert (
+            cmd0.index("-protocol_whitelist") < idx_i
+            and cmd0[cmd0.index("-protocol_whitelist") + 1] == "file"
+        )
         assert cmd0.index("-f") < idx_i and cmd0[cmd0.index("-f") + 1] == "matroska"
         assert "-t" in cmd0 and cmd0[cmd0.index("-t") + 1] == "200"
         assert "-map" in cmd0 and cmd0[cmd0.index("-map") + 1] == "0:a:0"
@@ -2823,7 +3324,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
             return p
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_hang_exec)
-        before_hang_tmp = {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")}
+        before_hang_tmp = {
+            p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")
+        }
         t_timeout = AudioTranscoder(ffmpeg_bin=ffmpeg_bin, timeout_seconds=0.1)
         try:
             await t_timeout.transcode_bytes(b"\x1a\x45\xdf\xa3" + b"abc")
@@ -2831,7 +3334,9 @@ def test_audio_transcoder_and_http_voice_matrix(tmp_path, monkeypatch):
         except AudioTranscodeError as exc:
             assert exc.status_code == 504
         assert hung_procs[0].killed is True
-        assert {p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")} == before_hang_tmp
+        assert {
+            p.name for p in Path(tempfile.gettempdir()).glob("bv-audio-*")
+        } == before_hang_tmp
 
     asyncio.run(_run_unit_matrix())
 
@@ -3302,7 +3807,9 @@ def test_node_viewer_js_voice_recording_preview_delete_send_and_races():
       assert.strictEqual(trackStops, stopsBeforeLogout + 1, "logout stops active microphone track");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
@@ -3693,13 +4200,19 @@ def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
       assert.strictEqual(docObj2.fullscreenElement, null, "pending fullscreen exits automatically after logout");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
-def test_default_db_path_prefers_brain_viewer_with_legacy_wal_fallback(tmp_path, monkeypatch, capsys):
+def test_default_db_path_prefers_brain_viewer_with_legacy_wal_fallback(
+    tmp_path, monkeypatch, capsys
+):
     """Verify _default_db_path() handles fresh, legacy WAL fallback, migrated, and env override paths."""
-    spec = importlib.util.spec_from_file_location("_bv_server_db_check", VIEWER_DIR / "server.py")
+    spec = importlib.util.spec_from_file_location(
+        "_bv_server_db_check", VIEWER_DIR / "server.py"
+    )
     assert spec and spec.loader
     server_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server_mod)
@@ -4302,31 +4815,52 @@ def test_node_viewer_js_inline_selection_comments():
       assert.strictEqual(elements["selection-comment-popover"].hidden, true, "logout closes selection popover");
     })().catch(err => { console.error(err); process.exit(1); });
     """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
     assert res.returncode == 0, res.stderr + res.stdout
 
 
-def test_google_fonts_csp_and_theme_tokens_light_dark(tmp_path):
-    """Verify Google Fonts CSP headers, DESIGN.md typography, and Dark/Light theme.css + viewer.css tokens."""
+def test_cdn_fonts_bootstrap_sri_csp_and_theme_tokens_light_dark(tmp_path):
+    """Verify CDN-first fonts/Bootstrap CSP contract and no vendored font routes."""
     app, _users, _fake_conns, _procs, _mods = _make_test_app(tmp_path)
     with TestClient(app) as client:
         resp = client.get("/api/health")
         assert resp.status_code == 200
         csp = resp.headers.get("content-security-policy", "")
-        assert "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" in csp
+        assert (
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com"
+            in csp
+        )
         assert "font-src 'self' data: https://fonts.gstatic.com" in csp
         assert "script-src 'self' https://cdn.jsdelivr.net" in csp
         assert "connect-src 'self'" in csp
         assert "frame-ancestors 'none'" in csp
 
+        # Vendored/local font routes removed (CDN-first).
+        for name in (
+            "inter-latin-var.woff2",
+            "vazirmatn-arabic-var.woff2",
+            "jetbrains-mono-latin-var.woff2",
+        ):
+            assert client.get(f"/fonts/{name}").status_code == 404
+        assert client.get("/composer/vendor/bootstrap.min.css").status_code == 404
+
     design_md = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
     for font_name in ("Inter", "Vazirmatn", "JetBrains Mono"):
         assert font_name in design_md
+    assert "Google Fonts v2 CDN" in design_md
 
-    theme_css = (ROOT / "tools" / "prompt-composer" / "theme.css").read_text(encoding="utf-8")
+    theme_css = (ROOT / "tools" / "prompt-composer" / "theme.css").read_text(
+        encoding="utf-8"
+    )
     assert "--gd-sans:" in theme_css
     assert "--gd-mono:" in theme_css
-    dark_block = theme_css.split('[data-bs-theme="dark"]', 1)[1].split('[data-bs-theme="light"]', 1)[0]
+    assert "/fonts/" not in theme_css
+    assert "@font-face" not in theme_css
+    dark_block = theme_css.split('[data-bs-theme="dark"]', 1)[1].split(
+        '[data-bs-theme="light"]', 1
+    )[0]
     light_block = theme_css.split('[data-bs-theme="light"]', 1)[1].split("}", 1)[0]
     for block in (dark_block, light_block):
         assert "--bs-body-font-family: var(--gd-sans);" in block
@@ -4336,3 +4870,292 @@ def test_google_fonts_csp_and_theme_tokens_light_dark(tmp_path):
     assert "--gd-font-mono" not in viewer_css
     assert "--gd-sans" in viewer_css
     assert "--gd-mono" in viewer_css
+    assert "width: 260px" in viewer_css
+    assert "2px solid transparent" in viewer_css
+    assert "rgba(4, 7, 12, 0.72)" in viewer_css
+
+
+def test_node_viewer_message_actions_sidebar_shortcuts_and_copy_failure():
+    """RTL detection, message actions, sidebar/shortcuts, clipboard failure, and streaming direction (real Node VM)."""
+    node = shutil.which("node")
+    assert node, "node binary required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    const elements = {};
+    function makeEl(id) {
+      const el = {
+        id, tagName: String(id || "").toUpperCase(), dir: "", open: false,
+        hidden: false, textContent: "", innerHTML: "", className: "", value: "",
+        checked: false, disabled: false, style: {}, dataset: {}, children: [], attrs: {}, listeners: {},
+        scrollTop: 0, scrollHeight: 100, clientHeight: 100, parentNode: null, isConnected: true,
+        classList: {
+          _set: new Set(),
+          _sync() { if (this._owner) this._owner.className = Array.from(this._set).join(" "); },
+          add(c) { this._set.add(c); this._sync(); },
+          remove(c) { this._set.delete(c); this._sync(); },
+          toggle(c, f) { if (f === undefined) { if (this._set.has(c)) { this._set.delete(c); this._sync(); return false; } this._set.add(c); this._sync(); return true; } if (f) this._set.add(c); else this._set.delete(c); this._sync(); return Boolean(f); },
+          contains(c) { return this._set.has(c); }
+        },
+        setAttribute(k, v) { this.attrs[k] = String(v); if (k === "dir") this.dir = String(v); },
+        getAttribute(k) { return this.attrs[k]; },
+        removeAttribute(k) { delete this.attrs[k]; if (k === "dir") this.dir = ""; },
+        appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+        insertBefore(c, ref) { c.parentNode = this; const idx = this.children.indexOf(ref); if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c); return c; },
+        removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) { this.children.splice(idx, 1); c.parentNode = null; } return c; },
+        replaceChild(n, o) { const idx = this.children.indexOf(o); if (idx >= 0) { this.children[idx] = n; n.parentNode = this; o.parentNode = null; } return o; },
+        replaceChildren() { this.children = []; },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        focus() { this.focused = true; elements.__active = this; },
+        blur() { this.focused = false; },
+        select() {},
+        contains(target) { if (target === this) return true; return this.children.some(c => c.contains && c.contains(target)); },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const q = [...this.children];
+          while (q.length) {
+            const cur = q.shift();
+            const classes = (cur.className || "").split(/\s+/);
+            if (sel === ".msg-meta" && classes.includes("msg-meta")) out.push(cur);
+            if (sel === ".msg-meta-left" && classes.includes("msg-meta-left")) out.push(cur);
+            if (sel === ".msg-body" && classes.includes("msg-body")) out.push(cur);
+            if (sel === ".msg-actions" && classes.includes("msg-actions")) out.push(cur);
+            if (sel === ".msg-time" && classes.includes("msg-time")) out.push(cur);
+            if (sel === ".copy-response-btn" && classes.includes("copy-response-btn")) out.push(cur);
+            if (sel === ".copy-all-btn" && classes.includes("copy-all-btn")) out.push(cur);
+            if (sel === ".toggle-fences-btn" && classes.includes("toggle-fences-btn")) out.push(cur);
+            if (sel === ".copy-prompt-btn" && classes.includes("copy-prompt-btn")) out.push(cur);
+            if (sel === ".reuse-prompt-btn" && classes.includes("reuse-prompt-btn")) out.push(cur);
+            if (sel === "details.fence-block" && cur.tagName === "DETAILS" && classes.includes("fence-block")) out.push(cur);
+            if (sel.includes('data-role="thoughts"') && cur.dataset && cur.dataset.role === "thoughts") out.push(cur);
+            if (sel.includes('data-role="status"') && cur.dataset && cur.dataset.role === "status") out.push(cur);
+            if (sel === "article.msg-card[data-message-id]" && classes.includes("msg-card") && cur.dataset.messageId) out.push(cur);
+            if (sel === ".mermaid-body" && classes.includes("mermaid-body")) out.push(cur);
+            if (sel === "pre" && cur.tagName === "PRE") out.push(cur);
+            if (sel === "pre.streaming-pre" && cur.tagName === "PRE" && (classes.includes("streaming-pre") || classes.includes("streaming-plain"))) out.push(cur);
+            if (cur.children) q.push(...cur.children);
+          }
+          return out;
+        },
+        click() { (this.listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
+      };
+      el.classList._owner = el;
+      return el;
+    }
+
+    for (const id of [
+      "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+      "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title",
+      "session-search", "inbox-filters", "session-controls", "harness-select",
+      "btn-new-chat", "btn-empty-new-chat", "config-controls", "toggle-thoughts",
+      "conn-badge", "btn-theme-toggle", "btn-logout", "acp-meta-bar", "session-tabs",
+      "btn-focus-mode", "btn-fullscreen-toggle", "focus-restore-bar", "btn-exit-focus", "btn-focus-fullscreen",
+      "selection-comment-popover", "btn-selection-comment", "selection-comment-editor",
+      "selection-comment-location", "selection-comment-quote", "selection-comment-input",
+      "selection-comment-error", "btn-selection-comment-save", "btn-selection-comment-cancel",
+      "review-comments-tray", "review-comments-count", "btn-clear-review-comments", "review-comments-list",
+      "feed-viewport", "feed-loading", "feed-error", "feed-error-text", "btn-retry-load",
+      "waiting-state", "load-older-bar", "btn-load-older", "load-older-status",
+      "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot", "voice-status",
+      "voice-timer", "voice-preview-audio", "voice-meta", "btn-voice-stop", "btn-voice-cancel",
+      "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input",
+      "btn-attach-media", "btn-record-voice", "slash-menu", "chat-input", "composer-size",
+      "btn-slash-cmds", "btn-send", "btn-cancel",
+    ]) elements[id] = makeEl(id);
+    elements["selection-comment-popover"].hidden = true;
+    elements["selection-comment-editor"].hidden = true;
+    elements["selection-comment-error"].hidden = true;
+    elements["review-comments-tray"].hidden = true;
+    elements["slash-menu"].hidden = true;
+
+    const esList = [];
+    class FakeEventSource {
+      constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; esList.push(this); }
+      addEventListener(n, fn) { (this.listeners[n] = this.listeners[n] || []).push(fn); }
+      close() { this.readyState = 2; }
+      emit(n, data) { (this.listeners[n] || []).forEach(fn => fn({ data: JSON.stringify(data) })); }
+    }
+
+    let docTheme = "dark";
+    const storage = {};
+    const copied = [];
+    let failClipboard = false;
+    const sessionStateResp = {
+      session: { session_id: "s1", harness: "agy", title: "T1", updated_at: Date.now(), config_options: [], meta: {} },
+      messages: [
+        { message_id: "m1", role: "user", content: "Please refactor this prompt", thoughts: "", pastes: [], created_at: "2026-12-19T10:05:00Z" },
+        { message_id: "m2", role: "assistant", content: "Hello world\n\n```python\nprint('hello')\n```\n\n```bash\necho hi\n```", thoughts: "", pastes: [], created_at: "2026-12-19T10:06:00Z" },
+        { message_id: "m3", role: "assistant", content: "سلام دنیا", thoughts: "", pastes: [], created_at: "2026-12-19T10:07:00Z" },
+      ],
+      in_flight: false,
+      pending: { reply: "", thoughts: "", status: "" },
+    };
+
+    const docListeners = {};
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date, setImmediate,
+      encodeURIComponent, AbortController: class { constructor(){ this.signal={}; } abort(){} },
+      EventSource: FakeEventSource,
+      setTimeout: (fn, ms) => (typeof ms === "number" && ms >= 1000 ? 1 : setTimeout(fn, 0)), clearTimeout: (id) => clearTimeout(id), setInterval: () => 1, clearInterval: () => {},
+      requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (id) => clearTimeout(id),
+      localStorage: { getItem: k => Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {},
+      navigator: { clipboard: { writeText: (t) => { if (failClipboard) return Promise.reject(new Error("denied")); copied.push(String(t)); return Promise.resolve(); } } },
+      document: {
+        hidden: false,
+        documentElement: { setAttribute(k, v) { if (k === "data-bs-theme") docTheme = v; }, getAttribute(k) { return k === "data-bs-theme" ? docTheme : null; } },
+        body: makeEl("body"),
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        addEventListener(ev, fn) { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+        execCommand() { return false; },
+      },
+      mermaid: { initialize() {}, render() { return Promise.resolve({ svg: "<svg></svg>" }); } },
+      fetch(url) {
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: [sessionStateResp.session] })) });
+        if (url.startsWith("/api/sessions/s1")) return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(sessionStateResp)) });
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    // Load the REAL markdown + segmenter modules, then viewer.js in the same VM context.
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/safe-markdown.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/segmenter.js", "utf8"), sandbox);
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    (async () => {
+      for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r));
+
+      const MD = sandbox.BrainViewerMarkdown;
+      // --- Direction detection (fenced code / inline backticks / URLs ignored) ---
+      assert.strictEqual(MD.detectTextDirection("سلام دنیا"), "rtl");
+      assert.strictEqual(MD.detectTextDirection("Hello world"), "ltr");
+      assert.strictEqual(MD.detectTextDirection("سلام\n```python\nprint('hello world foo bar baz qux')\n```"), "rtl");
+      assert.strictEqual(MD.detectTextDirection("آدرس https://example.com/very/long/english/path و `identifier_one_two`"), "rtl");
+      assert.strictEqual(MD.detectTextDirection("12345 !? 🚀"), "ltr");
+
+      // --- Markdown renders RTL prose and isolates LTR code ---
+      const rendered = MD.renderSafeMarkdown("سلام\n\n```js\nconst x = 1;\n```");
+      assert(/<p dir="rtl">/.test(rendered), "expected RTL paragraph: " + rendered);
+      assert(rendered.includes('<pre dir="ltr"><code dir="ltr">'), "expected LTR fence: " + rendered);
+
+      // --- Sanitizer keeps valid dir and drops invalid values ---
+      const sanitized = MD.sanitizeHtmlAllowlist('<p dir="evil">bad</p><p dir="rtl">سلام</p>');
+      assert(!sanitized.includes('dir="evil"'), "invalid dir survived: " + sanitized);
+      assert(sanitized.includes('dir="rtl"'), "valid dir dropped: " + sanitized);
+
+      // --- Rendered DOM cards ---
+      const cards = elements["feed"].querySelectorAll("article.msg-card[data-message-id]");
+      assert(cards.length >= 3, "expected rendered message cards, got " + cards.length);
+      const userCard = cards.find(c => c.dataset.messageId === "m1");
+      const asstCard = cards.find(c => c.dataset.messageId === "m2");
+      const rtlCard = cards.find(c => c.dataset.messageId === "m3");
+      assert(userCard && asstCard && rtlCard, "missing user/assistant/rtl cards");
+
+      const userTime = userCard.querySelector(".msg-time");
+      const asstTime = asstCard.querySelector(".msg-time");
+      assert(userTime && /\d{2}:\d{2}/.test(userTime.textContent), "user timestamp missing");
+      assert(asstTime && /\d{2}:\d{2}/.test(asstTime.textContent), "assistant timestamp missing");
+
+      // Assistant actions
+      const copyResp = asstCard.querySelector(".copy-response-btn");
+      const copyFences = asstCard.querySelector(".copy-all-btn");
+      const toggleFences = asstCard.querySelector(".toggle-fences-btn");
+      assert(copyResp, "copy response button missing");
+      assert(copyFences, "copy fences button missing");
+      assert(toggleFences, "toggle fences button missing");
+      copyResp.click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(copied[copied.length - 1], sessionStateResp.messages[1].content);
+      assert(elements["feed"].children.length > 0, "feed empty after copyResp");
+      copyFences.click();
+      await new Promise(r => setImmediate(r));
+      assert(elements["feed"].children.length > 0, "feed empty after copyFences");
+      assert(copied[copied.length - 1].includes("print('hello')"), "fences copy missing python body");
+      assert(copied[copied.length - 1].includes("echo hi"), "fences copy missing bash body");
+      const details = asstCard.querySelectorAll("details.fence-block");
+      assert(details.length >= 2, "expected fenced blocks");
+      assert(details.every(d => d.open === false), "fences should start collapsed");
+      toggleFences.click();
+      assert(details.every(d => d.open === true), "toggle should expand all fences");
+      toggleFences.click();
+      assert(details.every(d => d.open === false), "toggle should collapse all fences");
+      assert(elements["feed"].children.length > 0, "feed empty after toggle");
+
+      // User actions
+      const copyPrompt = userCard.querySelector(".copy-prompt-btn");
+      const reusePrompt = userCard.querySelector(".reuse-prompt-btn");
+      assert(copyPrompt && reusePrompt, "user copy/reuse buttons missing");
+      copyPrompt.click();
+      await new Promise(r => setImmediate(r));
+      assert.strictEqual(copied[copied.length - 1], sessionStateResp.messages[0].content);
+      elements["chat-input"].value = "";
+      reusePrompt.click();
+      assert.strictEqual(elements["chat-input"].value, sessionStateResp.messages[0].content);
+      assert(elements["feed"].children.length > 0, "feed empty after reuse");
+
+      // Clipboard failure feedback: both clipboard and execCommand fail -> "Copy failed".
+      failClipboard = true;
+      assert.doesNotThrow(() => copyResp.click());
+      for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(copyResp.textContent, "Copy failed", "got: " + copyResp.textContent);
+
+      assert(elements["feed"].children.length > 0, "feed empty after clipboard");
+      // Sidebar toggle persists
+      elements["btn-sidebar-toggle"].click();
+      assert.strictEqual(storage["bv_sidebar_collapsed"], "true");
+
+      assert(elements["feed"].children.length > 0, "feed empty after clipboard/sidebar");
+      // Alt+Shift+L theme toggle persists
+      const keyFns = (docListeners["keydown"] || []);
+      keyFns.forEach(fn => fn({ key: "L", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, target: { tagName: "BODY" }, preventDefault() {} }));
+      assert.strictEqual(docTheme, "light");
+      assert.strictEqual(storage["bv_theme"], "light");
+
+      // Ctrl/Cmd+K focuses session search
+      elements["session-search"].focused = false;
+      keyFns.forEach(fn => fn({ key: "k", altKey: false, shiftKey: false, ctrlKey: true, metaKey: false, target: { tagName: "BODY" }, preventDefault() {} }));
+      assert.strictEqual(elements["session-search"].focused, true);
+
+      // Composer auto-RTL on input.
+      elements["chat-input"].listeners["input"].forEach(fn => fn({}));
+      elements["chat-input"].value = "سلام";
+      elements["chat-input"].listeners["input"].forEach(fn => fn({}));
+      assert.strictEqual(elements["chat-input"].dir, "rtl", "chat input should be RTL for Persian");
+      elements["chat-input"].value = "Hello";
+      elements["chat-input"].listeners["input"].forEach(fn => fn({}));
+      assert.strictEqual(elements["chat-input"].dir, "ltr", "chat input should be LTR for English");
+
+      // Streaming auto-RTL: the streaming pre gets dir BEFORE done arrives.
+      const es = esList[esList.length - 1];
+      assert(es, "expected EventSource instance");
+      assert(elements["feed"].children.length > 0, "feed empty after ctrl+k");
+      const _before = elements["feed"].children.length;
+      es.emit("chunk", { session_id: "s1", text: "سلام دنیا" });
+      const _after = elements["feed"].children.length;
+      for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 0));
+      const _later = elements["feed"].children.length;
+      assert(_before > 0 && _after >= _before && _later >= _before, "feed lost cards before=" + _before + " after=" + _after + " later=" + _later);
+      const streamCard = elements["feed"].children[elements["feed"].children.length - 1];
+      const streamPre = streamCard.querySelector("pre");
+      assert(streamPre, "streaming pre missing; feed=" + elements["feed"].children.map(c => c.className + "[" + (c.children || []).length + "]").join("|"));
+      assert.strictEqual(streamPre.dir, "rtl", "streaming pre should be RTL before done");
+      es.emit("done", { session_id: "s1", message: { message_id: "m4", role: "assistant", content: "Final response", created_at: "2026-12-19T10:08:00Z" } });
+      for (let i = 0; i < 4; i++) await new Promise(r => setTimeout(r, 0));
+      const finalCard = elements["feed"].children[elements["feed"].children.length - 1];
+      assert(finalCard.querySelector(".copy-response-btn"), "finalized card missing copy-response-btn");
+      console.log("VIEWER_ACTIONS_RTL_VM_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "VIEWER_ACTIONS_RTL_VM_OK" in res.stdout, res.stderr + res.stdout

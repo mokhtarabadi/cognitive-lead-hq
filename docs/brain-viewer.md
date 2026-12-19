@@ -39,8 +39,15 @@ systemctl --user enable --now brain-viewer.service
 
 - **Focus Mode (`#btn-focus-mode`, `Alt+Shift+F`):** Collapses `#inbox-sidebar`, `.app-header`, and `#acp-meta-bar` via `.chat-workspace.focus-mode`, expands `.feed` and `.composer-box` to `980px`, persists the preference in `localStorage` (`bv_focus_mode`), and keeps the floating `#focus-restore-bar` (`#btn-exit-focus`, `#btn-focus-fullscreen`) pinned at the top-end corner so controls are always reachable.
 - **Browser Fullscreen (`#btn-fullscreen-toggle`):** Pairs `.focus-mode` with `document.documentElement.requestFullscreen()` and syncs on `fullscreenchange`. If the Fullscreen API is unavailable or rejected, it falls back cleanly to CSS Focus Mode without throwing.
-- **Escape & Shortcuts:** `Alt+Shift+F` toggles Focus Mode while authenticated; `Escape` unwinds strictly in order: inline rename -> `#selection-comment-popover` -> `#slash-menu` -> open sidebar row actions -> mobile sidebar drawer -> Focus Mode + Browser Fullscreen.
+- **Unified sidebar:** Desktop uses a `260px` collapsible sidebar (`#btn-sidebar-toggle`, persisted as `bv_sidebar_collapsed`); mobile (`<= 859px`) uses a slide-over drawer with backdrop.
+- **Escape & Shortcuts:** `Alt+Shift+F` toggles Focus Mode; `Alt+Shift+L` toggles Light/Dark theme (`bv_theme`); `Ctrl/Cmd+K` focuses session search (expanding/opening the sidebar when needed). `Escape` unwinds strictly in order: inline rename -> `#selection-comment-popover` -> `#slash-menu` -> open sidebar row actions -> mobile sidebar drawer -> Focus Mode + Browser Fullscreen.
 - **Swipe-to-Reveal & `⋯` Row Actions:** Each sidebar session row exposes a `⋯` (`.session-more-btn`) toggle and supports horizontal touch swipe-left (open) / swipe-right (close) with a vertical-scroll guard (`|dx| > |dy| * 1.2`) and single-open exclusivity.
+
+## Minimal Message Actions
+
+- Assistant messages show compact actions: `Copy` (full response), `Copy fences` (when fenced blocks exist), and `Expand all` / `Collapse all` (when two or more fenced blocks exist).
+- User messages show `Copy` and `Reuse` (loads the prompt into the composer for editing without submitting).
+- Messages with timestamps show a tabular `HH:MM` label; streaming placeholders hide actions until completion.
 
 ## Inline Selection Commenting (Markdown & OpenUI)
 
@@ -55,5 +62,11 @@ systemctl --user enable --now brain-viewer.service
 
 ## Typography & CSP
 
-- **Webfonts (`display=swap`):** `brain-viewer/static/index.html` (`?v=12`) loads `Inter` (`400;500;600;700`), `Vazirmatn` (`400;500;600;700` for Persian/RTL), and `JetBrains Mono` (`400;500;600`) from Google Fonts v2, matching `DESIGN.md` and `tools/prompt-composer/theme.css` (`--gd-sans` / `--gd-mono` across Dark and Light themes).
-- **CSP allowlist (`brain-viewer/server.py`):** `_CSP` permits `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com` and `font-src 'self' data: https://fonts.gstatic.com`, while keeping `script-src 'self' https://cdn.jsdelivr.net`, `connect-src 'self'`, and `frame-ancestors 'none'`.
+- **CDN-first webfonts (`display=swap`):** `brain-viewer`, prompt-composer, planner, and web-shell load `Inter`, `Vazirmatn` (Persian/RTL), and `JetBrains Mono` from Google Fonts v2 CDN. Bootstrap 5.3.3 CSS loads from pinned jsDelivr with SHA-384 SRI (`crossorigin="anonymous"`). Zero vendored frontend assets; `tools/prompt-composer/theme.css` keeps the shared `--gd-sans` / `--gd-mono` tokens across Dark and Light themes.
+- **CSP allowlist (`brain-viewer/server.py`):** `_CSP` permits `style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com` and `font-src 'self' data: https://fonts.gstatic.com`, while keeping `script-src 'self' https://cdn.jsdelivr.net`, `connect-src 'self'`, and `frame-ancestors 'none'`.
+
+## Auto-RTL (Persian / Arabic / RTL Languages)
+
+- `detectTextDirection()` in `brain-viewer/static/safe-markdown.js` scores strong RTL vs LTR characters after stripping fenced code, inline backticks, and URLs, so a Persian message that opens with an English path still renders RTL.
+- Markdown blocks stamp `dir="rtl"` or `dir="ltr"` per paragraph, heading, list item, blockquote, and table cell; `sanitizeAttrs()` validates `dir` to `ltr|rtl|auto` only.
+- Live streaming text and `#chat-input` update direction from the buffered value, while code blocks, fences, Mermaid diagrams, and timestamps stay strict `dir="ltr"` with `unicode-bidi: isolate`.

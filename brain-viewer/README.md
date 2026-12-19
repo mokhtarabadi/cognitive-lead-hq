@@ -18,3 +18,10 @@ Loopback ACP Brain chat bridge plus authenticated multi-tab web chat UI for zero
 - **Zero-tool Brain:** `BrainAcpClient.request_permission` always returns `DeniedOutcome(outcome="cancelled")`, `read_text_file` / `write_text_file` / `create_terminal` raise `method_not_found`, and `new_session` passes `mcp_servers=[]`.
 - **Auth fails closed:** Missing `planner-users.json` or `auth_enabled: false` rejects every login, and disabling a user revokes live cookies and SSE streams immediately.
 - **No MCP surface:** `/mcp` returns `404`. Automated Brain turns exist only via `brain_turn` when `COGNITIVE_MODE=automatic`.
+
+## UI Notes
+
+- CDN-first fonts/Bootstrap: Google Fonts v2 (`Inter` / `Vazirmatn` / `JetBrains Mono`, `display=swap`) plus pinned jsDelivr Bootstrap 5.3.3 CSS with SHA-384 SRI. No local font-serving route and zero vendored frontend files.
+- Auto-RTL: Persian/Arabic prose is detected per block and rendered `dir="rtl"`, with code, XML, Mermaid, and timestamps isolated `dir="ltr"`.
+- Sidebar is `260px` on desktop (collapsible) and a slide-over drawer on mobile; theme toggle (`Alt+Shift+L`) and search focus (`Ctrl/Cmd+K`) are available.
+- Message actions are minimal: assistant `Copy`/`Copy fences`/`Expand all`-`Collapse all`, user `Copy`/`Reuse`, and `HH:MM` timestamps.

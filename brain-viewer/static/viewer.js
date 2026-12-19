@@ -15,6 +15,7 @@
   var ACTIVE_SESSION_KEY = "bv_active_session";
   var THEME_STORAGE_KEY = "bv_theme";
   var FOCUS_STORAGE_KEY = "bv_focus_mode";
+  var SIDEBAR_COLLAPSED_KEY = "bv_sidebar_collapsed";
   var DRAFT_PREFIX = "bv_draft:";
   var REVIEW_COMMENTS_PREFIX = "bv_review_comments:";
   var MAX_REVIEW_COMMENTS_BYTES = 64 * 1024;
@@ -318,7 +319,26 @@
     } else {
       viewerViewEl.classList.remove("sidebar-open");
       if (sidebarBackdropEl) sidebarBackdropEl.hidden = true;
-      if (btnSidebarToggleEl) btnSidebarToggleEl.setAttribute("aria-expanded", "false");
+      // On desktop keep aria-expanded reflecting collapsed state; on mobile drawer is closed.
+      if (btnSidebarToggleEl) {
+        var collapsed = viewerViewEl && viewerViewEl.classList.contains("sidebar-collapsed");
+        btnSidebarToggleEl.setAttribute("aria-expanded", isMobileViewport() ? "false" : (collapsed ? "false" : "true"));
+      }
+    }
+  }
+
+  function applyPersistedSidebarCollapsed() {
+    // Desktop collapse persists across reloads; mobile drawer state is never persisted.
+    if (!viewerViewEl) return;
+    var storedCollapsed = safeGet(SIDEBAR_COLLAPSED_KEY);
+    var collapsed = storedCollapsed === "1" || storedCollapsed === "true";
+    viewerViewEl.classList.toggle("sidebar-collapsed", collapsed);
+    if (btnSidebarToggleEl) {
+      if (isMobileViewport()) {
+        btnSidebarToggleEl.setAttribute("aria-expanded", viewerViewEl.classList.contains("sidebar-open") ? "true" : "false");
+      } else {
+        btnSidebarToggleEl.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      }
     }
   }
 
@@ -424,6 +444,12 @@
         }
       });
     }
+  }
+
+  function toggleTheme() {
+    var next = currentTheme === "light" ? "dark" : "light";
+    safeSet(THEME_STORAGE_KEY, next);
+    applyTheme(next);
   }
 
   function updateMediaCapabilities(meta) {
@@ -607,6 +633,7 @@
     sessionControlsEl.hidden = false;
     btnLogoutEl.hidden = false;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = false;
+    applyPersistedSidebarCollapsed();
     if (safeGet(FOCUS_STORAGE_KEY) === "1") {
       applyFocusMode(true, { ephemeral: true });
     } else {
@@ -775,6 +802,7 @@
     btn.type = "button";
     btn.className = "copy-btn";
     btn.textContent = label || "Copy";
+    btn.setAttribute("aria-live", "polite");
     btn.addEventListener("click", function (evt) {
       evt.stopPropagation();
       copyTextToClipboard(rawText)
@@ -784,7 +812,13 @@
             btn.textContent = label || "Copy";
           }, 1600);
         })
-        .catch(function () {});
+        .catch(function () {
+          // Non-blocking feedback: clipboard can fail in insecure contexts or denied permission.
+          btn.textContent = "Copy failed";
+          setTimeout(function () {
+            btn.textContent = label || "Copy";
+          }, 1600);
+        });
     });
     return btn;
   }
@@ -839,7 +873,7 @@
         startOnLoad: false,
         securityLevel: "strict",
         theme: targetTheme,
-        fontFamily: "system-ui, sans-serif",
+        fontFamily: '"Inter", "Vazirmatn", sans-serif',
       });
       mermaidTheme = targetTheme;
     }
@@ -946,6 +980,8 @@
         buildFenceBlock(bodyEl, seg.raw, "Copy XML", "xml");
       }
     });
+    // Auto-RTL: stamp prose direction and keep technical blocks isolated LTR.
+    applyAutoRtl(bodyEl);
   }
 
   function renderSegments(content, bodyEl) {
@@ -989,6 +1025,8 @@
             }
             updated = true;
           }
+          // Auto-RTL while streaming: direction follows the buffered text before completion.
+          streamingPreEl.dir = detectDir(streamingReply);
           replyDirty = false;
         }
         if (showThoughts && thoughtDirty && streamingThoughtEl) {
@@ -1013,6 +1051,148 @@
         runFrame();
       }
     }, delay);
+  }
+
+  function detectDir(text) {
+    // Auto-detect prose direction for Persian/Arabic/RTL messages.
+    if (window.BrainViewerMarkdown && typeof window.BrainViewerMarkdown.detectTextDirection === "function") {
+      return window.BrainViewerMarkdown.detectTextDirection(text || "");
+    }
+    return "ltr";
+  }
+
+  function applyAutoRtl(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return;
+    var proseSelectors = [".openui-text", ".openui-title", ".openui-subtitle", ".openui-callout-body"];
+    proseSelectors.forEach(function (sel) {
+      container.querySelectorAll(sel).forEach(function (el) {
+        var t = (el.textContent || "").trim();
+        if (t) el.setAttribute("dir", detectDir(t));
+      });
+    });
+    container.querySelectorAll(".fence-block, .fence-body, .mermaid-body, pre, code").forEach(function (el) {
+      el.setAttribute("dir", "ltr");
+    });
+  }
+
+  function formatMessageTime(isoValue) {
+    // Format ISO timestamp as 24-hour HH:MM for compact chat metadata; return "" when missing/invalid.
+    if (!isoValue) return "";
+    var d = new Date(isoValue);
+    if (isNaN(d.getTime())) return "";
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+
+  function populateMessageActions(card, msg) {
+    // Add minimal, token-styled message actions. Streaming placeholders (empty assistant content) get no actions.
+    var meta = card.querySelector(".msg-meta");
+    var body = card.querySelector(".msg-body");
+    // Robust fallback for test DOMs that only support specific selectors.
+    if (!meta && card && card.children) {
+      for (var i = 0; i < card.children.length; i++) {
+        var ch = card.children[i];
+        if (ch && String(ch.className || "").indexOf("msg-meta") !== -1) { meta = ch; break; }
+      }
+    }
+    if (!body && card && card.children) {
+      for (var j = 0; j < card.children.length; j++) {
+        var ch2 = card.children[j];
+        if (ch2 && String(ch2.className || "").indexOf("msg-body") !== -1) { body = ch2; break; }
+      }
+    }
+    if (!meta || !body) return;
+    var content = String((msg && msg.content) || "");
+    var isStreamingPlaceholder = msg && msg.role === "assistant" && !content;
+    if (isStreamingPlaceholder) return;
+
+    // Rebuild meta as: left(role + time) + right(actions)
+    meta.replaceChildren();
+    var left = document.createElement("div");
+    left.className = "msg-meta-left";
+    var roleSpan = document.createElement("strong");
+    roleSpan.textContent = msg && msg.role === "user" ? "You" : "Brain";
+    left.appendChild(roleSpan);
+    var ts = formatMessageTime(msg && msg.created_at);
+    if (ts) {
+      var timeEl = document.createElement("span");
+      timeEl.className = "msg-time";
+      timeEl.textContent = ts;
+      left.appendChild(timeEl);
+    }
+    meta.appendChild(left);
+
+    var actions = document.createElement("div");
+    actions.className = "msg-actions";
+
+    if (msg && msg.role === "assistant" && content) {
+      var copyResp = makeCopyButton(content, "Copy");
+      copyResp.classList.add("msg-action-btn");
+      copyResp.classList.add("copy-response-btn");
+      copyResp.setAttribute("aria-label", "Copy full response");
+      actions.appendChild(copyResp);
+
+      var fenceTexts = [];
+      if (window.BrainViewerSegmenter && typeof window.BrainViewerSegmenter.segmentBrainOutput === "function") {
+        var segs = window.BrainViewerSegmenter.segmentBrainOutput(content);
+        segs.forEach(function (seg) {
+          if (!seg) return;
+          if (seg.type === "hands_xml") {
+            fenceTexts.push(seg.raw);
+          } else if (seg.type === "code" || seg.type === "mermaid" || seg.type === "openui") {
+            var fenceLang = seg.type === "openui" ? "openui-lang" : (seg.type === "mermaid" ? "mermaid" : (seg.lang || ""));
+            fenceTexts.push(formatFencedBlock(fenceLang, seg.raw));
+          }
+        });
+      }
+      if (fenceTexts.length >= 1) {
+        var copyFences = makeCopyButton(fenceTexts.join("\n\n"), "Copy fences");
+        copyFences.classList.add("msg-action-btn");
+        copyFences.classList.add("copy-all-btn");
+        copyFences.setAttribute("aria-label", "Copy all fenced blocks");
+        actions.appendChild(copyFences);
+      }
+
+      var details = card.querySelectorAll("details.fence-block");
+      if (details.length >= 2) {
+        var toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "msg-action-btn toggle-fences-btn";
+        toggleBtn.textContent = "Expand all";
+        toggleBtn.setAttribute("aria-label", "Expand or collapse all fenced blocks");
+        toggleBtn.addEventListener("click", function (evt) {
+          evt.stopPropagation();
+          var allOpen = true;
+          details.forEach(function (d) { if (!d.open) allOpen = false; });
+          details.forEach(function (d) { d.open = !allOpen; });
+          toggleBtn.textContent = allOpen ? "Expand all" : "Collapse all";
+        });
+        actions.appendChild(toggleBtn);
+      }
+    } else if (msg && msg.role === "user" && content) {
+      var copyPrompt = makeCopyButton(content, "Copy");
+      copyPrompt.classList.add("msg-action-btn");
+      copyPrompt.classList.add("copy-prompt-btn");
+      copyPrompt.setAttribute("aria-label", "Copy prompt");
+      actions.appendChild(copyPrompt);
+
+      var reuseBtn = document.createElement("button");
+      reuseBtn.type = "button";
+      reuseBtn.className = "msg-action-btn reuse-prompt-btn";
+      reuseBtn.textContent = "Reuse";
+      reuseBtn.setAttribute("aria-label", "Edit prompt in composer");
+      reuseBtn.addEventListener("click", function (evt) {
+        evt.stopPropagation();
+        if (!chatInputEl) return;
+        chatInputEl.value = content;
+        autoResizeInput();
+        chatInputEl.focus();
+      });
+      actions.appendChild(reuseBtn);
+    }
+
+    if (actions.children.length) meta.appendChild(actions);
   }
 
   function buildMessageCard(msg) {
@@ -1053,6 +1233,7 @@
     thoughtEl.dataset.rawThoughts = rawThoughts;
     if (showThoughts && rawThoughts) {
       thoughtEl.textContent = rawThoughts;
+      thoughtEl.setAttribute("dir", detectDir(rawThoughts));
       thoughtEl.hidden = false;
     } else {
       thoughtEl.textContent = "";
@@ -1062,28 +1243,10 @@
 
     var body = document.createElement("div");
     body.className = "msg-body";
-    if (msg.role === "assistant" && msg.content && window.BrainViewerSegmenter) {
-      var allSegs = window.BrainViewerSegmenter.segmentBrainOutput(msg.content);
-      var fenceTexts = [];
-      allSegs.forEach(function (seg) {
-        if (seg.type === "hands_xml") {
-          fenceTexts.push(seg.raw);
-        } else if (seg.type === "code" || seg.type === "mermaid" || seg.type === "openui") {
-          var fenceLang = seg.type === "openui" ? "openui-lang" : (seg.type === "mermaid" ? "mermaid" : (seg.lang || ""));
-          fenceTexts.push(formatFencedBlock(fenceLang, seg.raw));
-        }
-      });
-      if (fenceTexts.length >= 1) {
-        var toolbar = document.createElement("div");
-        toolbar.className = "msg-toolbar";
-        var copyAllBtn = makeCopyButton(fenceTexts.join("\n\n"), "Copy all fences");
-        copyAllBtn.classList.add("copy-all-btn");
-        toolbar.appendChild(copyAllBtn);
-        card.appendChild(toolbar);
-      }
-    }
     renderSegments(msg.content || "", body);
     card.appendChild(body);
+    // Populate timestamp + minimal action buttons (hidden for streaming placeholders).
+    populateMessageActions(card, msg);
     return card;
   }
 
@@ -1132,6 +1295,8 @@
     streamingPreEl.className = "streaming-plain";
     streamingPreEl.dataset.placeholder = streamingReply ? "0" : "1";
     var initialText = streamingReply || "Thinking...";
+    // Seed direction from any pre-existing pending text (updated again during streaming).
+    streamingPreEl.dir = detectDir(streamingReply);
     if (typeof document.createTextNode === "function") {
       streamingTextNode = document.createTextNode(initialText);
       streamingPreEl.appendChild(streamingTextNode);
@@ -1457,6 +1622,7 @@
 
       var titleEl = document.createElement("span");
       titleEl.className = "session-tab-title";
+      titleEl.setAttribute("dir", "auto");
       if (sess.pinned) {
         var pinBadge = document.createElement("span");
         pinBadge.className = "session-badge-pin";
@@ -2466,6 +2632,8 @@
     autoResizeInput();
     saveDraft(activeSessionId);
     var val = chatInputEl.value || "";
+    // Auto-RTL: detect direction from actual text; keep auto when empty.
+    chatInputEl.setAttribute("dir", val.trim() ? detectDir(val) : "auto");
     if (val.charAt(0) === "/" && val.indexOf("\n") === -1 && val.indexOf(" ") === -1) {
       renderSlashMenu(val);
     } else {
@@ -3082,6 +3250,7 @@
       } else {
         var collapsed = viewerViewEl.classList.toggle("sidebar-collapsed");
         btnSidebarToggleEl.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        safeSet(SIDEBAR_COLLAPSED_KEY, collapsed ? "true" : "false");
       }
     });
   }
@@ -3752,6 +3921,38 @@
       applyFocusMode(!focusMode);
       return;
     }
+    // Alt+Shift+L toggles Light/Dark theme (persisted) without stealing browser shortcuts.
+    if (
+      authenticated &&
+      evt.altKey &&
+      evt.shiftKey &&
+      !evt.ctrlKey &&
+      !evt.metaKey &&
+      String(evt.key || "").toLowerCase() === "l"
+    ) {
+      evt.preventDefault();
+      toggleTheme();
+      return;
+    }
+    // Ctrl/Cmd+K focuses session search; expand/open sidebar so the target is visible.
+    if (
+      authenticated &&
+      (evt.ctrlKey || evt.metaKey) &&
+      !evt.shiftKey &&
+      !evt.altKey &&
+      String(evt.key || "").toLowerCase() === "k"
+    ) {
+      evt.preventDefault();
+      if (isMobileViewport()) {
+        setMobileDrawer(true);
+      } else if (viewerViewEl && viewerViewEl.classList.contains("sidebar-collapsed")) {
+        viewerViewEl.classList.remove("sidebar-collapsed");
+        if (btnSidebarToggleEl) btnSidebarToggleEl.setAttribute("aria-expanded", "true");
+        safeSet(SIDEBAR_COLLAPSED_KEY, "false");
+      }
+      if (sessionSearchEl && typeof sessionSearchEl.focus === "function") sessionSearchEl.focus();
+      return;
+    }
     if (evt.key !== "Escape") return;
     // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> slash menu -> row actions -> mobile drawer -> Focus Mode.
     if (selectionPopoverOpen) {
@@ -3804,9 +4005,7 @@
 
   if (btnThemeToggleEl) {
     btnThemeToggleEl.addEventListener("click", function () {
-      var next = currentTheme === "light" ? "dark" : "light";
-      safeSet(THEME_STORAGE_KEY, next);
-      applyTheme(next);
+      toggleTheme();
     });
   }
 

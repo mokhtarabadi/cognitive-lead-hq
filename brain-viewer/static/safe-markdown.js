@@ -37,10 +37,44 @@
     return null;
   }
 
+  /**
+   * Detect prose reading direction ("rtl" or "ltr") while ignoring fenced code,
+   * inline backtick spans, and URLs so Persian/Arabic messages opening with an
+   * English file path or command still render cleanly RTL.
+   *
+   * @param {string} rawText Candidate text.
+   * @returns {"rtl" | "ltr"} Detected block direction.
+   */
+  function detectTextDirection(rawText) {
+    const cleaned = String(rawText || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`[^`]*`/g, " ")
+      .replace(/https?:\/\/\S+/gi, " ");
+    const rtlRe = /[\u0590-\u05FF\u0600-\u06FF\u0700-\u077F\u0780-\u07BF\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+    const ltrRe = /[A-Za-z\u00C0-\u024F\u0370-\u052F]/;
+    let rtlCount = 0;
+    let ltrCount = 0;
+    let firstStrong = "";
+    for (let idx = 0; idx < cleaned.length; idx += 1) {
+      const ch = cleaned.charAt(idx);
+      if (rtlRe.test(ch)) {
+        rtlCount += 1;
+        if (!firstStrong) firstStrong = "rtl";
+      } else if (ltrRe.test(ch)) {
+        ltrCount += 1;
+        if (!firstStrong) firstStrong = "ltr";
+      }
+    }
+    if (rtlCount === 0) return "ltr";
+    if (ltrCount === 0) return "rtl";
+    if (firstStrong === "rtl" || rtlCount >= ltrCount * 0.4) return "rtl";
+    return "ltr";
+  }
+
   function inline(escaped) {
     let text = escaped;
     text = text.replace(/`([^`]+)`/g, function (_, code) {
-      return "<code>" + code + "</code>";
+      return '<code dir="ltr">' + code + "</code>";
     });
     text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     text = text.replace(/(^|[^\*])\*([^*]+)\*/g, "$1<em>$2</em>");
@@ -62,7 +96,7 @@
     const fences = [];
     const withoutFences = source.replace(/```[^\n]*\n([\s\S]*?)```/g, function (_, body) {
       const token = "@@FENCE" + fences.length + "@@";
-      fences.push("<pre><code>" + escapeHtml(body.replace(/\n$/, "")) + "</code></pre>");
+      fences.push('<pre dir="ltr"><code dir="ltr">' + escapeHtml(body.replace(/\n$/, "")) + "</code></pre>");
       return token;
     });
     const lines = withoutFences.split("\n");
@@ -84,7 +118,8 @@
       const heading = /^(#{1,6})\s+(.*)$/.exec(line);
       if (heading) {
         const level = heading[1].length;
-        html.push("<h" + level + ">" + inline(escapeHtml(heading[2])) + "</h" + level + ">");
+        const hDir = detectTextDirection(heading[2]);
+        html.push('<h' + level + ' dir="' + hDir + '">' + inline(escapeHtml(heading[2])) + "</h" + level + ">");
         i += 1;
         continue;
       }
@@ -94,13 +129,16 @@
           quote.push(lines[i].replace(/^>\s?/, ""));
           i += 1;
         }
-        html.push("<blockquote><p>" + inline(escapeHtml(quote.join("\n"))) + "</p></blockquote>");
+        const quoteText = quote.join("\n");
+        const qDir = detectTextDirection(quoteText);
+        html.push('<blockquote dir="' + qDir + '"><p dir="' + qDir + '">' + inline(escapeHtml(quoteText)) + "</p></blockquote>");
         continue;
       }
       if (/^\s*[-*]\s+/.test(line)) {
         const items = [];
         while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-          items.push("<li>" + inline(escapeHtml(lines[i].replace(/^\s*[-*]\s+/, ""))) + "</li>");
+          const itemText = lines[i].replace(/^\s*[-*]\s+/, "");
+          items.push('<li dir="' + detectTextDirection(itemText) + '">' + inline(escapeHtml(itemText)) + "</li>");
           i += 1;
         }
         html.push("<ul>" + items.join("") + "</ul>");
@@ -109,7 +147,8 @@
       if (/^\s*\d+\.\s+/.test(line)) {
         const items = [];
         while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          items.push("<li>" + inline(escapeHtml(lines[i].replace(/^\s*\d+\.\s+/, ""))) + "</li>");
+          const itemText = lines[i].replace(/^\s*\d+\.\s+/, "");
+          items.push('<li dir="' + detectTextDirection(itemText) + '">' + inline(escapeHtml(itemText)) + "</li>");
           i += 1;
         }
         html.push("<ol>" + items.join("") + "</ol>");
@@ -143,7 +182,8 @@
         para.push(lines[i]);
         i += 1;
       }
-      html.push("<p>" + inline(escapeHtml(para.join("\n"))).replace(/\n/g, "<br>") + "</p>");
+      const paraText = para.join("\n");
+      html.push('<p dir="' + detectTextDirection(paraText) + '">' + inline(escapeHtml(paraText)).replace(/\n/g, "<br>") + "</p>");
     }
     return html.join("\n");
   }
@@ -155,11 +195,11 @@
 
   function renderTable(header, bodyRows) {
     const heads = splitRow(header).map(function (cell) {
-      return "<th>" + inline(escapeHtml(cell)) + "</th>";
+      return '<th dir="' + detectTextDirection(cell) + '">' + inline(escapeHtml(cell)) + "</th>";
     }).join("");
     const body = bodyRows.map(function (row) {
       const cells = splitRow(row).map(function (cell) {
-        return "<td>" + inline(escapeHtml(cell)) + "</td>";
+        return '<td dir="' + detectTextDirection(cell) + '">' + inline(escapeHtml(cell)) + "</td>";
       }).join("");
       return "<tr>" + cells + "</tr>";
     }).join("");
@@ -184,8 +224,14 @@
         name === "class" || name === "role" || name === "type" || name === "colspan" ||
         name === "rowspan" || name === "href" || name === "src" || name === "rel" ||
         name === "target" || name === "title" || name === "alt" || name === "id" ||
+        name === "dir" ||
         name.startsWith("data-") || name.startsWith("aria-");
       if (!allowed) continue;
+      if (name === "dir") {
+        const d = value.trim().toLowerCase();
+        if (d === "ltr" || d === "rtl" || d === "auto") attrs.push(' dir="' + d + '"');
+        continue;
+      }
       if (name === "data-pct") {
         // Strictly allow integer percentages 0..100 for BarChart width hydration.
         const pct = value.trim();
@@ -237,5 +283,6 @@
     sanitizeUrl: sanitizeUrl,
     renderSafeMarkdown: renderSafeMarkdown,
     sanitizeHtmlAllowlist: sanitizeHtmlAllowlist,
+    detectTextDirection: detectTextDirection,
   };
 });

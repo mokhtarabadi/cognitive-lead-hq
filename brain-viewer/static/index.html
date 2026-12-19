@@ -8,11 +8,16 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Vazirmatn:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
     />
-    <link rel="stylesheet" href="/composer/vendor/bootstrap.min.css" />
-    <link rel="stylesheet" href="/composer/theme.css?v=12" />
-    <link rel="stylesheet" href="/static/viewer.css?v=12" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/composer/theme.css?v=13" />
+    <link rel="stylesheet" href="/static/viewer.css?v=13" />
   </head>
   <body>
     <main class="app-root">
@@ -20,9 +25,21 @@
         <form id="login-form" class="login-card" autocomplete="on">
           <h2>Brain ACP Chat</h2>
           <label for="login-username">Username</label>
-          <input id="login-username" name="username" type="text" autocomplete="username" required />
+          <input
+            id="login-username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            required
+          />
           <label for="login-password">Password</label>
-          <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+          <input
+            id="login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
           <div id="login-error" class="login-error" role="alert" hidden></div>
           <button type="submit" class="btn login-submit">Login</button>
         </form>
@@ -31,8 +48,18 @@
       <section id="viewer-view" class="chat-workspace" hidden>
         <aside id="inbox-sidebar" class="inbox-sidebar" aria-label="Chat inbox">
           <div class="inbox-top">
-            <select id="harness-select" class="form-select form-select-sm control-select" aria-label="Brain harness"></select>
-            <button type="button" id="btn-new-chat" class="btn btn-sm btn-primary new-chat-btn">+ New Chat</button>
+            <select
+              id="harness-select"
+              class="form-select form-select-sm control-select"
+              aria-label="Brain harness"
+            ></select>
+            <button
+              type="button"
+              id="btn-new-chat"
+              class="btn btn-sm btn-primary new-chat-btn"
+            >
+              + New Chat
+            </button>
           </div>
           <div class="inbox-search-wrap">
             <input
@@ -41,12 +68,32 @@
               class="form-control form-control-sm inbox-search"
               placeholder="Filter chats..."
               aria-label="Filter chats"
+              dir="auto"
             />
           </div>
-          <div id="inbox-filters" class="inbox-filters" role="group" aria-label="Session filter">
-            <button type="button" class="inbox-filter-btn active" data-filter="all">All</button>
-            <button type="button" class="inbox-filter-btn" data-filter="pinned">Pinned</button>
-            <button type="button" class="inbox-filter-btn" data-filter="archived">Archived</button>
+          <div
+            id="inbox-filters"
+            class="inbox-filters"
+            role="group"
+            aria-label="Session filter"
+          >
+            <button
+              type="button"
+              class="inbox-filter-btn active"
+              data-filter="all"
+            >
+              All
+            </button>
+            <button type="button" class="inbox-filter-btn" data-filter="pinned">
+              Pinned
+            </button>
+            <button
+              type="button"
+              class="inbox-filter-btn"
+              data-filter="archived"
+            >
+              Archived
+            </button>
           </div>
           <nav
             id="session-tabs"
@@ -58,7 +105,13 @@
         </aside>
         <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
-        <div id="focus-restore-bar" class="focus-restore-bar" role="toolbar" aria-label="Focus mode controls" hidden>
+        <div
+          id="focus-restore-bar"
+          class="focus-restore-bar"
+          role="toolbar"
+          aria-label="Focus mode controls"
+          hidden
+        >
           <button
             type="button"
             id="btn-exit-focus"
@@ -95,22 +148,50 @@
           >
             Comment
           </button>
-          <div id="selection-comment-editor" class="selection-comment-editor" hidden>
+          <div
+            id="selection-comment-editor"
+            class="selection-comment-editor"
+            hidden
+          >
             <div class="selection-comment-meta">
-              <span id="selection-comment-location" class="selection-comment-location"></span>
+              <span
+                id="selection-comment-location"
+                class="selection-comment-location"
+              ></span>
             </div>
-            <blockquote id="selection-comment-quote" class="selection-comment-quote"></blockquote>
+            <blockquote
+              id="selection-comment-quote"
+              class="selection-comment-quote"
+            ></blockquote>
             <textarea
               id="selection-comment-input"
               class="selection-comment-input"
               rows="2"
               placeholder="Write review feedback on this snippet..."
               aria-label="Review comment text"
+              dir="auto"
             ></textarea>
-            <div id="selection-comment-error" class="selection-comment-error" role="alert" hidden></div>
+            <div
+              id="selection-comment-error"
+              class="selection-comment-error"
+              role="alert"
+              hidden
+            ></div>
             <div class="selection-comment-actions">
-              <button type="button" id="btn-selection-comment-cancel" class="btn btn-sm header-btn">Cancel</button>
-              <button type="button" id="btn-selection-comment-save" class="btn btn-sm btn-primary">Add</button>
+              <button
+                type="button"
+                id="btn-selection-comment-cancel"
+                class="btn btn-sm header-btn"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="btn-selection-comment-save"
+                class="btn btn-sm btn-primary"
+              >
+                Add
+              </button>
             </div>
           </div>
         </div>
@@ -121,14 +202,17 @@
               type="button"
               id="btn-sidebar-toggle"
               class="btn btn-sm header-btn"
-              aria-label="Toggle chat inbox"
+              aria-label="Toggle sidebar"
               aria-expanded="true"
-              hidden
             >
               Chats
             </button>
             <h1>Brain ACP Chat</h1>
-            <span id="active-chat-title" class="active-chat-title"></span>
+            <span
+              id="active-chat-title"
+              class="active-chat-title"
+              dir="auto"
+            ></span>
             <div id="session-controls" class="session-controls" hidden>
               <div id="config-controls" class="config-controls"></div>
               <label class="thought-toggle">
@@ -136,7 +220,9 @@
                 <span>Show thoughts</span>
               </label>
             </div>
-            <span id="conn-badge" class="badge badge-idle" aria-live="polite">Offline</span>
+            <span id="conn-badge" class="badge badge-idle" aria-live="polite"
+              >Offline</span
+            >
             <div class="header-actions">
               <button
                 type="button"
@@ -158,52 +244,158 @@
               >
                 Fullscreen
               </button>
-              <button type="button" id="btn-theme-toggle" class="btn btn-sm header-btn" aria-label="Switch color theme">Light</button>
-              <button type="button" id="btn-logout" class="btn btn-sm header-btn" hidden>Logout</button>
+              <button
+                type="button"
+                id="btn-theme-toggle"
+                class="btn btn-sm header-btn"
+                aria-label="Switch color theme"
+              >
+                Light
+              </button>
+              <button
+                type="button"
+                id="btn-logout"
+                class="btn btn-sm header-btn"
+                hidden
+              >
+                Logout
+              </button>
             </div>
           </header>
-          <div id="acp-meta-bar" class="acp-meta-bar" aria-live="polite" hidden></div>
+          <div
+            id="acp-meta-bar"
+            class="acp-meta-bar"
+            aria-live="polite"
+            hidden
+          ></div>
 
           <div id="feed-viewport" class="feed-viewport">
-            <div id="feed-loading" class="feed-loading" hidden>Loading chat history...</div>
+            <div id="feed-loading" class="feed-loading" hidden>
+              Loading chat history...
+            </div>
             <div id="feed-error" class="feed-error" hidden>
               <p id="feed-error-text">Could not load session.</p>
-              <button type="button" id="btn-retry-load" class="btn btn-sm header-btn">Retry</button>
+              <button
+                type="button"
+                id="btn-retry-load"
+                class="btn btn-sm header-btn"
+              >
+                Retry
+              </button>
             </div>
             <div id="waiting-state" class="waiting-state">
               <h2>Zero-Tool ACP Brain</h2>
-              <p>Start a new ACP Brain chat tab to talk directly to a zero-tool Brain.</p>
-              <button type="button" id="btn-empty-new-chat" class="btn btn-sm btn-primary">+ Start New Chat</button>
+              <p>
+                Start a new ACP Brain chat tab to talk directly to a zero-tool
+                Brain.
+              </p>
+              <button
+                type="button"
+                id="btn-empty-new-chat"
+                class="btn btn-sm btn-primary"
+              >
+                + Start New Chat
+              </button>
             </div>
-            <div id="load-older-bar" class="load-older-bar" aria-live="polite" hidden>
-              <button type="button" id="btn-load-older" class="btn btn-sm header-btn load-older-btn">
+            <div
+              id="load-older-bar"
+              class="load-older-bar"
+              aria-live="polite"
+              hidden
+            >
+              <button
+                type="button"
+                id="btn-load-older"
+                class="btn btn-sm header-btn load-older-btn"
+              >
                 Load older messages
               </button>
-              <span id="load-older-status" class="load-older-status" hidden></span>
+              <span
+                id="load-older-status"
+                class="load-older-status"
+                hidden
+              ></span>
             </div>
             <div id="feed" class="feed"></div>
-            <button type="button" id="jump-latest" class="jump-latest" hidden>Jump to latest ↓</button>
+            <button type="button" id="jump-latest" class="jump-latest" hidden>
+              Jump to latest ↓
+            </button>
           </div>
 
           <form id="composer-form" class="composer-box">
             <div id="voice-tray" class="voice-tray" hidden>
               <div class="voice-tray-main">
-                <span id="voice-rec-dot" class="voice-rec-dot" aria-hidden="true" hidden></span>
-                <span id="voice-status" class="voice-status" aria-live="polite"></span>
-                <span id="voice-timer" class="voice-timer" hidden>00:00 / 03:00</span>
-                <audio id="voice-preview-audio" class="voice-preview-audio" controls preload="metadata" hidden></audio>
+                <span
+                  id="voice-rec-dot"
+                  class="voice-rec-dot"
+                  aria-hidden="true"
+                  hidden
+                ></span>
+                <span
+                  id="voice-status"
+                  class="voice-status"
+                  aria-live="polite"
+                ></span>
+                <span id="voice-timer" class="voice-timer" hidden
+                  >00:00 / 03:00</span
+                >
+                <audio
+                  id="voice-preview-audio"
+                  class="voice-preview-audio"
+                  controls
+                  preload="metadata"
+                  hidden
+                ></audio>
                 <span id="voice-meta" class="voice-meta" hidden></span>
               </div>
               <div class="voice-tray-actions">
-                <button type="button" id="btn-voice-stop" class="btn btn-sm btn-primary" hidden>Stop</button>
-                <button type="button" id="btn-voice-cancel" class="btn btn-sm header-btn" hidden>Cancel</button>
-                <button type="button" id="btn-voice-delete" class="btn btn-sm header-btn voice-delete-btn" hidden>Delete</button>
-                <button type="button" id="btn-voice-send" class="btn btn-sm btn-primary" hidden>Send voice</button>
+                <button
+                  type="button"
+                  id="btn-voice-stop"
+                  class="btn btn-sm btn-primary"
+                  hidden
+                >
+                  Stop
+                </button>
+                <button
+                  type="button"
+                  id="btn-voice-cancel"
+                  class="btn btn-sm header-btn"
+                  hidden
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  id="btn-voice-delete"
+                  class="btn btn-sm header-btn voice-delete-btn"
+                  hidden
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  id="btn-voice-send"
+                  class="btn btn-sm btn-primary"
+                  hidden
+                >
+                  Send voice
+                </button>
               </div>
             </div>
-            <div id="review-comments-tray" class="review-comments-tray" aria-label="Queued review comments" hidden>
+            <div
+              id="review-comments-tray"
+              class="review-comments-tray"
+              aria-label="Queued review comments"
+              hidden
+            >
               <div class="review-comments-header">
-                <span id="review-comments-count" class="review-comments-count" aria-live="polite">Review comments (0)</span>
+                <span
+                  id="review-comments-count"
+                  class="review-comments-count"
+                  aria-live="polite"
+                  >Review comments (0)</span
+                >
                 <button
                   type="button"
                   id="btn-clear-review-comments"
@@ -215,14 +407,27 @@
               <div id="review-comments-list" class="review-comments-list"></div>
             </div>
             <div id="paste-chips" class="paste-chips" hidden></div>
-            <input type="file" id="media-file-input" accept="image/*,audio/*" multiple hidden />
-            <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
+            <input
+              type="file"
+              id="media-file-input"
+              accept="image/*,audio/*"
+              multiple
+              hidden
+            />
+            <div
+              id="slash-menu"
+              class="slash-menu"
+              role="listbox"
+              aria-label="Slash commands"
+              hidden
+            ></div>
             <textarea
               id="chat-input"
               class="composer-input"
               rows="2"
               placeholder="Message the zero-tool Brain..."
               aria-label="Chat message"
+              dir="auto"
             ></textarea>
             <div class="composer-footer">
               <span id="composer-hint" class="composer-hint">
@@ -230,7 +435,15 @@
               </span>
               <span id="composer-size" class="composer-size"></span>
               <div class="composer-buttons">
-                <button type="button" id="btn-attach-media" class="btn btn-sm header-btn" title="Attach image or audio" hidden>+ Media</button>
+                <button
+                  type="button"
+                  id="btn-attach-media"
+                  class="btn btn-sm header-btn"
+                  title="Attach image or audio"
+                  hidden
+                >
+                  + Media
+                </button>
                 <button
                   type="button"
                   id="btn-record-voice"
@@ -241,9 +454,30 @@
                 >
                   Voice
                 </button>
-                <button type="button" id="btn-slash-cmds" class="btn btn-sm header-btn" title="ACP Slash Commands" hidden>/</button>
-                <button type="button" id="btn-cancel" class="btn btn-sm header-btn" hidden>Stop</button>
-                <button type="submit" id="btn-send" class="btn btn-sm btn-primary">Send</button>
+                <button
+                  type="button"
+                  id="btn-slash-cmds"
+                  class="btn btn-sm header-btn"
+                  title="ACP Slash Commands"
+                  hidden
+                >
+                  /
+                </button>
+                <button
+                  type="button"
+                  id="btn-cancel"
+                  class="btn btn-sm header-btn"
+                  hidden
+                >
+                  Stop
+                </button>
+                <button
+                  type="submit"
+                  id="btn-send"
+                  class="btn btn-sm btn-primary"
+                >
+                  Send
+                </button>
               </div>
             </div>
           </form>
@@ -251,14 +485,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=12"></script>
-    <script src="/static/safe-markdown.js?v=12"></script>
-    <script src="/static/segmenter.js?v=12"></script>
+    <script src="/composer/openui-preview.js?v=13"></script>
+    <script src="/static/safe-markdown.js?v=13"></script>
+    <script src="/static/segmenter.js?v=13"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=12"></script>
+    <script src="/static/viewer.js?v=13"></script>
   </body>
 </html>

@@ -1,1226 +1,2273 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" data-bs-theme="dark">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Planner MCP — Local Dashboard</title>
-<link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
-<link rel="stylesheet" href="/static/theme.css">
-</head>
-<body>
-
-<div class="page page-wide py-4">
-
-  <header class="d-flex align-items-center justify-content-between gap-3 border-bottom pb-3 mb-4">
-    <div class="d-flex align-items-center gap-2">
-      <span class="badge" style="background:var(--gd-accent);color:var(--gd-accent-ink)">&nbsp;</span>
-      <span class="h5 mb-0 fw-semibold">Planner MCP</span>
-    </div>
-    <div class="d-flex align-items-center gap-2" id="user-area">
-      <div class="d-none align-items-center gap-2 border rounded px-2 py-1" id="user-badge">
-        <span class="badge text-bg-dark" id="user-avatar">?</span>
-        <span class="small fw-semibold" id="user-name">—</span>
-        <span class="badge text-bg-secondary" id="user-role">—</span>
-      </div>
-      <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="logout-btn">Logout</button>
-      <span class="badge text-bg-secondary" id="status-chip"><span class="mono" id="status-dot">•</span> <span id="status-text" aria-live="polite" role="status">Loading…</span></span>
-    </div>
-  </header>
-
-  <!-- Stats -->
-  <div class="row g-3 mb-4">
-    <div class="col-6 col-lg-3">
-      <div class="card h-100"><div class="card-body">
-        <div class="label">Total tasks</div>
-        <div class="h3 mb-0 mono" id="stat-total">—</div>
-        <div class="small text-muted">across all lanes</div>
-      </div></div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100"><div class="card-body">
-        <div class="label">In progress</div>
-        <div class="h3 mb-0 mono" id="stat-inprogress">—</div>
-        <div class="small text-muted">active work</div>
-      </div></div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100"><div class="card-body">
-        <div class="label">QA pending</div>
-        <div class="h3 mb-0 mono" id="stat-qa">—</div>
-        <div class="small text-muted">awaiting review</div>
-      </div></div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100"><div class="card-body">
-        <div class="label">Completed</div>
-        <div class="h3 mb-0 mono" id="stat-completed">—</div>
-        <div class="small text-muted">closed tasks</div>
-      </div></div>
-    </div>
-  </div>
-
-  <!-- Pacing -->
-  <div class="card mb-4"><div class="card-body">
-    <div class="d-flex align-items-center justify-content-between mb-2">
-      <span class="label mb-0">Daily pacing</span>
-      <span class="mono" id="pacing-text">—</span>
-    </div>
-    <div class="progress" style="height:6px;background:var(--gd-raised)">
-      <div class="progress-bar" id="gauge-bar" style="width:0%;background:var(--gd-accent)"></div>
-    </div>
-    <div class="small text-muted mt-2" id="pacing-sub">Fetching status…</div>
-  </div></div>
-
-  <!-- Plan cockpit -->
-  <section class="mb-4" id="plan-section">
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-      <span class="label mb-0">Plan</span>
-      <div class="d-flex gap-1" role="group" aria-label="Plan window">
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-window="day">Day</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-window="week">Week</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-window="month">Month</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="plan-save">Save</button>
-        <button type="button" class="btn btn-sm btn-primary" id="plan-approve">Approve</button>
-      </div>
-    </div>
-    <div class="row g-3">
-      <div class="col-12 col-lg-8">
-        <div class="card h-100"><div class="card-body">
-          <div class="d-flex justify-content-between align-items-baseline mb-2">
-            <span class="label mb-0" id="plan-title">—</span>
-            <span class="small text-muted mono" id="plan-totals"></span>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Planner MCP — Local Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/static/theme.css" />
+  </head>
+  <body>
+    <div class="page page-wide py-4">
+      <header
+        class="d-flex align-items-center justify-content-between gap-3 border-bottom pb-3 mb-4"
+      >
+        <div class="d-flex align-items-center gap-2">
+          <span
+            class="badge"
+            style="background: var(--gd-accent); color: var(--gd-accent-ink)"
+            >&nbsp;</span
+          >
+          <span class="h5 mb-0 fw-semibold">Planner MCP</span>
+        </div>
+        <div class="d-flex align-items-center gap-2" id="user-area">
+          <div
+            class="d-none align-items-center gap-2 border rounded px-2 py-1"
+            id="user-badge"
+          >
+            <span class="badge text-bg-dark" id="user-avatar">?</span>
+            <span class="small fw-semibold" id="user-name">—</span>
+            <span class="badge text-bg-secondary" id="user-role">—</span>
           </div>
-          <div id="plan-view"></div>
-          <div class="small text-muted mt-2">Done means a completed task carrying a deadline in this range. Lead time comes from task time stamps (<span class="mono">Started</span> → <span class="mono">Finished</span>); unstamped tasks never count.</div>
-          <div id="plan-chart" class="mt-3"></div>
-          <div class="label mt-3 mb-1">Lead time</div>
-          <div id="hours-chart"><div class="small text-muted">Loading…</div></div>
-          <div class="label mt-3 mb-1">Cumulative flow (derived)</div>
-          <div id="cfd-chart"><div class="small text-muted">Loading…</div></div>
-          <div class="label mt-3 mb-1">Control chart (lead time)</div>
-          <div id="control-chart"><div class="small text-muted">Loading…</div></div>
-        </div></div>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary d-none"
+            id="logout-btn"
+          >
+            Logout
+          </button>
+          <span class="badge text-bg-secondary" id="status-chip"
+            ><span class="mono" id="status-dot">•</span>
+            <span id="status-text" aria-live="polite" role="status"
+              >Loading…</span
+            ></span
+          >
+        </div>
+      </header>
+
+      <!-- Stats -->
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="label">Total tasks</div>
+              <div class="h3 mb-0 mono" id="stat-total">—</div>
+              <div class="small text-muted">across all lanes</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="label">In progress</div>
+              <div class="h3 mb-0 mono" id="stat-inprogress">—</div>
+              <div class="small text-muted">active work</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="label">QA pending</div>
+              <div class="h3 mb-0 mono" id="stat-qa">—</div>
+              <div class="small text-muted">awaiting review</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg-3">
+          <div class="card h-100">
+            <div class="card-body">
+              <div class="label">Completed</div>
+              <div class="h3 mb-0 mono" id="stat-completed">—</div>
+              <div class="small text-muted">closed tasks</div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="col-12 col-lg-4">
-        <div class="card h-100"><div class="card-body">
-          <div class="label mb-2">Deadlines</div>
-          <div id="deadline-rail"></div>
-        </div></div>
+
+      <!-- Pacing -->
+      <div class="card mb-4">
+        <div class="card-body">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <span class="label mb-0">Daily pacing</span>
+            <span class="mono" id="pacing-text">—</span>
+          </div>
+          <div
+            class="progress"
+            style="height: 6px; background: var(--gd-raised)"
+          >
+            <div
+              class="progress-bar"
+              id="gauge-bar"
+              style="width: 0%; background: var(--gd-accent)"
+            ></div>
+          </div>
+          <div class="small text-muted mt-2" id="pacing-sub">
+            Fetching status…
+          </div>
+        </div>
+      </div>
+
+      <!-- Plan cockpit -->
+      <section class="mb-4" id="plan-section">
+        <div
+          class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"
+        >
+          <span class="label mb-0">Plan</span>
+          <div class="d-flex gap-1" role="group" aria-label="Plan window">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              data-window="day"
+            >
+              Day
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              data-window="week"
+            >
+              Week
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              data-window="month"
+            >
+              Month
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="plan-save"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              id="plan-approve"
+            >
+              Approve
+            </button>
+          </div>
+        </div>
+        <div class="row g-3">
+          <div class="col-12 col-lg-8">
+            <div class="card h-100">
+              <div class="card-body">
+                <div
+                  class="d-flex justify-content-between align-items-baseline mb-2"
+                >
+                  <span class="label mb-0" id="plan-title">—</span>
+                  <span class="small text-muted mono" id="plan-totals"></span>
+                </div>
+                <div id="plan-view"></div>
+                <div class="small text-muted mt-2">
+                  Done means a completed task carrying a deadline in this range.
+                  Lead time comes from task time stamps (<span class="mono"
+                    >Started</span
+                  >
+                  → <span class="mono">Finished</span>); unstamped tasks never
+                  count.
+                </div>
+                <div id="plan-chart" class="mt-3"></div>
+                <div class="label mt-3 mb-1">Lead time</div>
+                <div id="hours-chart">
+                  <div class="small text-muted">Loading…</div>
+                </div>
+                <div class="label mt-3 mb-1">Cumulative flow (derived)</div>
+                <div id="cfd-chart">
+                  <div class="small text-muted">Loading…</div>
+                </div>
+                <div class="label mt-3 mb-1">Control chart (lead time)</div>
+                <div id="control-chart">
+                  <div class="small text-muted">Loading…</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-lg-4">
+            <div class="card h-100">
+              <div class="card-body">
+                <div class="label mb-2">Deadlines</div>
+                <div id="deadline-rail"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Project + refresh -->
+      <div class="d-flex flex-wrap align-items-end gap-2 mb-4">
+        <div>
+          <label class="form-label" for="project-select">Project</label>
+          <select
+            id="project-select"
+            class="form-select form-select-sm"
+            style="min-width: 20rem"
+          ></select>
+        </div>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
+          id="refresh-btn"
+        >
+          Refresh
+        </button>
+      </div>
+
+      <!-- Lanes -->
+      <section class="mb-4">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="label mb-0">Kanban lanes</span>
+        </div>
+        <input
+          type="search"
+          id="board-search"
+          class="form-control form-control-sm mb-3"
+          placeholder="Filter tasks by ID or title…"
+          autocomplete="off"
+          aria-label="Filter tasks"
+        />
+        <div class="d-flex justify-content-end mb-2">
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary d-none"
+            id="mine-toggle"
+            aria-pressed="false"
+          >
+            Mine only
+          </button>
+        </div>
+        <div class="row g-3" id="lanes-grid"></div>
+      </section>
+
+      <!-- Milestones -->
+      <section class="mb-4">
+        <div class="label mb-2">Milestones</div>
+        <div id="milestone-tree"></div>
+      </section>
+
+      <!-- Timeline -->
+      <section class="mb-4">
+        <div class="label mb-2">Timeline (Gregorian + Jalali)</div>
+        <div id="timeline" class="cal"></div>
+      </section>
+    </div>
+
+    <!-- Login overlay -->
+    <div
+      class="gd-overlay hidden"
+      id="login-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="login-title"
+    >
+      <div class="gd-panel gd-panel-md p-4" role="document">
+        <h2 class="h6 mb-1" id="login-title">Sign in to Planner</h2>
+        <p class="small text-muted mb-3">
+          Authentication is enabled on this server.
+        </p>
+        <form id="login-form" method="post" action="#" novalidate>
+          <div
+            class="small mb-2"
+            id="login-err"
+            role="alert"
+            style="color: var(--gd-danger); min-height: 1.2em"
+          ></div>
+          <div class="mb-2">
+            <label class="form-label" for="login-username">Username</label>
+            <input
+              type="text"
+              id="login-username"
+              name="username"
+              class="form-control form-control-sm"
+              placeholder="Username"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="login-password">Password</label>
+            <input
+              type="password"
+              id="login-password"
+              name="password"
+              class="form-control form-control-sm"
+              placeholder="Password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <div class="d-flex gap-2 justify-content-end">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="login-cancel"
+            >
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-sm btn-primary" id="login-btn">
+              Sign in
+            </button>
+          </div>
+        </form>
       </div>
     </div>
-  </section>
 
-  <!-- Project + refresh -->
-  <div class="d-flex flex-wrap align-items-end gap-2 mb-4">
-    <div>
-      <label class="form-label" for="project-select">Project</label>
-      <select id="project-select" class="form-select form-select-sm" style="min-width:20rem"></select>
-    </div>
-    <button type="button" class="btn btn-sm btn-outline-secondary" id="refresh-btn">Refresh</button>
-  </div>
-
-  <!-- Lanes -->
-  <section class="mb-4">
-    <div class="d-flex align-items-center justify-content-between mb-2">
-      <span class="label mb-0">Kanban lanes</span>
-    </div>
-    <input type="search" id="board-search" class="form-control form-control-sm mb-3" placeholder="Filter tasks by ID or title…" autocomplete="off" aria-label="Filter tasks">
-    <div class="d-flex justify-content-end mb-2"><button type="button" class="btn btn-sm btn-outline-secondary d-none" id="mine-toggle" aria-pressed="false">Mine only</button></div>
-    <div class="row g-3" id="lanes-grid"></div>
-  </section>
-
-  <!-- Milestones -->
-  <section class="mb-4">
-    <div class="label mb-2">Milestones</div>
-    <div id="milestone-tree"></div>
-  </section>
-
-  <!-- Timeline -->
-  <section class="mb-4">
-    <div class="label mb-2">Timeline (Gregorian + Jalali)</div>
-    <div id="timeline" class="cal"></div>
-  </section>
-
-</div>
-
-<!-- Login overlay -->
-<div class="gd-overlay hidden" id="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
-  <div class="gd-panel gd-panel-md p-4" role="document">
-    <h2 class="h6 mb-1" id="login-title">Sign in to Planner</h2>
-    <p class="small text-muted mb-3">Authentication is enabled on this server.</p>
-    <form id="login-form" method="post" action="#" novalidate>
-      <div class="small mb-2" id="login-err" role="alert" style="color:var(--gd-danger);min-height:1.2em"></div>
-      <div class="mb-2">
-        <label class="form-label" for="login-username">Username</label>
-        <input type="text" id="login-username" name="username" class="form-control form-control-sm"
-               placeholder="Username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      </div>
-      <div class="mb-3">
-        <label class="form-label" for="login-password">Password</label>
-        <input type="password" id="login-password" name="password" class="form-control form-control-sm"
-               placeholder="Password" autocomplete="current-password" required>
-      </div>
-      <div class="d-flex gap-2 justify-content-end">
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="login-cancel">Cancel</button>
-        <button type="submit" class="btn btn-sm btn-primary" id="login-btn">Sign in</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- Task overlay -->
-<div class="gd-overlay hidden" id="task-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
-  <div class="gd-panel gd-panel-lg" role="document">
-    <div class="d-flex align-items-start justify-content-between gap-3 p-3 border-bottom">
-      <h2 class="h6 mb-0" id="task-modal-title">Task</h2>
-      <div class="d-flex gap-2">
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="task-modal-link">Copy link</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" id="task-modal-close">Close</button>
+    <!-- Task overlay -->
+    <div
+      class="gd-overlay hidden"
+      id="task-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="task-modal-title"
+    >
+      <div class="gd-panel gd-panel-lg" role="document">
+        <div
+          class="d-flex align-items-start justify-content-between gap-3 p-3 border-bottom"
+        >
+          <h2 class="h6 mb-0" id="task-modal-title">Task</h2>
+          <div class="d-flex gap-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="task-modal-link"
+            >
+              Copy link
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="task-modal-close"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+        <div class="small text-muted px-3 pt-2 mono" id="task-modal-meta"></div>
+        <div id="task-modal-body"></div>
       </div>
     </div>
-    <div class="small text-muted px-3 pt-2 mono" id="task-modal-meta"></div>
-    <div id="task-modal-body"></div>
-  </div>
-</div>
 
-<script src="https://cdn.jsdelivr.net/npm/jalaali-js@1.2.6/dist/jalaali.min.js" integrity="sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3" crossorigin="anonymous"></script>
-<script>
-(function () {
-  // Absolute origin form only: building from location.href would leak the
-  // query string (?task=283) into the API URL (?task=283api/status hits the
-  // dashboard route and returns HTML with 200), which is exactly the
-  // "board served a page" failure on deep links.
-  const BASE_STATUS_URL = window.location.origin + '/api/status';
-  let currentProject = '';
-  // Rebuilding the project selector on every 30 s poll closed an open dropdown
-  // and lost keyboard focus, so only a real project-list change rebuilds it.
-  let lastProjectSignature = '';
-  let query = '';
-  let lastData = null;
-  let archiveOpen = false;
-  try { archiveOpen = window.localStorage.getItem('planner-archive-open') === '1'; } catch (e) { archiveOpen = false; }
-
-  const elements = {
-    total: document.getElementById('stat-total'),
-    inprogress: document.getElementById('stat-inprogress'),
-    qa: document.getElementById('stat-qa'),
-    completed: document.getElementById('stat-completed'),
-    statusChip: document.getElementById('status-chip'),
-    statusText: document.getElementById('status-text'),
-    lanesGrid: document.getElementById('lanes-grid'),
-    milestoneTree: document.getElementById('milestone-tree'),
-    timeline: document.getElementById('timeline'),
-    pacingText: document.getElementById('pacing-text'),
-    pacingSub: document.getElementById('pacing-sub'),
-    gaugeBar: document.getElementById('gauge-bar'),
-    refreshBtn: document.getElementById('refresh-btn'),
-    projectSelect: document.getElementById('project-select'),
-    search: document.getElementById('board-search'),
-    planView: document.getElementById('plan-view'),
-    planTitle: document.getElementById('plan-title'),
-    planTotals: document.getElementById('plan-totals'),
-    planChart: document.getElementById('plan-chart'),
-    hoursChart: document.getElementById('hours-chart'),
-    cfdChart: document.getElementById('cfd-chart'),
-    controlChart: document.getElementById('control-chart'),
-    deadlineRail: document.getElementById('deadline-rail'),
-    taskModal: document.getElementById('task-modal'),
-    taskModalTitle: document.getElementById('task-modal-title'),
-    taskModalMeta: document.getElementById('task-modal-meta'),
-    taskModalBody: document.getElementById('task-modal-body'),
-    taskModalClose: document.getElementById('task-modal-close'),
-    taskModalLink: document.getElementById('task-modal-link'),
-  };
-  let planWindow = 'week';
-  try { planWindow = window.localStorage.getItem('planner-plan-window') || 'week'; } catch (e) { planWindow = 'week'; }
-  let modalTaskId = '';
-  let planDays = [];
-  let planCommitted = {};
-  let mineOnly = false;
-  let currentUser = '';
-  // Deep link (?task=<id>) waits for the first successful status: only then
-  // are the project root and the auth state known, so the modal fetch can
-  // carry ?project_root= instead of failing into a dead 401 box.
-  let pendingDeepTask = null;
-  try { pendingDeepTask = new URLSearchParams(window.location.search).get('task'); } catch (e) { pendingDeepTask = null; }
-  // Task id to reopen automatically right after a successful login.
-  let pendingTaskModalId = '';
-
-  const JALALI_MONTHS = ['Farvardin', 'Ordibehesht', 'Khordad', 'Tir', 'Mordad', 'Shahrivar', 'Mehr', 'Aban', 'Azar', 'Dey', 'Bahman', 'Esfand'];
-
-  // Jalali conversion comes from jalaali-js 1.2.6 on jsDelivr (MIT), not from a
-  // hand-rolled algorithm: the previous snippet got leap years and month
-  // boundaries wrong. A missing library falls back to the Gregorian day.
-  function jalaliOf(date) {
-    if (!window.jalaali) return null;
-    return window.jalaali.toJalaali(date.getFullYear(), date.getMonth() + 1, date.getDate());
-  }
-
-  // The Gregorian day shown beside a Jalali date must come from the same
-  // local calendar components. toISOString() shifts to UTC, so in UTC+ zones
-  // the tooltip showed the previous day for the first hours after midnight.
-  function localISO(d) {
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return d.getFullYear() + '-' + month + '-' + day;
-  }
-
-  function formatJalali(d) {
-    const j = jalaliOf(d);
-    if (!j) return localISO(d);
-    return j.jd + ' ' + JALALI_MONTHS[j.jm - 1] + ' ' + j.jy;
-  }
-
-  function statusUrl() {
-    return currentProject ? BASE_STATUS_URL + '?project_root=' + encodeURIComponent(currentProject) : BASE_STATUS_URL;
-  }
-
-  // Cache-buster: API responses must never be served from an edge or browser
-  // cache entry. A poisoned HTML entry cached for one exact URL keeps matching
-  // every identical request, so each GET carries a unique timestamp.
-  function bust(url) {
-    return url + (url.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now();
-  }
-
-  // Never leave the previous project's cards on screen while a new project
-  // loads, and never keep them after a 401/403. A stale board with a new
-  // dropdown value is misleading and was the source of "wrong project" reports.
-  function clearBoard() {
-    lastData = null;
-    elements.lanesGrid.innerHTML = '<div class="text-muted small p-3">Loading…</div>';
-    elements.milestoneTree.innerHTML = '<div class="text-muted small">Loading…</div>';
-    elements.planView.innerHTML = '<div class="text-muted small">Loading…</div>';
-    // Clear every derived panel: a project switch used to keep the previous
-    // project's timeline and charts visible behind the new dropdown value.
-    elements.timeline.innerHTML = '';
-    elements.hoursChart.innerHTML = '<div class="small text-muted">Loading…</div>';
-    elements.cfdChart.innerHTML = '<div class="small text-muted">Loading…</div>';
-    elements.controlChart.innerHTML = '<div class="small text-muted">Loading…</div>';
-    elements.deadlineRail.innerHTML = '<div class="small text-muted">Loading…</div>';
-    elements.statusChip.className = 'badge text-bg-secondary';
-    elements.statusText.textContent = 'Loading…';
-  }
-
-  async function fetchStatus(retry) {
-    try {
-      const resp = await fetch(bust(statusUrl()), { cache: 'no-cache' });
-      if (resp.status === 401) {
-        clearBoard();
-        hideUserBadge();
-        showLoginModal();
-        elements.statusChip.className = 'badge text-bg-danger';
-        elements.statusText.textContent = 'Sign in required';
-        return;
-      }
-      if (resp.status === 403) {
-        clearBoard();
-        elements.statusChip.className = 'badge text-bg-danger';
-        elements.statusText.textContent = 'Access denied for this project';
-        return;
-      }
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      // Defensive parse: the edge occasionally serves an HTML page with 200
-      // for /api/* (lapsed edge login), and a poisoned cache entry can replay
-      // it for one exact URL indefinitely. Retry once (transients pass), then
-      // diagnose with the content type instead of dumping the token.
-      const contentType = resp.headers.get('content-type') || 'unknown type';
-      const text = await resp.text();
-      let data = null;
-      let parsed = false;
-      try { data = JSON.parse(text); parsed = true; } catch (e) { parsed = false; }
-      if (!parsed || /^\s*</.test(text)) {
-        if (!retry) {
-          await new Promise(function (resolve) { setTimeout(resolve, 1500); });
-          return fetchStatus(true);
-        }
-        throw new Error(/^\s*</.test(text)
-          ? 'board served a page (' + contentType + ') instead of data (edge login expired or /api/* misrouted)'
-          : 'board served invalid data (' + contentType + ')');
-      }
-      // render() reports whether the payload was usable. A 200 response can
-      // still carry {"error": "..."}; in that case keep the danger badge
-      // instead of claiming the board is healthy.
-      if (!render(data)) return;
-      elements.statusChip.className = 'badge text-bg-success';
-      elements.statusText.textContent = 'Server reachable';
-      if (pendingDeepTask) {
-        const deepId = pendingDeepTask;
-        pendingDeepTask = null;
-        openTaskModal(deepId);
-      }
-    } catch (err) {
-      elements.statusChip.className = 'badge text-bg-danger';
-      elements.statusText.textContent = 'Server unreachable: ' + err.message;
-    }
-  }
-
-  function escapeHtml(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  function render(data) {
-    if (data.error) {
-      elements.statusChip.className = 'badge text-bg-danger';
-      elements.statusText.textContent = 'Error: ' + (data.detail || data.error);
-      return false;
-    }
-    lastData = data;
-
-    const total = data.total_tasks || 0;
-    const inProgress = data.in_progress || 0;
-    const qaPending = data.qa_pending || 0;
-    const completed = data.completed || 0;
-
-    elements.total.textContent = total;
-    elements.inprogress.textContent = inProgress;
-    elements.qa.textContent = qaPending;
-    elements.completed.textContent = completed;
-
-    const today = data.today || { done: 0, target: 3, open: 0 };
-    const pct = Math.min(100, Math.round((today.done / today.target) * 100));
-    elements.pacingText.textContent = today.done + '/' + today.target;
-    elements.gaugeBar.style.width = pct + '%';
-    elements.pacingSub.textContent = qaPending > 0
-      ? qaPending + ' task(s) awaiting QA — claim paused'
-      : (today.open > 0 ? today.open + ' task(s) still open today' : 'Quota reached');
-
-    const projects = data.projects || [];
-    if (projects.length) {
-      const signature = projects.map(function (p) { return p.path + '|' + p.label; }).join('||');
-      if (signature !== lastProjectSignature) {
-        lastProjectSignature = signature;
-        elements.projectSelect.innerHTML = projects.map(p =>
-          '<option value="' + escapeHtml(p.path) + '"' + (p.path === data.project_root ? ' selected' : '') + '>' + escapeHtml(p.label) + '</option>'
-        ).join('');
-      }
-      currentProject = data.project_root || projects[0].path;
-    }
-
-    // Lanes are updated separately so typing in the search box does not
-    // rebuild milestones, the timeline, or the project selector.
-    renderLanes(data);
-
-    // Milestones
-    const tree = data.milestone_tree || {};
-    // Remember which milestone nodes the user collapsed. A full status poll
-    // used to reset every node to expanded, losing their reading position.
-    const collapsedMilestones = new Set();
-    elements.milestoneTree.querySelectorAll('.ms-node.collapsed').forEach(function (node) {
-      if (node.dataset.ms) collapsedMilestones.add(node.dataset.ms);
-    });
-    elements.milestoneTree.innerHTML = '';
-    if (!tree || Object.keys(tree).length === 0) {
-      elements.milestoneTree.innerHTML = '<div class="text-muted small">No milestones defined.</div>';
-    } else {
-      Object.entries(tree).forEach(function (entry) {
-        const ms = entry[0];
-        const items = entry[1];
-        const node = document.createElement('div');
-        node.className = 'ms-node';
-        node.dataset.ms = ms;
-        if (collapsedMilestones.has(ms)) node.classList.add('collapsed');
-        const done = items.filter(function (i) { return i.status === 'closed'; }).length;
-        node.innerHTML = '<div class="d-flex align-items-center gap-2">' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" data-arrow aria-label="Toggle milestone ' + escapeHtml(ms) + '" aria-expanded="' + (collapsedMilestones.has(ms) ? 'false' : 'true') + '">▾</button>' +
-          '<strong class="small">' + escapeHtml(ms) + '</strong>' +
-          '<span class="text-muted small mono">' + done + '/' + items.length + '</span></div>' +
-          '<div class="children mt-1">' + items.map(function (i) {
-            return '<div class="small text-muted">• ' + escapeHtml(i.title || i.name || 'untitled') + ' [' + escapeHtml(i.status || 'open') + ']</div>';
-          }).join('') + '</div>';
-        node.querySelector('[data-arrow]').addEventListener('click', function () {
-          const isCollapsed = node.classList.toggle('collapsed');
-          this.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
-          this.textContent = isCollapsed ? '▸' : '▾';
-        });
-        elements.milestoneTree.appendChild(node);
-      });
-    }
-
-    // Timeline
-    const now = new Date();
-    elements.timeline.innerHTML = '';
-    ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach(function (dn) {
-      const div = document.createElement('div');
-      div.className = 'cal-day head';
-      div.textContent = dn;
-      elements.timeline.appendChild(div);
-    });
-    const byDay = {};
-    (data.deadlines || []).forEach(function (t) {
-      (byDay[t.deadline] = byDay[t.deadline] || []).push(t);
-    });
-    for (let i = 0; i < 14; i++) {
-      const d = new Date();
-      d.setDate(now.getDate() + i);
-      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      const due = byDay[key] || [];
-      const div = document.createElement('div');
-      div.className = 'cal-day' + (i === 0 ? ' today' : '') + (due.length ? ' due' : '');
-      const j = jalaliOf(d);
-      const jalaliDay = j ? j.jd : '';
-      const monthLabel = j && j.jd === 1 ? JALALI_MONTHS[j.jm - 1] : '';
-      div.innerHTML = '<div class="cal-primary">' + (jalaliDay || d.getDate()) + '</div>' +
-        '<div class="cal-secondary">' + d.getDate() + (j ? '' : ' (G)') + '</div>' +
-        (monthLabel ? '<div class="cal-secondary">' + monthLabel + '</div>' : '') +
-        (due.length ? '<div class="cal-secondary">•' + due.length + '</div>' : '');
-      div.title = (j ? formatJalali(d) + ' · ' : '') + localISO(d) + ' — ' +
-        (due.length ? due.map(function (t) { return t.title; }).join(', ') : 'no deadlines');
-      elements.timeline.appendChild(div);
-    }
-    return true;
-  }
-
-  function renderLanes(data) {
-    const lanes = data.lanes || {};
-    elements.lanesGrid.innerHTML = '';
-    const laneOrder = ['backlog', 'in-progress', 'qa', 'completed', 'archive'];
-    const laneLabels = { backlog: 'Backlog', 'in-progress': 'In Progress', qa: 'QA / Review', completed: 'Completed', archive: 'Archive' };
-    const needle = query.trim().toLowerCase();
-    laneOrder.forEach(function (lane) {
-      const all = lanes[lane] || [];
-      const scoped = mineOnly && currentUser ? all.filter(function (t) { return t.owner === currentUser; }) : all;
-      const items = needle ? scoped.filter(function (t) { return taskMatches(t, needle); }) : scoped;
-      const isArchive = lane === 'archive';
-      const collapsed = isArchive && !archiveOpen;
-      const chipClass = { backlog: 'text-bg-secondary', 'in-progress': 'text-bg-info', qa: 'text-bg-warning', completed: 'text-bg-success', archive: 'text-bg-secondary' }[lane];
-      // Badge is the lane total, independent of the search/Mine filter;
-      // only the rendered rows are filtered.
-      const header = '<span>' + laneLabels[lane] + ' <span class="badge ' + chipClass + '">' + all.length + '</span></span>' +
-        (isArchive ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="archive-toggle" aria-expanded="' + (archiveOpen ? 'true' : 'false') + '">' + (archiveOpen ? 'Collapse' : 'Expand') + '</button>' : '');
-      const rows = items.length === 0
-        ? '<div class="text-muted small p-2">' + (needle ? 'No matches' : '—') + '</div>'
-        : items.map(function (t) {
-          return '<div class="task-row" role="button" tabindex="0" data-id="' + escapeHtml(t.id || t.name || '') + '" data-path="' + escapeHtml(t.path || '') + '">' +
-            '<span class="id">' + escapeHtml(t.id || t.name || 'task') + '</span> — ' + escapeHtml(t.title || 'untitled') +
-            (t.owner ? ' <span class="badge text-bg-secondary">' + escapeHtml(t.owner) + '</span>' : '') +
-            (t.blocked ? ' <span class="badge text-bg-danger">BLOCKED</span>' : '') +
-            (t.blocked && t.blocked_reason && t.blocked_reason !== 'none' ? ' <span class="text-muted small">' + escapeHtml(t.blocked_reason) + '</span>' : '') +
-            (t.swarm && t.swarm !== 'none' ? ' <span class="badge text-bg-warning">swarm: ' + escapeHtml(t.swarm) + '</span>' : '') +
-            (t.lane === 'in-progress' && t.started_at && isStale(t.started_at) ? ' <span class="badge text-bg-danger">STALE</span>' : '') +
-            (t.estimate_hours != null ? ' <span class="text-muted">' + escapeHtml(t.estimate_hours) + 'h</span>' : '') +
-            (t.elapsed_seconds != null ? ' <span class="text-muted mono">· lead time ' + formatDuration(t.elapsed_seconds) + '</span>' : '') +
-            '</div>';
-        }).join('');
-      const hint = isArchive && needle && items.length
-        ? '<div class="lane-hint mb-1">' + items.length + ' match(es) in Archive' + (collapsed ? ' — expand to view' : '') + '</div>'
-        : '';
-      const col = document.createElement('div');
-      col.className = 'col-12 col-md-6 col-xl';
-      col.innerHTML = '<div class="card lane-card h-100"><div class="card-header">' + header + '</div>' +
-        '<div class="card-body py-2">' + hint + '<div class="lane-list' + (collapsed ? ' hidden' : '') + '">' + rows + '</div></div></div>';
-      elements.lanesGrid.appendChild(col);
-    });
-    const toggle = document.getElementById('archive-toggle');
-    if (toggle) {
-      toggle.addEventListener('click', function () {
-        archiveOpen = !archiveOpen;
-        try { window.localStorage.setItem('planner-archive-open', archiveOpen ? '1' : '0'); } catch (e) { /* storage may be blocked */ }
-        if (lastData) renderLanes(lastData);
-      });
-    }
-  }
-
-  function taskMatches(task, needle) {
-    return ((task.id || '') + ' ' + (task.name || '') + ' ' + (task.title || '')).toLowerCase().indexOf(needle) !== -1;
-  }
-
-  // ---- Markdown renderer (self-contained) ----
-  const MAX_RENDER_LINES = 2000;
-
-  function inlineMarkdown(text) {
-    return text
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<i>$2</i>')
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, href) {
-        return (href.charAt(0) === '#' || href.charAt(0) === '/')
-          ? '<a href="' + href + '" target="_blank" rel="noopener">' + label + '</a>'
-          : label;
-      });
-  }
-
-  function renderMarkdown(source) {
-    const all = escapeHtml(source).split('\n');
-    const truncated = all.length > MAX_RENDER_LINES;
-    const body = truncated ? all.slice(0, MAX_RENDER_LINES) : all;
-    const out = [];
-    let fence = null;
-    let buffer = [];
-
-    function flushFence() {
-      if (!buffer.length) return;
-      const isDiff = fence === 'diff' || buffer.some(function (line) { return /^(\+|-{3}|\+{3}|@@)/.test(line); });
-      const html = buffer.map(function (line) {
-        if (!isDiff) return line;
-        if (/^@@/.test(line)) return '<span style="color:var(--gd-info)">' + line + '</span>';
-        if (/^\+/.test(line) && !/^\+\+\+/.test(line)) return '<span class="add">' + line + '</span>';
-        if (/^-/.test(line) && !/^---/.test(line)) return '<span class="del">' + line + '</span>';
-        return line;
-      }).join('\n');
-      out.push('<pre' + (isDiff ? ' class="diff"' : '') + '><code>' + html + '</code></pre>');
-      buffer = [];
-    }
-
-    for (let i = 0; i < body.length; i++) {
-      const line = body[i];
-      const fenceMatch = line.match(/^```([\w-]*)\s*$/);
-      if (fenceMatch) {
-        if (fence === null) { fence = fenceMatch[1] || ''; buffer = []; }
-        else { flushFence(); fence = null; }
-        continue;
-      }
-      if (fence !== null) { buffer.push(line); continue; }
-      if (!line.trim()) continue;
-      let m;
-      if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
-        out.push('<h' + m[1].length + '>' + inlineMarkdown(m[2]) + '</h' + m[1].length + '>');
-        continue;
-      }
-      if ((m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/))) {
-        out.push('<div class="todo"><input type="checkbox" disabled' + (m[1].toLowerCase() === 'x' ? ' checked' : '') + '> ' + inlineMarkdown(m[2]) + '</div>');
-        continue;
-      }
-      if ((m = line.match(/^\s*[-*]\s+(.*)$/))) { out.push('<li>' + inlineMarkdown(m[1]) + '</li>'); continue; }
-      if ((m = line.match(/^&gt;\s?(.*)$/))) { out.push('<blockquote>' + inlineMarkdown(m[1]) + '</blockquote>'); continue; }
-      if (/^\|/.test(line)) {
-        const rows = [line];
-        while (i + 1 < body.length && /^\|/.test(body[i + 1])) { i += 1; rows.push(body[i]); }
-        out.push('<pre><code>' + rows.join('\n') + '</code></pre>');
-        continue;
-      }
-      out.push('<p>' + inlineMarkdown(line) + '</p>');
-    }
-    if (fence !== null) flushFence();
-    if (truncated) out.push('<p class="truncated">truncated: showing the first ' + MAX_RENDER_LINES + ' lines</p>');
-    return out.join('\n');
-  }
-
-  function relTaskPath(absPath) {
-    if (!absPath) return '';
-    const marker = absPath.indexOf('/tasks/');
-    return marker >= 0 ? absPath.slice(marker + 1) : '';
-  }
-
-  /** Human duration from wall-clock seconds; never invent a value when it is null. */
-  function formatDuration(totalSeconds) {
-    const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    if (h > 0) return h + 'h ' + m + 'm';
-    if (m > 0) return m + 'm';
-    return secs + 's';
-  }
-
-  function isStale(startedAt) {
-    if (!startedAt) return false;
-    const start = new Date(startedAt);
-    if (isNaN(start.getTime())) return false;
-    const now = new Date();
-    let businessDays = 0;
-    const current = new Date(start);
-    while (current < now) {
-      current.setDate(current.getDate() + 1);
-      const day = current.getDay();
-      if (day !== 0 && day !== 6) {
-        businessDays += 1;
-        if (businessDays >= 3) return true;
-      }
-    }
-    return false;
-  }
-
-  function openTaskModal(id, absPath) {
-    modalTaskId = id || '';
-    const params = new URLSearchParams();
-    const rel = relTaskPath(absPath);
-    if (rel) params.set('path', rel);
-    else if (id) params.set('id', id);
-    if (currentProject) params.set('project_root', currentProject);
-    elements.taskModalTitle.textContent = id ? 'Task ' + id : 'Task';
-    elements.taskModalMeta.textContent = 'Loading…';
-    elements.taskModalBody.innerHTML = '<p class="text-muted small">Loading…</p>';
-    openDialog(elements.taskModal);
-    elements.taskModalClose.focus();
-    fetch(bust('/api/task?' + params.toString()), { cache: 'no-cache' })
-      .then(async function (resp) {
-        if (resp.status === 401) {
-          // Not signed in (typical for a fresh ?task= link): show login and
-          // reopen this task automatically after a successful sign-in.
-          pendingTaskModalId = id || '';
-          showLoginModal();
-          elements.taskModalMeta.textContent = 'Sign in required';
-          elements.taskModalBody.innerHTML = '<p class="text-muted small">Sign in, then the task opens automatically.</p>';
-          return;
-        }
-        const payload = await resp.json().catch(function () { return {}; });
-        if (!resp.ok) {
-          elements.taskModalMeta.textContent = 'Error ' + resp.status;
-          elements.taskModalBody.innerHTML = '<p class="truncated">' + escapeHtml(payload.error || 'request failed') + '</p>';
-          return;
-        }
-        elements.taskModalTitle.textContent = payload.title || 'Task ' + (payload.id || '');
-        elements.taskModalMeta.textContent = '#' + (payload.id || '?') + ' · ' + (payload.lane || 'unknown lane') + ' · ' + (relTaskPath(payload.path) || payload.path || '') +
-          (payload.elapsed_seconds != null ? ' · lead time ' + formatDuration(payload.elapsed_seconds) : '');
-        elements.taskModalBody.innerHTML = renderMarkdown(payload.markdown || '');
-        elements.taskModalBody.scrollTop = 0;
-      })
-      .catch(function (err) {
-        elements.taskModalMeta.textContent = 'Network error';
-        elements.taskModalBody.innerHTML = '<p class="truncated">' + escapeHtml(err.message) + '</p>';
-      });
-  }
-
-  // Dialog focus management: keep Tab inside the open dialog and return focus
-  // to the control that opened it, so keyboard users are not stranded on the
-  // board behind the overlay.
-  let modalReturnFocus = null;
-
-  function trapDialogFocus(event, dialog) {
-    const focusable = dialog.querySelectorAll(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
-  function openDialog(dialog) {
-    modalReturnFocus = document.activeElement;
-    dialog.classList.remove('hidden');
-  }
-
-  function closeDialog(dialog) {
-    dialog.classList.add('hidden');
-    if (modalReturnFocus && typeof modalReturnFocus.focus === 'function') modalReturnFocus.focus();
-    modalReturnFocus = null;
-  }
-
-  function closeTaskModal() { closeDialog(elements.taskModal); }
-
-  elements.lanesGrid.addEventListener('click', function (event) {
-    const row = event.target.closest('.task-row');
-    if (row) openTaskModal(row.dataset.id, row.dataset.path);
-  });
-  elements.lanesGrid.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const row = event.target.closest('.task-row');
-    if (!row) return;
-    event.preventDefault();
-    openTaskModal(row.dataset.id, row.dataset.path);
-  });
-  elements.taskModalClose.addEventListener('click', closeTaskModal);
-  elements.taskModalLink.addEventListener('click', function () {
-    if (!modalTaskId) return;
-    const url = window.location.origin + window.location.pathname + '?task=' + encodeURIComponent(modalTaskId);
-    navigator.clipboard.writeText(url).then(function () {
-      elements.taskModalLink.textContent = 'Copied';
-      setTimeout(function () { elements.taskModalLink.textContent = 'Copy link'; }, 1500);
-    }).catch(function () { elements.taskModalLink.textContent = 'Copy failed'; });
-  });
-  elements.taskModal.addEventListener('click', function (event) {
-    if (event.target === elements.taskModal) closeTaskModal();
-  });
-  document.addEventListener('keydown', function (event) {
-    const openDialog = !elements.taskModal.classList.contains('hidden')
-      ? elements.taskModal
-      : (!auth.modal.classList.contains('hidden') ? auth.modal : null);
-    if (!openDialog) return;
-    if (event.key === 'Escape') {
-      if (openDialog === elements.taskModal) closeTaskModal();
-      else hideLoginModal();
-      return;
-    }
-    if (event.key === 'Tab') trapDialogFocus(event, openDialog);
-  });
-  elements.search.addEventListener('input', function () {
-    query = elements.search.value;
-    // Only the lanes change; rebuilding the whole board here used to collapse
-    // milestones and close an open project selector on every keystroke.
-    if (lastData) renderLanes(lastData);
-  });
-
-  const mineToggle = document.getElementById('mine-toggle');
-  if (mineToggle) {
-    mineToggle.addEventListener('click', function () {
-      mineOnly = !mineOnly;
-      mineToggle.setAttribute('aria-pressed', mineOnly ? 'true' : 'false');
-      mineToggle.className = 'btn btn-sm ' + (mineOnly ? 'btn-primary' : 'btn-outline-secondary');
-      if (lastData) renderLanes(lastData);
-    });
-  }
-
-  // ---- Plan cockpit ----
-  const WINDOW_LABELS = { day: 'Today', week: 'This week', month: 'This month' };
-
-  function planUrl() {
-    const params = new URLSearchParams({ window: planWindow });
-    if (currentProject) params.set('project_root', currentProject);
-    return bust('/api/plan?' + params.toString());
-  }
-
-  async function fetchPlan() {
-    try {
-      const resp = await fetch(planUrl(), { cache: 'no-cache' });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      renderPlan(await resp.json());
-    } catch (err) {
-      elements.planTitle.textContent = 'Plan unavailable';
-      elements.planTotals.textContent = '';
-    }
-  }
-
-  function laneChip(lane) {
-    const cls = { backlog: 'text-bg-secondary', 'in-progress': 'text-bg-info', qa: 'text-bg-warning', completed: 'text-bg-success' }[lane] || 'text-bg-secondary';
-    return '<span class="badge ' + cls + '">' + escapeHtml(lane || '?') + '</span>';
-  }
-
-  function planTaskRow(t) {
-    const committed = planCommitted[t.id];
-    const options = ['<option value="">—</option>'].concat(
-      planDays.map(function (d) {
-        const sel = committed === d ? ' selected' : '';
-        return '<option value="' + d + '"' + sel + '>' + d.slice(5) + '</option>';
-      })
-    ).join('');
-    return '<div class="d-flex align-items-center gap-2 border-bottom py-1">' +
-      '<div class="task-row flex-grow-1 border-0 py-0" role="button" tabindex="0" data-id="' + escapeHtml(t.id || '') + '" data-path="' + escapeHtml(t.path || '') + '">' +
-      laneChip(t.lane) + ' <span class="id">' + escapeHtml(t.id || '') + '</span> — ' + escapeHtml(t.title || '') +
-      (t.estimate_hours != null ? ' <span class="text-muted">' + escapeHtml(t.estimate_hours) + 'h</span>' : '') +
-      (committed ? ' <span class="badge text-bg-success">committed</span>' : '') + '</div>' +
-      '<select class="form-select form-select-sm" style="width:8.5rem" data-assign="' + escapeHtml(t.id || '') + '" aria-label="Set deadline for task ' + escapeHtml(t.id || '') + '">' + options + '</select>' +
-      '</div>';
-  }
-
-  function renderPlanChart(trend) {
-    if (!trend || !trend.length) { elements.planChart.innerHTML = ''; return; }
-    const max = Math.max(1, ...trend.map(function (d) { return d.open + d.in_progress + d.done; }));
-    const width = 100 / trend.length;
-    const bars = trend.map(function (d, i) {
-      const total = d.open + d.in_progress + d.done;
-      const h = total === 0 ? 1 : Math.round((total / max) * 46);
-      const x = i * width;
-      let y = 50;
-      const parts = [];
-      [['var(--gd-accent)', d.open], ['var(--gd-info)', d.in_progress], ['var(--gd-success)', d.done]].forEach(function (seg) {
-        const segH = total === 0 ? 0 : Math.round((seg[1] / total) * h);
-        if (segH > 0) { y -= segH; parts.push('<rect x="' + x + '" y="' + y + '" width="' + (width * 0.62) + '" height="' + segH + '" fill="' + seg[0] + '"></rect>'); }
-      });
-      return parts.join('');
-    }).join('');
-    elements.planChart.innerHTML = '<svg viewBox="0 0 100 54" width="100%" height="64" role="img" aria-label="14-day load">' +
-      '<line x1="0" y1="50" x2="100" y2="50" stroke="var(--gd-border)" stroke-width="0.4"></line>' + bars + '</svg>' +
-      '<div class="d-flex justify-content-between small text-muted mt-1"><span>' + trend[0].date.slice(5) + '</span><span>open / in progress / done</span><span>' + trend[trend.length - 1].date.slice(5) + '</span></div>';
-  }
-
-  function hoursUrl() {
-    const params = new URLSearchParams();
-    if (currentProject) params.set('project_root', currentProject);
-    const query = params.toString();
-    return bust('/api/hours' + (query ? '?' + query : ''));
-  }
-
-  async function fetchHours() {
-    if (!elements.hoursChart) return;
-    try {
-      const resp = await fetch(hoursUrl(), { cache: 'no-cache' });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      renderHours(await resp.json());
-    } catch (err) {
-      elements.hoursChart.innerHTML = '<div class="small text-muted">Hours unavailable.</div>';
-    }
-  }
-
-  function renderHours(data) {
-    const days = data.days || [];
-    const weeks = data.weeks || [];
-    if (!days.length && !weeks.length) {
-      elements.hoursChart.innerHTML = '<div class="small text-muted">No stamped tasks yet.</div>';
-      return;
-    }
-    const max = Math.max(0.5, ...days.map(function (d) { return d.measured_hours || 0; }));
-    const width = 100 / Math.max(1, days.length);
-    const bars = days.map(function (d, i) {
-      const h = Math.round(((d.measured_hours || 0) / max) * 46);
-      if (h <= 0) return '';
-      const x = i * width;
-      return '<rect x="' + x + '" y="' + (50 - h) + '" width="' + (width * 0.62) + '" height="' + h + '" fill="var(--gd-accent)"><title>' +
-        d.date.slice(5) + ': ' + d.measured_hours + 'h · ' + d.done + ' done</title></rect>';
-    }).join('');
-    const weekLine = weeks.filter(function (w) { return (w.done || 0) > 0; }).map(function (w) {
-      return '<span class="mono">' + w.start.slice(5) + '→' + w.end.slice(5) + ' ' + w.measured_hours + 'h</span>';
-    }).join(' · ') || '<span class="text-muted">no finished tasks in range</span>';
-    elements.hoursChart.innerHTML = '<svg viewBox="0 0 100 54" width="100%" height="64" role="img" aria-label="Lead time, last 14 days">' +
-      '<line x1="0" y1="50" x2="100" y2="50" stroke="var(--gd-border)" stroke-width="0.4"></line>' + bars + '</svg>' +
-      '<div class="d-flex justify-content-between small text-muted mt-1"><span>' + (days.length ? days[0].date.slice(5) : '') + '</span><span>lead time h/day</span><span>' + (days.length ? days[days.length - 1].date.slice(5) : '') + '</span></div>' +
-      '<div class="small mt-1"><span class="text-muted">Weeks: </span>' + weekLine + '</div>';
-  }
-
-  function renderCFD(series) {
-    const el = elements.cfdChart;
-    if (!el) return;
-    if (!series || !series.length) { el.innerHTML = '<div class="small text-muted">No flow data available.</div>'; return; }
-    const lanes = ['backlog', 'in_progress', 'qa', 'completed', 'archive'];
-    const colors = { backlog: '#8C99AB', in_progress: '#7DD3FC', qa: '#FBBF24', completed: '#34D399', archive: '#5EEAD4' };
-    const width = 720, height = 240, pad = 32;
-    const innerW = width - pad * 2, innerH = height - pad * 2;
-    const cumulative = series.map(function (p) {
-      let t = 0; const v = {};
-      lanes.forEach(function (l) { t += Number(p[l] || 0); v[l] = t; });
-      return v;
-    });
-    const maxT = Math.max(1, ...cumulative.map(function (c) { return c[lanes[lanes.length - 1]]; }));
-    const xAt = function (i) { return series.length === 1 ? pad + innerW / 2 : pad + (i / (series.length - 1)) * innerW; };
-    const yAt = function (v) { return height - pad - (v / maxT) * innerH; };
-    let markup = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" height="240" role="img" aria-label="Cumulative flow diagram">' +
-      '<line x1="' + pad + '" y1="' + (height - pad) + '" x2="' + (width - pad) + '" y2="' + (height - pad) + '" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
-      '<line x1="' + pad + '" y1="' + pad + '" x2="' + pad + '" y2="' + (height - pad) + '" stroke="var(--gd-border)" stroke-width="0.4"></line>';
-    for (let li = 0; li < lanes.length; li++) {
-      const lane = lanes[li];
-      const prev = li > 0 ? lanes[li - 1] : null;
-      const top = series.map(function (p, i) { return xAt(i) + ',' + yAt(cumulative[i][lane]); }).join(' ');
-      const bot = series.map(function (p, i) { return xAt(i) + ',' + yAt(prev ? cumulative[i][prev] : 0); }).reverse().join(' ');
-      markup += '<polygon points="' + top + ' ' + bot + '" fill="' + colors[lane] + '" fill-opacity="0.35" stroke="' + colors[lane] + '" stroke-width="1"></polygon>';
-    }
-    markup += '<text x="' + pad + '" y="' + (pad - 6) + '" fill="var(--gd-muted)" font-size="10">' + maxT + '</text>';
-    markup += '<text x="' + pad + '" y="' + (height - pad + 14) + '" fill="var(--gd-muted)" font-size="10">' + series[0].date.slice(5) + '</text>';
-    markup += '<text x="' + (width - pad) + '" y="' + (height - pad + 14) + '" fill="var(--gd-muted)" font-size="10" text-anchor="end">' + series[series.length - 1].date.slice(5) + '</text>';
-    lanes.forEach(function (lane, i) {
-      const x = width - pad + 6; const y = pad + i * 14;
-      markup += '<rect x="' + x + '" y="' + y + '" width="8" height="8" fill="' + colors[lane] + '" fill-opacity="0.6"></rect>';
-      markup += '<text x="' + (x + 12) + '" y="' + (y + 8) + '" fill="var(--gd-fg)" font-size="9">' + lane.replace('_', ' ') + '</text>';
-    });
-    markup += '</svg>';
-    el.innerHTML = markup;
-  }
-
-  async function loadCFD() {
-    try {
-      const res = await fetch(window.location.origin + '/api/cfd?days=30' + (currentProject ? '&project_root=' + encodeURIComponent(currentProject) : ''));
-      if (!res.ok) { elements.cfdChart.innerHTML = '<div class="small text-muted">CFD unavailable.</div>'; return; }
-      const data = await res.json();
-      renderCFD(data.series || []);
-    } catch (e) { elements.cfdChart.innerHTML = '<div class="small text-muted">CFD unavailable.</div>'; }
-  }
-
-  function renderControlChart(data) {
-    const el = elements.controlChart;
-    if (!el) return;
-    const points = data.points || [];
-    if (!points.length || data.average == null) {
-      el.innerHTML = '<div class="small text-muted">No completed tasks with a lead time.</div>';
-      return;
-    }
-    const width = 720, height = 260, pad = 40;
-    const innerW = width - pad * 2, innerH = height - pad * 2;
-    const maxHours = Math.max(1, data.p95 || 0, data.average, ...points.map(function (p) { return p.cycle_hours; }));
-    const xAt = function (i) { return points.length === 1 ? pad + innerW / 2 : pad + (i / (points.length - 1)) * innerW; };
-    const yAt = function (value) { return height - pad - (value / maxHours) * innerH; };
-    const lineAt = function (value, color, label) {
-      if (value == null) return '';
-      const y = yAt(value);
-      return '<line x1="' + pad + '" y1="' + y + '" x2="' + (width - pad) + '" y2="' + y + '" stroke="' + color + '" stroke-width="1.2" stroke-dasharray="4 4"></line>' +
-        '<text x="' + (width - pad + 4) + '" y="' + (y + 4) + '" fill="' + color + '" font-size="10">' + label + ' ' + value + 'h</text>';
-    };
-    let markup = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="100%" height="260" role="img" aria-label="Control chart">' +
-      '<line x1="' + pad + '" y1="' + (height - pad) + '" x2="' + (width - pad) + '" y2="' + (height - pad) + '" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
-      '<line x1="' + pad + '" y1="' + pad + '" x2="' + pad + '" y2="' + (height - pad) + '" stroke="var(--gd-border)" stroke-width="0.4"></line>';
-    points.forEach(function (point, index) {
-      markup += '<circle cx="' + xAt(index) + '" cy="' + yAt(point.cycle_hours) + '" r="3.5" fill="var(--gd-info)" fill-opacity="0.8"><title>' + escapeHtml(point.id || '') + ': ' + point.cycle_hours + 'h</title></circle>';
-    });
-    markup += lineAt(data.average, 'var(--gd-fg)', 'avg');
-    markup += lineAt(data.p50, 'var(--gd-success)', 'p50');
-    markup += lineAt(data.p85, 'var(--gd-warning)', 'p85');
-    markup += lineAt(data.p95, 'var(--gd-danger)', 'p95');
-    markup += '<text x="' + pad + '" y="' + (pad - 6) + '" fill="var(--gd-muted)" font-size="10">' + maxHours.toFixed(1) + 'h</text>';
-    markup += '</svg>';
-    el.innerHTML = markup;
-  }
-
-  async function loadControlChart() {
-    try {
-      const res = await fetch(window.location.origin + '/api/control-chart' + (currentProject ? '?project_root=' + encodeURIComponent(currentProject) : ''));
-      if (!res.ok) { elements.controlChart.innerHTML = '<div class="small text-muted">Control chart unavailable.</div>'; return; }
-      const data = await res.json();
-      renderControlChart(data);
-    } catch (e) { elements.controlChart.innerHTML = '<div class="small text-muted">Control chart unavailable.</div>'; }
-  }
-
-  function renderDeadlineRail(alerts) {
-    const groups = [['Overdue', alerts.overdue || [], 'var(--gd-danger)'], ['Today', alerts.today || [], 'var(--gd-warning)'], ['Next 3 days', alerts.soon || [], 'var(--gd-info)']];
-    const total = groups.reduce(function (sum, g) { return sum + g[1].length; }, 0);
-    if (total === 0) { elements.deadlineRail.innerHTML = '<div class="small text-muted">No deadlines in range.</div>'; return; }
-    elements.deadlineRail.innerHTML = groups.map(function (g) {
-      if (!g[1].length) return '';
-      return '<div class="mb-2"><div class="small fw-semibold" style="color:' + g[2] + '">' + g[0] + ' · ' + g[1].length + '</div>' +
-        g[1].slice(0, 5).map(planTaskRow).join('') + '</div>';
-    }).join('');
-  }
-
-  function renderPlan(data) {
-    const days = data.days || [];
-    planDays = days.map(function (d) { return d.date; });
-    planCommitted = (data.plan && data.plan.deadline_edits) || {};
-    const first = days.length ? days[0].date : '';
-    const last = days.length ? days[days.length - 1].date : '';
-    elements.planTitle.textContent = WINDOW_LABELS[data.window] + (first ? ' · ' + first.slice(5) + ' → ' + last.slice(5) : '');
-    const t = data.totals || {};
-    elements.planTotals.textContent = 'open ' + (t.open || 0) + ' · in-progress ' + (t.in_progress || 0) + ' · done ' + (t.done || 0) + ' · ' + (t.estimate_hours || 0) + 'h / ' + (t.capacity_hours || 0) + 'h';
-
-    let html = '';
-    if (data.window === 'day') {
-      const bucket = days[0] || { tasks: [] };
-      const open = bucket.tasks.filter(function (t) { return t.lane !== 'completed'; });
-      const done = bucket.tasks.filter(function (t) { return t.lane === 'completed'; });
-      html = (open.length ? '<div class="label mb-1">To do · ' + open.length + '</div>' + open.map(planTaskRow).join('') : '') +
-        (done.length ? '<div class="label mt-2 mb-1">Done · ' + done.length + '</div>' + done.map(planTaskRow).join('') : '') ||
-        '<div class="small text-muted">Nothing scheduled for today.</div>';
-    } else if (data.window === 'week') {
-      const w = (data.weeks || [])[0] || { remaining_hours: 0, estimate_hours: 0, capacity_hours: 0 };
-      const cap = w.capacity_hours || 0;
-      const estimate = w.estimate_hours || 0;
-      const remaining = w.remaining_hours == null ? cap - estimate : w.remaining_hours;
-      const over = Math.max(0, -remaining);
-      // A negative "left" value read as a bug rather than an overrun. Show
-      // zero remaining plus an explicit overrun and colour the bar as an alert.
-      const capLabel = over > 0
-        ? estimate + 'h of ' + cap + 'h · 0h left · ' + over + 'h over'
-        : estimate + 'h of ' + cap + 'h · ' + Math.max(0, remaining) + 'h left';
-      const barColor = over > 0 ? 'var(--gd-danger)' : 'var(--gd-accent)';
-      html = '<div class="d-flex justify-content-between small mb-2"><span class="text-muted">Capacity</span><span class="mono">' +
-        capLabel + '</span></div>' +
-        '<div class="progress mb-2" style="height:6px;background:var(--gd-raised)"><div class="progress-bar" style="width:' +
-        (cap > 0 ? Math.min(100, Math.round(estimate / cap * 100)) : (estimate > 0 ? 100 : 0)) + '%;background:' + barColor + '"></div></div>' +
-        days.map(function (d) {
-          return '<div class="d-flex justify-content-between align-items-center border-bottom py-1 small gap-2"><span>' + d.date.slice(5) + '</span>' +
-            '<span class="mono text-muted">' + d.open + ' open · ' + d.in_progress + ' wip · ' + d.done + ' done · ' + (d.estimate_hours || 0) + 'h</span>' +
-            '<input type="number" min="0" step="0.5" class="form-control form-control-sm" style="width:5.5rem" data-cap="' + d.date + '" value="' +
-            (((data.plan || {}).capacity_by_day || {})[d.date] ?? '') + '" aria-label="Capacity ' + d.date + '"></div>';
-        }).join('');
-    } else {
-      html = (data.weeks || []).map(function (w) {
-        return '<div class="d-flex justify-content-between border-bottom py-1 small"><span class="mono">' + w.label + '</span>' +
-          '<span class="mono text-muted">' + w.open + ' open · ' + w.done + ' done · ' + (w.estimate_hours || 0) + 'h</span></div>';
-      }).join('');
-    }
-    elements.planView.innerHTML = html;
-    renderPlanChart(data.trend);
-    renderDeadlineRail(data.alerts || {});
-
-    const rowHandler = function (event) {
-      const row = event.target.closest('.task-row');
-      if (row) openTaskModal(row.dataset.id, row.dataset.path);
-    };
-    elements.planView.onclick = rowHandler;
-    elements.deadlineRail.onclick = rowHandler;
-  }
-
-  document.querySelectorAll('[data-window]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      planWindow = btn.dataset.window;
-      try { window.localStorage.setItem('planner-plan-window', planWindow); } catch (e) { /* storage blocked */ }
-      document.querySelectorAll('[data-window]').forEach(function (b) {
-        b.className = 'btn btn-sm ' + (b.dataset.window === planWindow ? 'btn-primary' : 'btn-outline-secondary');
-      });
-      fetchPlan();
-    });
-  });
-
-  function savePlan(approved) {
-    const deadline_edits = {};
-    document.querySelectorAll('[data-assign]').forEach(function (el) {
-      if (el.value) deadline_edits[el.dataset.assign] = el.value;
-    });
-    const capacity_by_day = {};
-    document.querySelectorAll('[data-cap]').forEach(function (el) {
-      if (el.value !== '') capacity_by_day[el.dataset.cap] = parseFloat(el.value);
-    });
-    fetch('/api/plan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // Carry the selected project so the server never falls back to its
-      // default root and silently writes this edit into another project.
-      body: JSON.stringify({ project_root: currentProject, deadline_edits: deadline_edits, capacity_by_day: capacity_by_day, approved: !!approved }),
-    }).then(function (resp) { return resp.json().then(function (body) { return { ok: resp.ok, body: body }; }); })
-      .then(function (res) {
-        elements.planTotals.textContent = res.ok ? (approved ? 'Plan approved' : 'Plan saved') : 'Save failed: ' + (res.body.error || 'error');
-        if (res.ok) fetchPlan();
-      })
-      .catch(function () { elements.planTotals.textContent = 'Save failed'; });
-  }
-
-  document.getElementById('plan-save').addEventListener('click', function () { savePlan(false); });
-  document.getElementById('plan-approve').addEventListener('click', function () { savePlan(true); });
-
-  elements.refreshBtn.addEventListener('click', function () {
-    elements.refreshBtn.textContent = '…';
-    fetchStatus().then(function () { elements.refreshBtn.textContent = 'Refresh'; });
-  });
-
-  elements.projectSelect.addEventListener('change', function () {
-    currentProject = elements.projectSelect.value;
-    clearBoard();
-    // Match refreshAll so no panel is left showing the previous project.
-    fetchStatus();
-    fetchPlan();
-    fetchHours();
-    loadCFD();
-    loadControlChart();
-  });
-
-  // ---- Auth ----
-  const auth = {
-    modal: document.getElementById('login-modal'),
-    err: document.getElementById('login-err'),
-    username: document.getElementById('login-username'),
-    password: document.getElementById('login-password'),
-    loginBtn: document.getElementById('login-btn'),
-    cancelBtn: document.getElementById('login-cancel'),
-    logoutBtn: document.getElementById('logout-btn'),
-    userBadge: document.getElementById('user-badge'),
-    userName: document.getElementById('user-name'),
-    userRole: document.getElementById('user-role'),
-    userAvatar: document.getElementById('user-avatar'),
-  };
-
-  function showLoginModal() {
-    openDialog(auth.modal);
-    auth.err.textContent = '';
-    auth.username.value = '';
-    auth.password.value = '';
-    auth.username.focus();
-  }
-  function hideLoginModal() { closeDialog(auth.modal); }
-
-  function showUserBadge(username, role) {
-    currentUser = username || '';
-    auth.userBadge.classList.remove('d-none');
-    auth.userBadge.classList.add('d-flex');
-    auth.logoutBtn.classList.remove('d-none');
-    auth.userName.textContent = username;
-    auth.userRole.textContent = role;
-    auth.userRole.className = 'badge ' + (role === 'admin' ? 'text-bg-info' : 'text-bg-secondary');
-    auth.userAvatar.textContent = (username || '?').charAt(0).toUpperCase();
-    // "Mine only" has no meaning without a signed-in user.
-    const toggle = document.getElementById('mine-toggle');
-    if (toggle) toggle.classList.remove('d-none');
-  }
-
-  function hideUserBadge() {
-    auth.userBadge.classList.add('d-none');
-    auth.userBadge.classList.remove('d-flex');
-    auth.logoutBtn.classList.add('d-none');
-    // Session expiry previously left currentUser set, so Mine only kept
-    // filtering by a user who was no longer signed in.
-    currentUser = '';
-    mineOnly = false;
-    const toggle = document.getElementById('mine-toggle');
-    if (toggle) {
-      toggle.classList.add('d-none');
-      toggle.setAttribute('aria-pressed', 'false');
-      toggle.className = 'btn btn-sm btn-outline-secondary d-none';
-    }
-    if (lastData) renderLanes(lastData);
-  }
-
-  async function login() {
-    auth.err.textContent = '';
-    auth.loginBtn.disabled = true;
-    auth.loginBtn.textContent = '…';
-    try {
-      const resp = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: auth.username.value.trim(), password: auth.password.value }),
-      });
-      if (!resp.ok) {
-        let message = 'HTTP ' + resp.status;
+    <script
+      src="https://cdn.jsdelivr.net/npm/jalaali-js@1.2.6/dist/jalaali.min.js"
+      integrity="sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+      (function () {
+        // Absolute origin form only: building from location.href would leak the
+        // query string (?task=283) into the API URL (?task=283api/status hits the
+        // dashboard route and returns HTML with 200), which is exactly the
+        // "board served a page" failure on deep links.
+        const BASE_STATUS_URL = window.location.origin + "/api/status";
+        let currentProject = "";
+        // Rebuilding the project selector on every 30 s poll closed an open dropdown
+        // and lost keyboard focus, so only a real project-list change rebuilds it.
+        let lastProjectSignature = "";
+        let query = "";
+        let lastData = null;
+        let archiveOpen = false;
         try {
-          const errBody = await resp.json();
-          if (errBody && errBody.error) message = errBody.error;
-        } catch (e) { /* non-JSON error body */ }
-        auth.err.textContent = message;
-        return;
-      }
-      const data = await resp.json();
-      // Success is signalled by ``ok``; the session token stays in the
-      // HttpOnly cookie and is never exposed to page JavaScript.
-      if (data.ok) {
-        hideLoginModal();
-        showUserBadge(data.username, data.role);
-        currentProject = '';
-        refreshAll().then(function () {
-          if (pendingTaskModalId) {
-            const retryId = pendingTaskModalId;
-            pendingTaskModalId = '';
-            openTaskModal(retryId);
+          archiveOpen =
+            window.localStorage.getItem("planner-archive-open") === "1";
+        } catch (e) {
+          archiveOpen = false;
+        }
+
+        const elements = {
+          total: document.getElementById("stat-total"),
+          inprogress: document.getElementById("stat-inprogress"),
+          qa: document.getElementById("stat-qa"),
+          completed: document.getElementById("stat-completed"),
+          statusChip: document.getElementById("status-chip"),
+          statusText: document.getElementById("status-text"),
+          lanesGrid: document.getElementById("lanes-grid"),
+          milestoneTree: document.getElementById("milestone-tree"),
+          timeline: document.getElementById("timeline"),
+          pacingText: document.getElementById("pacing-text"),
+          pacingSub: document.getElementById("pacing-sub"),
+          gaugeBar: document.getElementById("gauge-bar"),
+          refreshBtn: document.getElementById("refresh-btn"),
+          projectSelect: document.getElementById("project-select"),
+          search: document.getElementById("board-search"),
+          planView: document.getElementById("plan-view"),
+          planTitle: document.getElementById("plan-title"),
+          planTotals: document.getElementById("plan-totals"),
+          planChart: document.getElementById("plan-chart"),
+          hoursChart: document.getElementById("hours-chart"),
+          cfdChart: document.getElementById("cfd-chart"),
+          controlChart: document.getElementById("control-chart"),
+          deadlineRail: document.getElementById("deadline-rail"),
+          taskModal: document.getElementById("task-modal"),
+          taskModalTitle: document.getElementById("task-modal-title"),
+          taskModalMeta: document.getElementById("task-modal-meta"),
+          taskModalBody: document.getElementById("task-modal-body"),
+          taskModalClose: document.getElementById("task-modal-close"),
+          taskModalLink: document.getElementById("task-modal-link"),
+        };
+        let planWindow = "week";
+        try {
+          planWindow =
+            window.localStorage.getItem("planner-plan-window") || "week";
+        } catch (e) {
+          planWindow = "week";
+        }
+        let modalTaskId = "";
+        let planDays = [];
+        let planCommitted = {};
+        let mineOnly = false;
+        let currentUser = "";
+        // Deep link (?task=<id>) waits for the first successful status: only then
+        // are the project root and the auth state known, so the modal fetch can
+        // carry ?project_root= instead of failing into a dead 401 box.
+        let pendingDeepTask = null;
+        try {
+          pendingDeepTask = new URLSearchParams(window.location.search).get(
+            "task",
+          );
+        } catch (e) {
+          pendingDeepTask = null;
+        }
+        // Task id to reopen automatically right after a successful login.
+        let pendingTaskModalId = "";
+
+        const JALALI_MONTHS = [
+          "Farvardin",
+          "Ordibehesht",
+          "Khordad",
+          "Tir",
+          "Mordad",
+          "Shahrivar",
+          "Mehr",
+          "Aban",
+          "Azar",
+          "Dey",
+          "Bahman",
+          "Esfand",
+        ];
+
+        // Jalali conversion comes from jalaali-js 1.2.6 on jsDelivr (MIT), not from a
+        // hand-rolled algorithm: the previous snippet got leap years and month
+        // boundaries wrong. A missing library falls back to the Gregorian day.
+        function jalaliOf(date) {
+          if (!window.jalaali) return null;
+          return window.jalaali.toJalaali(
+            date.getFullYear(),
+            date.getMonth() + 1,
+            date.getDate(),
+          );
+        }
+
+        // The Gregorian day shown beside a Jalali date must come from the same
+        // local calendar components. toISOString() shifts to UTC, so in UTC+ zones
+        // the tooltip showed the previous day for the first hours after midnight.
+        function localISO(d) {
+          const month = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          return d.getFullYear() + "-" + month + "-" + day;
+        }
+
+        function formatJalali(d) {
+          const j = jalaliOf(d);
+          if (!j) return localISO(d);
+          return j.jd + " " + JALALI_MONTHS[j.jm - 1] + " " + j.jy;
+        }
+
+        function statusUrl() {
+          return currentProject
+            ? BASE_STATUS_URL +
+                "?project_root=" +
+                encodeURIComponent(currentProject)
+            : BASE_STATUS_URL;
+        }
+
+        // Cache-buster: API responses must never be served from an edge or browser
+        // cache entry. A poisoned HTML entry cached for one exact URL keeps matching
+        // every identical request, so each GET carries a unique timestamp.
+        function bust(url) {
+          return url + (url.indexOf("?") >= 0 ? "&" : "?") + "_t=" + Date.now();
+        }
+
+        // Never leave the previous project's cards on screen while a new project
+        // loads, and never keep them after a 401/403. A stale board with a new
+        // dropdown value is misleading and was the source of "wrong project" reports.
+        function clearBoard() {
+          lastData = null;
+          elements.lanesGrid.innerHTML =
+            '<div class="text-muted small p-3">Loading…</div>';
+          elements.milestoneTree.innerHTML =
+            '<div class="text-muted small">Loading…</div>';
+          elements.planView.innerHTML =
+            '<div class="text-muted small">Loading…</div>';
+          // Clear every derived panel: a project switch used to keep the previous
+          // project's timeline and charts visible behind the new dropdown value.
+          elements.timeline.innerHTML = "";
+          elements.hoursChart.innerHTML =
+            '<div class="small text-muted">Loading…</div>';
+          elements.cfdChart.innerHTML =
+            '<div class="small text-muted">Loading…</div>';
+          elements.controlChart.innerHTML =
+            '<div class="small text-muted">Loading…</div>';
+          elements.deadlineRail.innerHTML =
+            '<div class="small text-muted">Loading…</div>';
+          elements.statusChip.className = "badge text-bg-secondary";
+          elements.statusText.textContent = "Loading…";
+        }
+
+        async function fetchStatus(retry) {
+          try {
+            const resp = await fetch(bust(statusUrl()), { cache: "no-cache" });
+            if (resp.status === 401) {
+              clearBoard();
+              hideUserBadge();
+              showLoginModal();
+              elements.statusChip.className = "badge text-bg-danger";
+              elements.statusText.textContent = "Sign in required";
+              return;
+            }
+            if (resp.status === 403) {
+              clearBoard();
+              elements.statusChip.className = "badge text-bg-danger";
+              elements.statusText.textContent =
+                "Access denied for this project";
+              return;
+            }
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            // Defensive parse: the edge occasionally serves an HTML page with 200
+            // for /api/* (lapsed edge login), and a poisoned cache entry can replay
+            // it for one exact URL indefinitely. Retry once (transients pass), then
+            // diagnose with the content type instead of dumping the token.
+            const contentType =
+              resp.headers.get("content-type") || "unknown type";
+            const text = await resp.text();
+            let data = null;
+            let parsed = false;
+            try {
+              data = JSON.parse(text);
+              parsed = true;
+            } catch (e) {
+              parsed = false;
+            }
+            if (!parsed || /^\s*</.test(text)) {
+              if (!retry) {
+                await new Promise(function (resolve) {
+                  setTimeout(resolve, 1500);
+                });
+                return fetchStatus(true);
+              }
+              throw new Error(
+                /^\s*</.test(text)
+                  ? "board served a page (" +
+                      contentType +
+                      ") instead of data (edge login expired or /api/* misrouted)"
+                  : "board served invalid data (" + contentType + ")",
+              );
+            }
+            // render() reports whether the payload was usable. A 200 response can
+            // still carry {"error": "..."}; in that case keep the danger badge
+            // instead of claiming the board is healthy.
+            if (!render(data)) return;
+            elements.statusChip.className = "badge text-bg-success";
+            elements.statusText.textContent = "Server reachable";
+            if (pendingDeepTask) {
+              const deepId = pendingDeepTask;
+              pendingDeepTask = null;
+              openTaskModal(deepId);
+            }
+          } catch (err) {
+            elements.statusChip.className = "badge text-bg-danger";
+            elements.statusText.textContent =
+              "Server unreachable: " + err.message;
           }
+        }
+
+        function escapeHtml(value) {
+          return String(value == null ? "" : value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+        }
+
+        function render(data) {
+          if (data.error) {
+            elements.statusChip.className = "badge text-bg-danger";
+            elements.statusText.textContent =
+              "Error: " + (data.detail || data.error);
+            return false;
+          }
+          lastData = data;
+
+          const total = data.total_tasks || 0;
+          const inProgress = data.in_progress || 0;
+          const qaPending = data.qa_pending || 0;
+          const completed = data.completed || 0;
+
+          elements.total.textContent = total;
+          elements.inprogress.textContent = inProgress;
+          elements.qa.textContent = qaPending;
+          elements.completed.textContent = completed;
+
+          const today = data.today || { done: 0, target: 3, open: 0 };
+          const pct = Math.min(
+            100,
+            Math.round((today.done / today.target) * 100),
+          );
+          elements.pacingText.textContent = today.done + "/" + today.target;
+          elements.gaugeBar.style.width = pct + "%";
+          elements.pacingSub.textContent =
+            qaPending > 0
+              ? qaPending + " task(s) awaiting QA — claim paused"
+              : today.open > 0
+                ? today.open + " task(s) still open today"
+                : "Quota reached";
+
+          const projects = data.projects || [];
+          if (projects.length) {
+            const signature = projects
+              .map(function (p) {
+                return p.path + "|" + p.label;
+              })
+              .join("||");
+            if (signature !== lastProjectSignature) {
+              lastProjectSignature = signature;
+              elements.projectSelect.innerHTML = projects
+                .map(
+                  (p) =>
+                    '<option value="' +
+                    escapeHtml(p.path) +
+                    '"' +
+                    (p.path === data.project_root ? " selected" : "") +
+                    ">" +
+                    escapeHtml(p.label) +
+                    "</option>",
+                )
+                .join("");
+            }
+            currentProject = data.project_root || projects[0].path;
+          }
+
+          // Lanes are updated separately so typing in the search box does not
+          // rebuild milestones, the timeline, or the project selector.
+          renderLanes(data);
+
+          // Milestones
+          const tree = data.milestone_tree || {};
+          // Remember which milestone nodes the user collapsed. A full status poll
+          // used to reset every node to expanded, losing their reading position.
+          const collapsedMilestones = new Set();
+          elements.milestoneTree
+            .querySelectorAll(".ms-node.collapsed")
+            .forEach(function (node) {
+              if (node.dataset.ms) collapsedMilestones.add(node.dataset.ms);
+            });
+          elements.milestoneTree.innerHTML = "";
+          if (!tree || Object.keys(tree).length === 0) {
+            elements.milestoneTree.innerHTML =
+              '<div class="text-muted small">No milestones defined.</div>';
+          } else {
+            Object.entries(tree).forEach(function (entry) {
+              const ms = entry[0];
+              const items = entry[1];
+              const node = document.createElement("div");
+              node.className = "ms-node";
+              node.dataset.ms = ms;
+              if (collapsedMilestones.has(ms)) node.classList.add("collapsed");
+              const done = items.filter(function (i) {
+                return i.status === "closed";
+              }).length;
+              node.innerHTML =
+                '<div class="d-flex align-items-center gap-2">' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" data-arrow aria-label="Toggle milestone ' +
+                escapeHtml(ms) +
+                '" aria-expanded="' +
+                (collapsedMilestones.has(ms) ? "false" : "true") +
+                '">▾</button>' +
+                '<strong class="small">' +
+                escapeHtml(ms) +
+                "</strong>" +
+                '<span class="text-muted small mono">' +
+                done +
+                "/" +
+                items.length +
+                "</span></div>" +
+                '<div class="children mt-1">' +
+                items
+                  .map(function (i) {
+                    return (
+                      '<div class="small text-muted">• ' +
+                      escapeHtml(i.title || i.name || "untitled") +
+                      " [" +
+                      escapeHtml(i.status || "open") +
+                      "]</div>"
+                    );
+                  })
+                  .join("") +
+                "</div>";
+              node
+                .querySelector("[data-arrow]")
+                .addEventListener("click", function () {
+                  const isCollapsed = node.classList.toggle("collapsed");
+                  this.setAttribute(
+                    "aria-expanded",
+                    isCollapsed ? "false" : "true",
+                  );
+                  this.textContent = isCollapsed ? "▸" : "▾";
+                });
+              elements.milestoneTree.appendChild(node);
+            });
+          }
+
+          // Timeline
+          const now = new Date();
+          elements.timeline.innerHTML = "";
+          ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].forEach(
+            function (dn) {
+              const div = document.createElement("div");
+              div.className = "cal-day head";
+              div.textContent = dn;
+              elements.timeline.appendChild(div);
+            },
+          );
+          const byDay = {};
+          (data.deadlines || []).forEach(function (t) {
+            (byDay[t.deadline] = byDay[t.deadline] || []).push(t);
+          });
+          for (let i = 0; i < 14; i++) {
+            const d = new Date();
+            d.setDate(now.getDate() + i);
+            const key =
+              d.getFullYear() +
+              "-" +
+              String(d.getMonth() + 1).padStart(2, "0") +
+              "-" +
+              String(d.getDate()).padStart(2, "0");
+            const due = byDay[key] || [];
+            const div = document.createElement("div");
+            div.className =
+              "cal-day" +
+              (i === 0 ? " today" : "") +
+              (due.length ? " due" : "");
+            const j = jalaliOf(d);
+            const jalaliDay = j ? j.jd : "";
+            const monthLabel = j && j.jd === 1 ? JALALI_MONTHS[j.jm - 1] : "";
+            div.innerHTML =
+              '<div class="cal-primary">' +
+              (jalaliDay || d.getDate()) +
+              "</div>" +
+              '<div class="cal-secondary">' +
+              d.getDate() +
+              (j ? "" : " (G)") +
+              "</div>" +
+              (monthLabel
+                ? '<div class="cal-secondary">' + monthLabel + "</div>"
+                : "") +
+              (due.length
+                ? '<div class="cal-secondary">•' + due.length + "</div>"
+                : "");
+            div.title =
+              (j ? formatJalali(d) + " · " : "") +
+              localISO(d) +
+              " — " +
+              (due.length
+                ? due
+                    .map(function (t) {
+                      return t.title;
+                    })
+                    .join(", ")
+                : "no deadlines");
+            elements.timeline.appendChild(div);
+          }
+          return true;
+        }
+
+        function renderLanes(data) {
+          const lanes = data.lanes || {};
+          elements.lanesGrid.innerHTML = "";
+          const laneOrder = [
+            "backlog",
+            "in-progress",
+            "qa",
+            "completed",
+            "archive",
+          ];
+          const laneLabels = {
+            backlog: "Backlog",
+            "in-progress": "In Progress",
+            qa: "QA / Review",
+            completed: "Completed",
+            archive: "Archive",
+          };
+          const needle = query.trim().toLowerCase();
+          laneOrder.forEach(function (lane) {
+            const all = lanes[lane] || [];
+            const scoped =
+              mineOnly && currentUser
+                ? all.filter(function (t) {
+                    return t.owner === currentUser;
+                  })
+                : all;
+            const items = needle
+              ? scoped.filter(function (t) {
+                  return taskMatches(t, needle);
+                })
+              : scoped;
+            const isArchive = lane === "archive";
+            const collapsed = isArchive && !archiveOpen;
+            const chipClass = {
+              backlog: "text-bg-secondary",
+              "in-progress": "text-bg-info",
+              qa: "text-bg-warning",
+              completed: "text-bg-success",
+              archive: "text-bg-secondary",
+            }[lane];
+            // Badge is the lane total, independent of the search/Mine filter;
+            // only the rendered rows are filtered.
+            const header =
+              "<span>" +
+              laneLabels[lane] +
+              ' <span class="badge ' +
+              chipClass +
+              '">' +
+              all.length +
+              "</span></span>" +
+              (isArchive
+                ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="archive-toggle" aria-expanded="' +
+                  (archiveOpen ? "true" : "false") +
+                  '">' +
+                  (archiveOpen ? "Collapse" : "Expand") +
+                  "</button>"
+                : "");
+            const rows =
+              items.length === 0
+                ? '<div class="text-muted small p-2">' +
+                  (needle ? "No matches" : "—") +
+                  "</div>"
+                : items
+                    .map(function (t) {
+                      return (
+                        '<div class="task-row" role="button" tabindex="0" data-id="' +
+                        escapeHtml(t.id || t.name || "") +
+                        '" data-path="' +
+                        escapeHtml(t.path || "") +
+                        '">' +
+                        '<span class="id">' +
+                        escapeHtml(t.id || t.name || "task") +
+                        "</span> — " +
+                        escapeHtml(t.title || "untitled") +
+                        (t.owner
+                          ? ' <span class="badge text-bg-secondary">' +
+                            escapeHtml(t.owner) +
+                            "</span>"
+                          : "") +
+                        (t.blocked
+                          ? ' <span class="badge text-bg-danger">BLOCKED</span>'
+                          : "") +
+                        (t.blocked &&
+                        t.blocked_reason &&
+                        t.blocked_reason !== "none"
+                          ? ' <span class="text-muted small">' +
+                            escapeHtml(t.blocked_reason) +
+                            "</span>"
+                          : "") +
+                        (t.swarm && t.swarm !== "none"
+                          ? ' <span class="badge text-bg-warning">swarm: ' +
+                            escapeHtml(t.swarm) +
+                            "</span>"
+                          : "") +
+                        (t.lane === "in-progress" &&
+                        t.started_at &&
+                        isStale(t.started_at)
+                          ? ' <span class="badge text-bg-danger">STALE</span>'
+                          : "") +
+                        (t.estimate_hours != null
+                          ? ' <span class="text-muted">' +
+                            escapeHtml(t.estimate_hours) +
+                            "h</span>"
+                          : "") +
+                        (t.elapsed_seconds != null
+                          ? ' <span class="text-muted mono">· lead time ' +
+                            formatDuration(t.elapsed_seconds) +
+                            "</span>"
+                          : "") +
+                        "</div>"
+                      );
+                    })
+                    .join("");
+            const hint =
+              isArchive && needle && items.length
+                ? '<div class="lane-hint mb-1">' +
+                  items.length +
+                  " match(es) in Archive" +
+                  (collapsed ? " — expand to view" : "") +
+                  "</div>"
+                : "";
+            const col = document.createElement("div");
+            col.className = "col-12 col-md-6 col-xl";
+            col.innerHTML =
+              '<div class="card lane-card h-100"><div class="card-header">' +
+              header +
+              "</div>" +
+              '<div class="card-body py-2">' +
+              hint +
+              '<div class="lane-list' +
+              (collapsed ? " hidden" : "") +
+              '">' +
+              rows +
+              "</div></div></div>";
+            elements.lanesGrid.appendChild(col);
+          });
+          const toggle = document.getElementById("archive-toggle");
+          if (toggle) {
+            toggle.addEventListener("click", function () {
+              archiveOpen = !archiveOpen;
+              try {
+                window.localStorage.setItem(
+                  "planner-archive-open",
+                  archiveOpen ? "1" : "0",
+                );
+              } catch (e) {
+                /* storage may be blocked */
+              }
+              if (lastData) renderLanes(lastData);
+            });
+          }
+        }
+
+        function taskMatches(task, needle) {
+          return (
+            (
+              (task.id || "") +
+              " " +
+              (task.name || "") +
+              " " +
+              (task.title || "")
+            )
+              .toLowerCase()
+              .indexOf(needle) !== -1
+          );
+        }
+
+        // ---- Markdown renderer (self-contained) ----
+        const MAX_RENDER_LINES = 2000;
+
+        function inlineMarkdown(text) {
+          return text
+            .replace(/`([^`]+)`/g, "<code>$1</code>")
+            .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+            .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<i>$2</i>")
+            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, href) {
+              return href.charAt(0) === "#" || href.charAt(0) === "/"
+                ? '<a href="' +
+                    href +
+                    '" target="_blank" rel="noopener">' +
+                    label +
+                    "</a>"
+                : label;
+            });
+        }
+
+        function renderMarkdown(source) {
+          const all = escapeHtml(source).split("\n");
+          const truncated = all.length > MAX_RENDER_LINES;
+          const body = truncated ? all.slice(0, MAX_RENDER_LINES) : all;
+          const out = [];
+          let fence = null;
+          let buffer = [];
+
+          function flushFence() {
+            if (!buffer.length) return;
+            const isDiff =
+              fence === "diff" ||
+              buffer.some(function (line) {
+                return /^(\+|-{3}|\+{3}|@@)/.test(line);
+              });
+            const html = buffer
+              .map(function (line) {
+                if (!isDiff) return line;
+                if (/^@@/.test(line))
+                  return (
+                    '<span style="color:var(--gd-info)">' + line + "</span>"
+                  );
+                if (/^\+/.test(line) && !/^\+\+\+/.test(line))
+                  return '<span class="add">' + line + "</span>";
+                if (/^-/.test(line) && !/^---/.test(line))
+                  return '<span class="del">' + line + "</span>";
+                return line;
+              })
+              .join("\n");
+            out.push(
+              "<pre" +
+                (isDiff ? ' class="diff"' : "") +
+                "><code>" +
+                html +
+                "</code></pre>",
+            );
+            buffer = [];
+          }
+
+          for (let i = 0; i < body.length; i++) {
+            const line = body[i];
+            const fenceMatch = line.match(/^```([\w-]*)\s*$/);
+            if (fenceMatch) {
+              if (fence === null) {
+                fence = fenceMatch[1] || "";
+                buffer = [];
+              } else {
+                flushFence();
+                fence = null;
+              }
+              continue;
+            }
+            if (fence !== null) {
+              buffer.push(line);
+              continue;
+            }
+            if (!line.trim()) continue;
+            let m;
+            if ((m = line.match(/^(#{1,6})\s+(.*)$/))) {
+              out.push(
+                "<h" +
+                  m[1].length +
+                  ">" +
+                  inlineMarkdown(m[2]) +
+                  "</h" +
+                  m[1].length +
+                  ">",
+              );
+              continue;
+            }
+            if ((m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/))) {
+              out.push(
+                '<div class="todo"><input type="checkbox" disabled' +
+                  (m[1].toLowerCase() === "x" ? " checked" : "") +
+                  "> " +
+                  inlineMarkdown(m[2]) +
+                  "</div>",
+              );
+              continue;
+            }
+            if ((m = line.match(/^\s*[-*]\s+(.*)$/))) {
+              out.push("<li>" + inlineMarkdown(m[1]) + "</li>");
+              continue;
+            }
+            if ((m = line.match(/^&gt;\s?(.*)$/))) {
+              out.push("<blockquote>" + inlineMarkdown(m[1]) + "</blockquote>");
+              continue;
+            }
+            if (/^\|/.test(line)) {
+              const rows = [line];
+              while (i + 1 < body.length && /^\|/.test(body[i + 1])) {
+                i += 1;
+                rows.push(body[i]);
+              }
+              out.push("<pre><code>" + rows.join("\n") + "</code></pre>");
+              continue;
+            }
+            out.push("<p>" + inlineMarkdown(line) + "</p>");
+          }
+          if (fence !== null) flushFence();
+          if (truncated)
+            out.push(
+              '<p class="truncated">truncated: showing the first ' +
+                MAX_RENDER_LINES +
+                " lines</p>",
+            );
+          return out.join("\n");
+        }
+
+        function relTaskPath(absPath) {
+          if (!absPath) return "";
+          const marker = absPath.indexOf("/tasks/");
+          return marker >= 0 ? absPath.slice(marker + 1) : "";
+        }
+
+        /** Human duration from wall-clock seconds; never invent a value when it is null. */
+        function formatDuration(totalSeconds) {
+          const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
+          const h = Math.floor(secs / 3600);
+          const m = Math.floor((secs % 3600) / 60);
+          if (h > 0) return h + "h " + m + "m";
+          if (m > 0) return m + "m";
+          return secs + "s";
+        }
+
+        function isStale(startedAt) {
+          if (!startedAt) return false;
+          const start = new Date(startedAt);
+          if (isNaN(start.getTime())) return false;
+          const now = new Date();
+          let businessDays = 0;
+          const current = new Date(start);
+          while (current < now) {
+            current.setDate(current.getDate() + 1);
+            const day = current.getDay();
+            if (day !== 0 && day !== 6) {
+              businessDays += 1;
+              if (businessDays >= 3) return true;
+            }
+          }
+          return false;
+        }
+
+        function openTaskModal(id, absPath) {
+          modalTaskId = id || "";
+          const params = new URLSearchParams();
+          const rel = relTaskPath(absPath);
+          if (rel) params.set("path", rel);
+          else if (id) params.set("id", id);
+          if (currentProject) params.set("project_root", currentProject);
+          elements.taskModalTitle.textContent = id ? "Task " + id : "Task";
+          elements.taskModalMeta.textContent = "Loading…";
+          elements.taskModalBody.innerHTML =
+            '<p class="text-muted small">Loading…</p>';
+          openDialog(elements.taskModal);
+          elements.taskModalClose.focus();
+          fetch(bust("/api/task?" + params.toString()), { cache: "no-cache" })
+            .then(async function (resp) {
+              if (resp.status === 401) {
+                // Not signed in (typical for a fresh ?task= link): show login and
+                // reopen this task automatically after a successful sign-in.
+                pendingTaskModalId = id || "";
+                showLoginModal();
+                elements.taskModalMeta.textContent = "Sign in required";
+                elements.taskModalBody.innerHTML =
+                  '<p class="text-muted small">Sign in, then the task opens automatically.</p>';
+                return;
+              }
+              const payload = await resp.json().catch(function () {
+                return {};
+              });
+              if (!resp.ok) {
+                elements.taskModalMeta.textContent = "Error " + resp.status;
+                elements.taskModalBody.innerHTML =
+                  '<p class="truncated">' +
+                  escapeHtml(payload.error || "request failed") +
+                  "</p>";
+                return;
+              }
+              elements.taskModalTitle.textContent =
+                payload.title || "Task " + (payload.id || "");
+              elements.taskModalMeta.textContent =
+                "#" +
+                (payload.id || "?") +
+                " · " +
+                (payload.lane || "unknown lane") +
+                " · " +
+                (relTaskPath(payload.path) || payload.path || "") +
+                (payload.elapsed_seconds != null
+                  ? " · lead time " + formatDuration(payload.elapsed_seconds)
+                  : "");
+              elements.taskModalBody.innerHTML = renderMarkdown(
+                payload.markdown || "",
+              );
+              elements.taskModalBody.scrollTop = 0;
+            })
+            .catch(function (err) {
+              elements.taskModalMeta.textContent = "Network error";
+              elements.taskModalBody.innerHTML =
+                '<p class="truncated">' + escapeHtml(err.message) + "</p>";
+            });
+        }
+
+        // Dialog focus management: keep Tab inside the open dialog and return focus
+        // to the control that opened it, so keyboard users are not stranded on the
+        // board behind the overlay.
+        let modalReturnFocus = null;
+
+        function trapDialogFocus(event, dialog) {
+          const focusable = dialog.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          );
+          if (!focusable.length) return;
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+
+        function openDialog(dialog) {
+          modalReturnFocus = document.activeElement;
+          dialog.classList.remove("hidden");
+        }
+
+        function closeDialog(dialog) {
+          dialog.classList.add("hidden");
+          if (modalReturnFocus && typeof modalReturnFocus.focus === "function")
+            modalReturnFocus.focus();
+          modalReturnFocus = null;
+        }
+
+        function closeTaskModal() {
+          closeDialog(elements.taskModal);
+        }
+
+        elements.lanesGrid.addEventListener("click", function (event) {
+          const row = event.target.closest(".task-row");
+          if (row) openTaskModal(row.dataset.id, row.dataset.path);
         });
-      } else if (data.note === 'auth disabled') {
-        hideLoginModal();
-        fetchStatus();
-      }
-    } catch (e) {
-      auth.err.textContent = 'Network error: ' + e.message;
-    } finally {
-      auth.loginBtn.disabled = false;
-      auth.loginBtn.textContent = 'Sign in';
-    }
-  }
+        elements.lanesGrid.addEventListener("keydown", function (event) {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          const row = event.target.closest(".task-row");
+          if (!row) return;
+          event.preventDefault();
+          openTaskModal(row.dataset.id, row.dataset.path);
+        });
+        elements.taskModalClose.addEventListener("click", closeTaskModal);
+        elements.taskModalLink.addEventListener("click", function () {
+          if (!modalTaskId) return;
+          const url =
+            window.location.origin +
+            window.location.pathname +
+            "?task=" +
+            encodeURIComponent(modalTaskId);
+          navigator.clipboard
+            .writeText(url)
+            .then(function () {
+              elements.taskModalLink.textContent = "Copied";
+              setTimeout(function () {
+                elements.taskModalLink.textContent = "Copy link";
+              }, 1500);
+            })
+            .catch(function () {
+              elements.taskModalLink.textContent = "Copy failed";
+            });
+        });
+        elements.taskModal.addEventListener("click", function (event) {
+          if (event.target === elements.taskModal) closeTaskModal();
+        });
+        document.addEventListener("keydown", function (event) {
+          const openDialog = !elements.taskModal.classList.contains("hidden")
+            ? elements.taskModal
+            : !auth.modal.classList.contains("hidden")
+              ? auth.modal
+              : null;
+          if (!openDialog) return;
+          if (event.key === "Escape") {
+            if (openDialog === elements.taskModal) closeTaskModal();
+            else hideLoginModal();
+            return;
+          }
+          if (event.key === "Tab") trapDialogFocus(event, openDialog);
+        });
+        elements.search.addEventListener("input", function () {
+          query = elements.search.value;
+          // Only the lanes change; rebuilding the whole board here used to collapse
+          // milestones and close an open project selector on every keystroke.
+          if (lastData) renderLanes(lastData);
+        });
 
-  async function logout() {
-    try { await fetch('/api/logout', { method: 'POST' }); } catch (e) { /* cookie clears server-side */ }
-    hideUserBadge();
-    window.location.reload();
-  }
+        const mineToggle = document.getElementById("mine-toggle");
+        if (mineToggle) {
+          mineToggle.addEventListener("click", function () {
+            mineOnly = !mineOnly;
+            mineToggle.setAttribute(
+              "aria-pressed",
+              mineOnly ? "true" : "false",
+            );
+            mineToggle.className =
+              "btn btn-sm " +
+              (mineOnly ? "btn-primary" : "btn-outline-secondary");
+            if (lastData) renderLanes(lastData);
+          });
+        }
 
-  const loginForm = document.getElementById('login-form');
-  if (loginForm) loginForm.addEventListener('submit', function (event) { event.preventDefault(); login(); });
-  auth.cancelBtn.addEventListener('click', hideLoginModal);
-  auth.logoutBtn.addEventListener('click', logout);
+        // ---- Plan cockpit ----
+        const WINDOW_LABELS = {
+          day: "Today",
+          week: "This week",
+          month: "This month",
+        };
 
-  (async function checkAuth() {
-    try {
-      const resp = await fetch(bust('/api/me'));
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.authenticated) showUserBadge(data.username, data.role || 'viewer');
-      } else if (resp.status === 401) {
-        showLoginModal();
-      }
-    } catch (e) { /* server unreachable: leave the board as is */ }
-  })();
+        function planUrl() {
+          const params = new URLSearchParams({ window: planWindow });
+          if (currentProject) params.set("project_root", currentProject);
+          return bust("/api/plan?" + params.toString());
+        }
 
-  // One refresh path for cold load and login. Previously login only fetched
-  // status and hours, leaving Plan, CFD and Control stuck at "unavailable"
-  // until the 60 s interval fired.
-  function refreshAll() {
-    return fetchStatus().then(function () {
-      fetchPlan();
-      fetchHours();
-      loadCFD();
-      loadControlChart();
-    });
-  }
-  refreshAll();
-  setInterval(fetchStatus, 30000);
-  setInterval(fetchPlan, 60000);
-  setInterval(fetchHours, 60000);
-  setInterval(loadCFD, 60000);
-  setInterval(loadControlChart, 60000);
-  document.querySelectorAll('[data-window]').forEach(function (b) {
-    b.className = 'btn btn-sm ' + (b.dataset.window === planWindow ? 'btn-primary' : 'btn-outline-secondary');
-  });
-})();
-</script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-</body>
+        async function fetchPlan() {
+          try {
+            const resp = await fetch(planUrl(), { cache: "no-cache" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            renderPlan(await resp.json());
+          } catch (err) {
+            elements.planTitle.textContent = "Plan unavailable";
+            elements.planTotals.textContent = "";
+          }
+        }
+
+        function laneChip(lane) {
+          const cls =
+            {
+              backlog: "text-bg-secondary",
+              "in-progress": "text-bg-info",
+              qa: "text-bg-warning",
+              completed: "text-bg-success",
+            }[lane] || "text-bg-secondary";
+          return (
+            '<span class="badge ' +
+            cls +
+            '">' +
+            escapeHtml(lane || "?") +
+            "</span>"
+          );
+        }
+
+        function planTaskRow(t) {
+          const committed = planCommitted[t.id];
+          const options = ['<option value="">—</option>']
+            .concat(
+              planDays.map(function (d) {
+                const sel = committed === d ? " selected" : "";
+                return (
+                  '<option value="' +
+                  d +
+                  '"' +
+                  sel +
+                  ">" +
+                  d.slice(5) +
+                  "</option>"
+                );
+              }),
+            )
+            .join("");
+          return (
+            '<div class="d-flex align-items-center gap-2 border-bottom py-1">' +
+            '<div class="task-row flex-grow-1 border-0 py-0" role="button" tabindex="0" data-id="' +
+            escapeHtml(t.id || "") +
+            '" data-path="' +
+            escapeHtml(t.path || "") +
+            '">' +
+            laneChip(t.lane) +
+            ' <span class="id">' +
+            escapeHtml(t.id || "") +
+            "</span> — " +
+            escapeHtml(t.title || "") +
+            (t.estimate_hours != null
+              ? ' <span class="text-muted">' +
+                escapeHtml(t.estimate_hours) +
+                "h</span>"
+              : "") +
+            (committed
+              ? ' <span class="badge text-bg-success">committed</span>'
+              : "") +
+            "</div>" +
+            '<select class="form-select form-select-sm" style="width:8.5rem" data-assign="' +
+            escapeHtml(t.id || "") +
+            '" aria-label="Set deadline for task ' +
+            escapeHtml(t.id || "") +
+            '">' +
+            options +
+            "</select>" +
+            "</div>"
+          );
+        }
+
+        function renderPlanChart(trend) {
+          if (!trend || !trend.length) {
+            elements.planChart.innerHTML = "";
+            return;
+          }
+          const max = Math.max(
+            1,
+            ...trend.map(function (d) {
+              return d.open + d.in_progress + d.done;
+            }),
+          );
+          const width = 100 / trend.length;
+          const bars = trend
+            .map(function (d, i) {
+              const total = d.open + d.in_progress + d.done;
+              const h = total === 0 ? 1 : Math.round((total / max) * 46);
+              const x = i * width;
+              let y = 50;
+              const parts = [];
+              [
+                ["var(--gd-accent)", d.open],
+                ["var(--gd-info)", d.in_progress],
+                ["var(--gd-success)", d.done],
+              ].forEach(function (seg) {
+                const segH = total === 0 ? 0 : Math.round((seg[1] / total) * h);
+                if (segH > 0) {
+                  y -= segH;
+                  parts.push(
+                    '<rect x="' +
+                      x +
+                      '" y="' +
+                      y +
+                      '" width="' +
+                      width * 0.62 +
+                      '" height="' +
+                      segH +
+                      '" fill="' +
+                      seg[0] +
+                      '"></rect>',
+                  );
+                }
+              });
+              return parts.join("");
+            })
+            .join("");
+          elements.planChart.innerHTML =
+            '<svg viewBox="0 0 100 54" width="100%" height="64" role="img" aria-label="14-day load">' +
+            '<line x1="0" y1="50" x2="100" y2="50" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
+            bars +
+            "</svg>" +
+            '<div class="d-flex justify-content-between small text-muted mt-1"><span>' +
+            trend[0].date.slice(5) +
+            "</span><span>open / in progress / done</span><span>" +
+            trend[trend.length - 1].date.slice(5) +
+            "</span></div>";
+        }
+
+        function hoursUrl() {
+          const params = new URLSearchParams();
+          if (currentProject) params.set("project_root", currentProject);
+          const query = params.toString();
+          return bust("/api/hours" + (query ? "?" + query : ""));
+        }
+
+        async function fetchHours() {
+          if (!elements.hoursChart) return;
+          try {
+            const resp = await fetch(hoursUrl(), { cache: "no-cache" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            renderHours(await resp.json());
+          } catch (err) {
+            elements.hoursChart.innerHTML =
+              '<div class="small text-muted">Hours unavailable.</div>';
+          }
+        }
+
+        function renderHours(data) {
+          const days = data.days || [];
+          const weeks = data.weeks || [];
+          if (!days.length && !weeks.length) {
+            elements.hoursChart.innerHTML =
+              '<div class="small text-muted">No stamped tasks yet.</div>';
+            return;
+          }
+          const max = Math.max(
+            0.5,
+            ...days.map(function (d) {
+              return d.measured_hours || 0;
+            }),
+          );
+          const width = 100 / Math.max(1, days.length);
+          const bars = days
+            .map(function (d, i) {
+              const h = Math.round(((d.measured_hours || 0) / max) * 46);
+              if (h <= 0) return "";
+              const x = i * width;
+              return (
+                '<rect x="' +
+                x +
+                '" y="' +
+                (50 - h) +
+                '" width="' +
+                width * 0.62 +
+                '" height="' +
+                h +
+                '" fill="var(--gd-accent)"><title>' +
+                d.date.slice(5) +
+                ": " +
+                d.measured_hours +
+                "h · " +
+                d.done +
+                " done</title></rect>"
+              );
+            })
+            .join("");
+          const weekLine =
+            weeks
+              .filter(function (w) {
+                return (w.done || 0) > 0;
+              })
+              .map(function (w) {
+                return (
+                  '<span class="mono">' +
+                  w.start.slice(5) +
+                  "→" +
+                  w.end.slice(5) +
+                  " " +
+                  w.measured_hours +
+                  "h</span>"
+                );
+              })
+              .join(" · ") ||
+            '<span class="text-muted">no finished tasks in range</span>';
+          elements.hoursChart.innerHTML =
+            '<svg viewBox="0 0 100 54" width="100%" height="64" role="img" aria-label="Lead time, last 14 days">' +
+            '<line x1="0" y1="50" x2="100" y2="50" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
+            bars +
+            "</svg>" +
+            '<div class="d-flex justify-content-between small text-muted mt-1"><span>' +
+            (days.length ? days[0].date.slice(5) : "") +
+            "</span><span>lead time h/day</span><span>" +
+            (days.length ? days[days.length - 1].date.slice(5) : "") +
+            "</span></div>" +
+            '<div class="small mt-1"><span class="text-muted">Weeks: </span>' +
+            weekLine +
+            "</div>";
+        }
+
+        function renderCFD(series) {
+          const el = elements.cfdChart;
+          if (!el) return;
+          if (!series || !series.length) {
+            el.innerHTML =
+              '<div class="small text-muted">No flow data available.</div>';
+            return;
+          }
+          const lanes = [
+            "backlog",
+            "in_progress",
+            "qa",
+            "completed",
+            "archive",
+          ];
+          const colors = {
+            backlog: "#8C99AB",
+            in_progress: "#7DD3FC",
+            qa: "#FBBF24",
+            completed: "#34D399",
+            archive: "#5EEAD4",
+          };
+          const width = 720,
+            height = 240,
+            pad = 32;
+          const innerW = width - pad * 2,
+            innerH = height - pad * 2;
+          const cumulative = series.map(function (p) {
+            let t = 0;
+            const v = {};
+            lanes.forEach(function (l) {
+              t += Number(p[l] || 0);
+              v[l] = t;
+            });
+            return v;
+          });
+          const maxT = Math.max(
+            1,
+            ...cumulative.map(function (c) {
+              return c[lanes[lanes.length - 1]];
+            }),
+          );
+          const xAt = function (i) {
+            return series.length === 1
+              ? pad + innerW / 2
+              : pad + (i / (series.length - 1)) * innerW;
+          };
+          const yAt = function (v) {
+            return height - pad - (v / maxT) * innerH;
+          };
+          let markup =
+            '<svg viewBox="0 0 ' +
+            width +
+            " " +
+            height +
+            '" width="100%" height="240" role="img" aria-label="Cumulative flow diagram">' +
+            '<line x1="' +
+            pad +
+            '" y1="' +
+            (height - pad) +
+            '" x2="' +
+            (width - pad) +
+            '" y2="' +
+            (height - pad) +
+            '" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
+            '<line x1="' +
+            pad +
+            '" y1="' +
+            pad +
+            '" x2="' +
+            pad +
+            '" y2="' +
+            (height - pad) +
+            '" stroke="var(--gd-border)" stroke-width="0.4"></line>';
+          for (let li = 0; li < lanes.length; li++) {
+            const lane = lanes[li];
+            const prev = li > 0 ? lanes[li - 1] : null;
+            const top = series
+              .map(function (p, i) {
+                return xAt(i) + "," + yAt(cumulative[i][lane]);
+              })
+              .join(" ");
+            const bot = series
+              .map(function (p, i) {
+                return xAt(i) + "," + yAt(prev ? cumulative[i][prev] : 0);
+              })
+              .reverse()
+              .join(" ");
+            markup +=
+              '<polygon points="' +
+              top +
+              " " +
+              bot +
+              '" fill="' +
+              colors[lane] +
+              '" fill-opacity="0.35" stroke="' +
+              colors[lane] +
+              '" stroke-width="1"></polygon>';
+          }
+          markup +=
+            '<text x="' +
+            pad +
+            '" y="' +
+            (pad - 6) +
+            '" fill="var(--gd-muted)" font-size="10">' +
+            maxT +
+            "</text>";
+          markup +=
+            '<text x="' +
+            pad +
+            '" y="' +
+            (height - pad + 14) +
+            '" fill="var(--gd-muted)" font-size="10">' +
+            series[0].date.slice(5) +
+            "</text>";
+          markup +=
+            '<text x="' +
+            (width - pad) +
+            '" y="' +
+            (height - pad + 14) +
+            '" fill="var(--gd-muted)" font-size="10" text-anchor="end">' +
+            series[series.length - 1].date.slice(5) +
+            "</text>";
+          lanes.forEach(function (lane, i) {
+            const x = width - pad + 6;
+            const y = pad + i * 14;
+            markup +=
+              '<rect x="' +
+              x +
+              '" y="' +
+              y +
+              '" width="8" height="8" fill="' +
+              colors[lane] +
+              '" fill-opacity="0.6"></rect>';
+            markup +=
+              '<text x="' +
+              (x + 12) +
+              '" y="' +
+              (y + 8) +
+              '" fill="var(--gd-fg)" font-size="9">' +
+              lane.replace("_", " ") +
+              "</text>";
+          });
+          markup += "</svg>";
+          el.innerHTML = markup;
+        }
+
+        async function loadCFD() {
+          try {
+            const res = await fetch(
+              window.location.origin +
+                "/api/cfd?days=30" +
+                (currentProject
+                  ? "&project_root=" + encodeURIComponent(currentProject)
+                  : ""),
+            );
+            if (!res.ok) {
+              elements.cfdChart.innerHTML =
+                '<div class="small text-muted">CFD unavailable.</div>';
+              return;
+            }
+            const data = await res.json();
+            renderCFD(data.series || []);
+          } catch (e) {
+            elements.cfdChart.innerHTML =
+              '<div class="small text-muted">CFD unavailable.</div>';
+          }
+        }
+
+        function renderControlChart(data) {
+          const el = elements.controlChart;
+          if (!el) return;
+          const points = data.points || [];
+          if (!points.length || data.average == null) {
+            el.innerHTML =
+              '<div class="small text-muted">No completed tasks with a lead time.</div>';
+            return;
+          }
+          const width = 720,
+            height = 260,
+            pad = 40;
+          const innerW = width - pad * 2,
+            innerH = height - pad * 2;
+          const maxHours = Math.max(
+            1,
+            data.p95 || 0,
+            data.average,
+            ...points.map(function (p) {
+              return p.cycle_hours;
+            }),
+          );
+          const xAt = function (i) {
+            return points.length === 1
+              ? pad + innerW / 2
+              : pad + (i / (points.length - 1)) * innerW;
+          };
+          const yAt = function (value) {
+            return height - pad - (value / maxHours) * innerH;
+          };
+          const lineAt = function (value, color, label) {
+            if (value == null) return "";
+            const y = yAt(value);
+            return (
+              '<line x1="' +
+              pad +
+              '" y1="' +
+              y +
+              '" x2="' +
+              (width - pad) +
+              '" y2="' +
+              y +
+              '" stroke="' +
+              color +
+              '" stroke-width="1.2" stroke-dasharray="4 4"></line>' +
+              '<text x="' +
+              (width - pad + 4) +
+              '" y="' +
+              (y + 4) +
+              '" fill="' +
+              color +
+              '" font-size="10">' +
+              label +
+              " " +
+              value +
+              "h</text>"
+            );
+          };
+          let markup =
+            '<svg viewBox="0 0 ' +
+            width +
+            " " +
+            height +
+            '" width="100%" height="260" role="img" aria-label="Control chart">' +
+            '<line x1="' +
+            pad +
+            '" y1="' +
+            (height - pad) +
+            '" x2="' +
+            (width - pad) +
+            '" y2="' +
+            (height - pad) +
+            '" stroke="var(--gd-border)" stroke-width="0.4"></line>' +
+            '<line x1="' +
+            pad +
+            '" y1="' +
+            pad +
+            '" x2="' +
+            pad +
+            '" y2="' +
+            (height - pad) +
+            '" stroke="var(--gd-border)" stroke-width="0.4"></line>';
+          points.forEach(function (point, index) {
+            markup +=
+              '<circle cx="' +
+              xAt(index) +
+              '" cy="' +
+              yAt(point.cycle_hours) +
+              '" r="3.5" fill="var(--gd-info)" fill-opacity="0.8"><title>' +
+              escapeHtml(point.id || "") +
+              ": " +
+              point.cycle_hours +
+              "h</title></circle>";
+          });
+          markup += lineAt(data.average, "var(--gd-fg)", "avg");
+          markup += lineAt(data.p50, "var(--gd-success)", "p50");
+          markup += lineAt(data.p85, "var(--gd-warning)", "p85");
+          markup += lineAt(data.p95, "var(--gd-danger)", "p95");
+          markup +=
+            '<text x="' +
+            pad +
+            '" y="' +
+            (pad - 6) +
+            '" fill="var(--gd-muted)" font-size="10">' +
+            maxHours.toFixed(1) +
+            "h</text>";
+          markup += "</svg>";
+          el.innerHTML = markup;
+        }
+
+        async function loadControlChart() {
+          try {
+            const res = await fetch(
+              window.location.origin +
+                "/api/control-chart" +
+                (currentProject
+                  ? "?project_root=" + encodeURIComponent(currentProject)
+                  : ""),
+            );
+            if (!res.ok) {
+              elements.controlChart.innerHTML =
+                '<div class="small text-muted">Control chart unavailable.</div>';
+              return;
+            }
+            const data = await res.json();
+            renderControlChart(data);
+          } catch (e) {
+            elements.controlChart.innerHTML =
+              '<div class="small text-muted">Control chart unavailable.</div>';
+          }
+        }
+
+        function renderDeadlineRail(alerts) {
+          const groups = [
+            ["Overdue", alerts.overdue || [], "var(--gd-danger)"],
+            ["Today", alerts.today || [], "var(--gd-warning)"],
+            ["Next 3 days", alerts.soon || [], "var(--gd-info)"],
+          ];
+          const total = groups.reduce(function (sum, g) {
+            return sum + g[1].length;
+          }, 0);
+          if (total === 0) {
+            elements.deadlineRail.innerHTML =
+              '<div class="small text-muted">No deadlines in range.</div>';
+            return;
+          }
+          elements.deadlineRail.innerHTML = groups
+            .map(function (g) {
+              if (!g[1].length) return "";
+              return (
+                '<div class="mb-2"><div class="small fw-semibold" style="color:' +
+                g[2] +
+                '">' +
+                g[0] +
+                " · " +
+                g[1].length +
+                "</div>" +
+                g[1].slice(0, 5).map(planTaskRow).join("") +
+                "</div>"
+              );
+            })
+            .join("");
+        }
+
+        function renderPlan(data) {
+          const days = data.days || [];
+          planDays = days.map(function (d) {
+            return d.date;
+          });
+          planCommitted = (data.plan && data.plan.deadline_edits) || {};
+          const first = days.length ? days[0].date : "";
+          const last = days.length ? days[days.length - 1].date : "";
+          elements.planTitle.textContent =
+            WINDOW_LABELS[data.window] +
+            (first ? " · " + first.slice(5) + " → " + last.slice(5) : "");
+          const t = data.totals || {};
+          elements.planTotals.textContent =
+            "open " +
+            (t.open || 0) +
+            " · in-progress " +
+            (t.in_progress || 0) +
+            " · done " +
+            (t.done || 0) +
+            " · " +
+            (t.estimate_hours || 0) +
+            "h / " +
+            (t.capacity_hours || 0) +
+            "h";
+
+          let html = "";
+          if (data.window === "day") {
+            const bucket = days[0] || { tasks: [] };
+            const open = bucket.tasks.filter(function (t) {
+              return t.lane !== "completed";
+            });
+            const done = bucket.tasks.filter(function (t) {
+              return t.lane === "completed";
+            });
+            html =
+              (open.length
+                ? '<div class="label mb-1">To do · ' +
+                  open.length +
+                  "</div>" +
+                  open.map(planTaskRow).join("")
+                : "") +
+                (done.length
+                  ? '<div class="label mt-2 mb-1">Done · ' +
+                    done.length +
+                    "</div>" +
+                    done.map(planTaskRow).join("")
+                  : "") ||
+              '<div class="small text-muted">Nothing scheduled for today.</div>';
+          } else if (data.window === "week") {
+            const w = (data.weeks || [])[0] || {
+              remaining_hours: 0,
+              estimate_hours: 0,
+              capacity_hours: 0,
+            };
+            const cap = w.capacity_hours || 0;
+            const estimate = w.estimate_hours || 0;
+            const remaining =
+              w.remaining_hours == null ? cap - estimate : w.remaining_hours;
+            const over = Math.max(0, -remaining);
+            // A negative "left" value read as a bug rather than an overrun. Show
+            // zero remaining plus an explicit overrun and colour the bar as an alert.
+            const capLabel =
+              over > 0
+                ? estimate + "h of " + cap + "h · 0h left · " + over + "h over"
+                : estimate +
+                  "h of " +
+                  cap +
+                  "h · " +
+                  Math.max(0, remaining) +
+                  "h left";
+            const barColor = over > 0 ? "var(--gd-danger)" : "var(--gd-accent)";
+            html =
+              '<div class="d-flex justify-content-between small mb-2"><span class="text-muted">Capacity</span><span class="mono">' +
+              capLabel +
+              "</span></div>" +
+              '<div class="progress mb-2" style="height:6px;background:var(--gd-raised)"><div class="progress-bar" style="width:' +
+              (cap > 0
+                ? Math.min(100, Math.round((estimate / cap) * 100))
+                : estimate > 0
+                  ? 100
+                  : 0) +
+              "%;background:" +
+              barColor +
+              '"></div></div>' +
+              days
+                .map(function (d) {
+                  return (
+                    '<div class="d-flex justify-content-between align-items-center border-bottom py-1 small gap-2"><span>' +
+                    d.date.slice(5) +
+                    "</span>" +
+                    '<span class="mono text-muted">' +
+                    d.open +
+                    " open · " +
+                    d.in_progress +
+                    " wip · " +
+                    d.done +
+                    " done · " +
+                    (d.estimate_hours || 0) +
+                    "h</span>" +
+                    '<input type="number" min="0" step="0.5" class="form-control form-control-sm" style="width:5.5rem" data-cap="' +
+                    d.date +
+                    '" value="' +
+                    (((data.plan || {}).capacity_by_day || {})[d.date] ?? "") +
+                    '" aria-label="Capacity ' +
+                    d.date +
+                    '"></div>'
+                  );
+                })
+                .join("");
+          } else {
+            html = (data.weeks || [])
+              .map(function (w) {
+                return (
+                  '<div class="d-flex justify-content-between border-bottom py-1 small"><span class="mono">' +
+                  w.label +
+                  "</span>" +
+                  '<span class="mono text-muted">' +
+                  w.open +
+                  " open · " +
+                  w.done +
+                  " done · " +
+                  (w.estimate_hours || 0) +
+                  "h</span></div>"
+                );
+              })
+              .join("");
+          }
+          elements.planView.innerHTML = html;
+          renderPlanChart(data.trend);
+          renderDeadlineRail(data.alerts || {});
+
+          const rowHandler = function (event) {
+            const row = event.target.closest(".task-row");
+            if (row) openTaskModal(row.dataset.id, row.dataset.path);
+          };
+          elements.planView.onclick = rowHandler;
+          elements.deadlineRail.onclick = rowHandler;
+        }
+
+        document.querySelectorAll("[data-window]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            planWindow = btn.dataset.window;
+            try {
+              window.localStorage.setItem("planner-plan-window", planWindow);
+            } catch (e) {
+              /* storage blocked */
+            }
+            document.querySelectorAll("[data-window]").forEach(function (b) {
+              b.className =
+                "btn btn-sm " +
+                (b.dataset.window === planWindow
+                  ? "btn-primary"
+                  : "btn-outline-secondary");
+            });
+            fetchPlan();
+          });
+        });
+
+        function savePlan(approved) {
+          const deadline_edits = {};
+          document.querySelectorAll("[data-assign]").forEach(function (el) {
+            if (el.value) deadline_edits[el.dataset.assign] = el.value;
+          });
+          const capacity_by_day = {};
+          document.querySelectorAll("[data-cap]").forEach(function (el) {
+            if (el.value !== "")
+              capacity_by_day[el.dataset.cap] = parseFloat(el.value);
+          });
+          fetch("/api/plan", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            // Carry the selected project so the server never falls back to its
+            // default root and silently writes this edit into another project.
+            body: JSON.stringify({
+              project_root: currentProject,
+              deadline_edits: deadline_edits,
+              capacity_by_day: capacity_by_day,
+              approved: !!approved,
+            }),
+          })
+            .then(function (resp) {
+              return resp.json().then(function (body) {
+                return { ok: resp.ok, body: body };
+              });
+            })
+            .then(function (res) {
+              elements.planTotals.textContent = res.ok
+                ? approved
+                  ? "Plan approved"
+                  : "Plan saved"
+                : "Save failed: " + (res.body.error || "error");
+              if (res.ok) fetchPlan();
+            })
+            .catch(function () {
+              elements.planTotals.textContent = "Save failed";
+            });
+        }
+
+        document
+          .getElementById("plan-save")
+          .addEventListener("click", function () {
+            savePlan(false);
+          });
+        document
+          .getElementById("plan-approve")
+          .addEventListener("click", function () {
+            savePlan(true);
+          });
+
+        elements.refreshBtn.addEventListener("click", function () {
+          elements.refreshBtn.textContent = "…";
+          fetchStatus().then(function () {
+            elements.refreshBtn.textContent = "Refresh";
+          });
+        });
+
+        elements.projectSelect.addEventListener("change", function () {
+          currentProject = elements.projectSelect.value;
+          clearBoard();
+          // Match refreshAll so no panel is left showing the previous project.
+          fetchStatus();
+          fetchPlan();
+          fetchHours();
+          loadCFD();
+          loadControlChart();
+        });
+
+        // ---- Auth ----
+        const auth = {
+          modal: document.getElementById("login-modal"),
+          err: document.getElementById("login-err"),
+          username: document.getElementById("login-username"),
+          password: document.getElementById("login-password"),
+          loginBtn: document.getElementById("login-btn"),
+          cancelBtn: document.getElementById("login-cancel"),
+          logoutBtn: document.getElementById("logout-btn"),
+          userBadge: document.getElementById("user-badge"),
+          userName: document.getElementById("user-name"),
+          userRole: document.getElementById("user-role"),
+          userAvatar: document.getElementById("user-avatar"),
+        };
+
+        function showLoginModal() {
+          openDialog(auth.modal);
+          auth.err.textContent = "";
+          auth.username.value = "";
+          auth.password.value = "";
+          auth.username.focus();
+        }
+        function hideLoginModal() {
+          closeDialog(auth.modal);
+        }
+
+        function showUserBadge(username, role) {
+          currentUser = username || "";
+          auth.userBadge.classList.remove("d-none");
+          auth.userBadge.classList.add("d-flex");
+          auth.logoutBtn.classList.remove("d-none");
+          auth.userName.textContent = username;
+          auth.userRole.textContent = role;
+          auth.userRole.className =
+            "badge " +
+            (role === "admin" ? "text-bg-info" : "text-bg-secondary");
+          auth.userAvatar.textContent = (username || "?")
+            .charAt(0)
+            .toUpperCase();
+          // "Mine only" has no meaning without a signed-in user.
+          const toggle = document.getElementById("mine-toggle");
+          if (toggle) toggle.classList.remove("d-none");
+        }
+
+        function hideUserBadge() {
+          auth.userBadge.classList.add("d-none");
+          auth.userBadge.classList.remove("d-flex");
+          auth.logoutBtn.classList.add("d-none");
+          // Session expiry previously left currentUser set, so Mine only kept
+          // filtering by a user who was no longer signed in.
+          currentUser = "";
+          mineOnly = false;
+          const toggle = document.getElementById("mine-toggle");
+          if (toggle) {
+            toggle.classList.add("d-none");
+            toggle.setAttribute("aria-pressed", "false");
+            toggle.className = "btn btn-sm btn-outline-secondary d-none";
+          }
+          if (lastData) renderLanes(lastData);
+        }
+
+        async function login() {
+          auth.err.textContent = "";
+          auth.loginBtn.disabled = true;
+          auth.loginBtn.textContent = "…";
+          try {
+            const resp = await fetch("/api/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                username: auth.username.value.trim(),
+                password: auth.password.value,
+              }),
+            });
+            if (!resp.ok) {
+              let message = "HTTP " + resp.status;
+              try {
+                const errBody = await resp.json();
+                if (errBody && errBody.error) message = errBody.error;
+              } catch (e) {
+                /* non-JSON error body */
+              }
+              auth.err.textContent = message;
+              return;
+            }
+            const data = await resp.json();
+            // Success is signalled by ``ok``; the session token stays in the
+            // HttpOnly cookie and is never exposed to page JavaScript.
+            if (data.ok) {
+              hideLoginModal();
+              showUserBadge(data.username, data.role);
+              currentProject = "";
+              refreshAll().then(function () {
+                if (pendingTaskModalId) {
+                  const retryId = pendingTaskModalId;
+                  pendingTaskModalId = "";
+                  openTaskModal(retryId);
+                }
+              });
+            } else if (data.note === "auth disabled") {
+              hideLoginModal();
+              fetchStatus();
+            }
+          } catch (e) {
+            auth.err.textContent = "Network error: " + e.message;
+          } finally {
+            auth.loginBtn.disabled = false;
+            auth.loginBtn.textContent = "Sign in";
+          }
+        }
+
+        async function logout() {
+          try {
+            await fetch("/api/logout", { method: "POST" });
+          } catch (e) {
+            /* cookie clears server-side */
+          }
+          hideUserBadge();
+          window.location.reload();
+        }
+
+        const loginForm = document.getElementById("login-form");
+        if (loginForm)
+          loginForm.addEventListener("submit", function (event) {
+            event.preventDefault();
+            login();
+          });
+        auth.cancelBtn.addEventListener("click", hideLoginModal);
+        auth.logoutBtn.addEventListener("click", logout);
+
+        (async function checkAuth() {
+          try {
+            const resp = await fetch(bust("/api/me"));
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data.authenticated)
+                showUserBadge(data.username, data.role || "viewer");
+            } else if (resp.status === 401) {
+              showLoginModal();
+            }
+          } catch (e) {
+            /* server unreachable: leave the board as is */
+          }
+        })();
+
+        // One refresh path for cold load and login. Previously login only fetched
+        // status and hours, leaving Plan, CFD and Control stuck at "unavailable"
+        // until the 60 s interval fired.
+        function refreshAll() {
+          return fetchStatus().then(function () {
+            fetchPlan();
+            fetchHours();
+            loadCFD();
+            loadControlChart();
+          });
+        }
+        refreshAll();
+        setInterval(fetchStatus, 30000);
+        setInterval(fetchPlan, 60000);
+        setInterval(fetchHours, 60000);
+        setInterval(loadCFD, 60000);
+        setInterval(loadControlChart, 60000);
+        document.querySelectorAll("[data-window]").forEach(function (b) {
+          b.className =
+            "btn btn-sm " +
+            (b.dataset.window === planWindow
+              ? "btn-primary"
+              : "btn-outline-secondary");
+        });
+      })();
+    </script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+      integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+      crossorigin="anonymous"
+    ></script>
+  </body>
 </html>

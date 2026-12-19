@@ -219,6 +219,6 @@ not initialized`.
 ## [2026-12-16] ADR-017: Dashboard scripts load from a pinned CDN
 
 - **Context:** `static/vendor/` stored downloaded copies of Bootstrap 5.3.3 JS and jalaali-js 1.2.6. The Manager asked downloaded JavaScript to load from a CDN.
-- **Decision:** Those two scripts load from version-pinned jsDelivr URLs with sha384 SRI. `bootstrap.min.css` stays in `static/vendor/`. The dashboard markup stays in `static/index.html`.
+- **Decision:** Those scripts load from version-pinned jsDelivr URLs with sha384 SRI. Bootstrap CSS now also loads from pinned jsDelivr CDN+SRI and Google Fonts from Google Fonts v2 (`display=swap`); no vendored third-party frontend assets remain in `static/vendor/`. The dashboard markup stays in `static/index.html`.
 - **Consequences:** The repo and the installed copy under `~/.config/opencode/mcp-planner-server/` no longer store those two `.min.js` files. A CDN miss leaves date conversion on the Gregorian fallback only when the page already handles a missing `jalaali` global, and leaves Bootstrap widgets unloaded. The stylesheet still paints.
 - **Rollback:** Restore the two script files and the local script tags, then copy them into the installed static directory and restart the planner service.

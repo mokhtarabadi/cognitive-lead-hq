@@ -799,7 +799,7 @@ def test_launcher_argv_defaults_and_binary_gating_when_tools_absent(
     tmp_path: pathlib.Path,
 ) -> None:
     """Absent transfer/image tools keep their ttyd options off and print skip lines."""
-    argv, _html, res = _launch_with_stub(tmp_path)
+    argv, html, res = _launch_with_stub(tmp_path)
     t_opts = _client_options(argv)
     assert _option_value(argv, "-i") == "127.0.0.1"
     assert _option_value(argv, "-m") == "4"
@@ -812,6 +812,9 @@ def test_launcher_argv_defaults_and_binary_gating_when_tools_absent(
     assert "rightClickSelectsWord=false" in t_opts
     assert "rendererType=webgl" in t_opts
     assert "cursorBlink=false" in t_opts
+    assert any(
+        opt.startswith("fontFamily=") and "JetBrains Mono" in opt for opt in t_opts
+    )
     theme_opt = next(opt for opt in t_opts if opt.startswith("theme="))
     theme = json.loads(theme_opt[len("theme=") :])
     assert theme["background"] == "#0b0e14"
@@ -823,6 +826,18 @@ def test_launcher_argv_defaults_and_binary_gating_when_tools_absent(
     assert "skip: Zmodem" in res.stderr
     assert "skip: trzsz" in res.stderr
     assert "skip: Sixel" in res.stderr
+    # Google Fonts CDN injected (both sidebar modes).
+    assert 'id="web-shell-fonts"' in html
+    assert "fonts.googleapis.com/css2" in html
+    assert "Vazirmatn" in html
+    assert "JetBrains+Mono" in html
+    # Sidebar disabled: still injects Google Fonts CDN (M1), no local font files.
+    _argv2, html2, _res2 = _launch_with_stub(
+        tmp_path / "nosidebar", {"WEB_SHELL_SIDEBAR": "0"}
+    )
+    assert 'id="web-shell-fonts"' in html2
+    assert "fonts.googleapis.com" in html2
+    assert "/fonts/jetbrains-mono-latin-var.woff2" not in html2
 
 
 def test_launcher_argv_honors_overrides_and_present_tools(
@@ -862,7 +877,8 @@ def test_launcher_uses_atomic_new_session_attach() -> None:
     text = LAUNCHER.read_text(encoding="utf-8")
     attach_block = text[text.index('if [[ "${1:-}" == "--tmux-attach" ]]') :]
     assert 'has-session -t "=${SESSION}"' in attach_block
-    assert 'exec tmux new-session -A -s "$SESSION"' in attach_block
+    assert 'exec tmux -u new-session -A -s "$SESSION"' in attach_block
+    assert 'LANG="C.UTF-8"' in attach_block
     assert "attach-session" not in attach_block
     assert "list-sessions" not in attach_block
 
@@ -923,7 +939,7 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
-        "{ttyd_version}\\n{pwa_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}"
+        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}"
         in launcher
     )
     assert 're.search(r"</?script", pwa_head' in launcher
@@ -1165,7 +1181,6 @@ def test_concurrent_tmux_attach_is_race_free_and_sets_session_options(
         _terminate(procs, masters)
 
 
-
 def test_log_sink_rotates_retains_and_restricts_modes(tmp_path: pathlib.Path) -> None:
     """The log sink keeps 0700/0600 modes, size-capped rotation, and the newest N files."""
     log_dir = tmp_path / "logs"
@@ -1250,7 +1265,6 @@ def test_pipe_pane_logging_is_opt_in_and_single_sink(tmp_path: pathlib.Path) -> 
             check=False,
         )
         _terminate(procs, masters)
-
 
 
 def test_launcher_rejects_log_dir_regular_file_and_secret_symlink(
@@ -1473,7 +1487,6 @@ def test_prefix_session_web_does_not_collide_with_web_mobile(
         _terminate(procs, masters)
 
 
-
 def test_concurrent_pipe_pane_attach_creates_single_log_sink(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1538,7 +1551,6 @@ def test_concurrent_pipe_pane_attach_creates_single_log_sink(
             check=False,
         )
         _terminate(procs, masters)
-
 
 
 def _copy_restore_fixture(home: pathlib.Path) -> pathlib.Path:
@@ -1684,7 +1696,6 @@ def test_tmux_restore_wrapper_completes_under_attached_pty_without_hanging(
         _terminate(procs, masters)
 
 
-
 def test_tmux_restore_wrapper_timeout_kills_orphan_spinner_and_clears_status(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1757,6 +1768,33 @@ def test_sidebar_js_bans_innerhtml() -> None:
     assert ".innerHTML" not in text
 
 
+def test_tmux_attach_cold_server_forces_utf8_when_lang_is_c(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A cold tmux server must boot UTF-8 even when LANG=C on attach (Persian/Arabic safety)."""
+    env = _isolated_tmux_env(tmp_path)
+    env["LANG"] = "C"
+    env.pop("LC_ALL", None)
+    env.pop("LC_CTYPE", None)
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    try:
+        proc, master = _spawn_attach(env, "utf8check")
+        procs.append(proc)
+        masters.append(master)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if _tmux(env, "has-session", "-t", "=utf8check").returncode == 0:
+                break
+            time.sleep(0.1)
+        assert _tmux(env, "has-session", "-t", "=utf8check").returncode == 0
+        lang = _tmux(env, "show-environment", "-g", "LANG").stdout.strip()
+        assert lang in ("LANG=C.UTF-8", "LANG=UTF-8"), lang
+    finally:
+        _terminate(procs, masters)
+        _tmux(env, "kill-server")
+
+
 def test_sidebar_helpers_and_dom_runtime_node_matrix() -> None:
     """Tree sidebar helpers, XSS guards, and Graphite Desk Ctrl+b s UI behave in a fake DOM."""
     if not shutil.which("node"):
@@ -1776,7 +1814,16 @@ const {
   SESSION_NAME_RE, WINDOW_ID_RE, PANE_ID_RE, CLIENT_ID_RE,
   validateNewSessionName, validateWindowName, normalizeTreePayload,
   appendClientIdToWsUrl, installSidebarLayer,
+  XTERM_DARK_THEME, XTERM_LIGHT_THEME, TERMINAL_FONT_FAMILY, normalizeTheme,
 } = sandbox.module.exports;
+
+assert(Object.prototype.toString.call(XTERM_DARK_THEME) === "[object Object]");
+assert(Object.prototype.toString.call(XTERM_LIGHT_THEME) === "[object Object]");
+assert.strictEqual(typeof TERMINAL_FONT_FAMILY, "string");
+assert(TERMINAL_FONT_FAMILY.includes("JetBrains Mono"));
+assert.strictEqual(normalizeTheme("light"), "light");
+assert.strictEqual(normalizeTheme("dark"), "dark");
+assert.strictEqual(normalizeTheme("nope"), "dark");
 
 assert(Object.prototype.toString.call(SESSION_NAME_RE) === "[object RegExp]");
 assert(Object.prototype.toString.call(WINDOW_ID_RE) === "[object RegExp]");
@@ -2069,7 +2116,7 @@ async function runDom() {
   assert.strictEqual(container.style.width, "calc(100% - 260px)");
 
   const css = doc.getElementById("web-shell-sidebar-style").textContent;
-  for (const token of ["#0B0E14", "#141A23", "#1B2430", "#263141", "#E6EBF2", "#8C99AB", "#5EEAD4", "#04211D", "#34D399", "#FBBF24", "#F87171", "260px", "min(85vw,300px)", "rgba(4,7,12,0.72)", "prefers-reduced-motion", "border-left:2px solid #5EEAD4", "min-height:44px", "min-height:40px", "min-height:32px"]) {
+  for (const token of ["260px", "min(85vw,300px)", "rgba(4,7,12,0.72)", "prefers-reduced-motion", "border-left:2px solid var(--gd-accent,#5EEAD4)", "min-height:44px", "min-height:40px", "min-height:32px"]) {
     assert(css.includes(token), "missing CSS token: " + token);
   }
 
@@ -2103,6 +2150,224 @@ runDom().catch((err) => { console.error(err); process.exit(1); });
     )
     assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
     assert "SIDEBAR_TREE_MATRIX_OK" in res.stdout
+
+
+def test_sidebar_theme_focus_font_dom_node_matrix() -> None:
+    """Web shell theme/focus/fullscreen/font DOM behavior (DESIGN.md tokens, TUI-safe Escape)."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    node_script = r"""
+const vm = require("vm");
+const fs = require("fs");
+const assert = require("assert");
+
+function makeClassList(owner) {
+  const set = new Set();
+  return {
+    add(v) { set.add(v); },
+    remove(v) { set.delete(v); },
+    contains(v) { return set.has(v); },
+    toggle(v, force) {
+      const on = force === undefined ? !set.has(v) : Boolean(force);
+      if (on) set.add(v); else set.delete(v);
+      if (owner && owner.className !== undefined) owner.className = Array.from(set).join(" ");
+      return on;
+    },
+  };
+}
+function makeEl(tag) {
+  const attrs = {};
+  const listeners = {};
+  const children = [];
+  const el = {
+    tagName: String(tag || "").toUpperCase(),
+    id: "", className: "", textContent: "", type: "", value: "", hidden: false, disabled: false,
+    style: {}, dataset: {}, children,
+    classList: makeClassList(null),
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "id") this.id = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    removeAttribute(k) { delete attrs[k]; },
+    appendChild(c) { children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, e) { (listeners[ev] || []).forEach(fn => fn(e || { preventDefault() {}, stopPropagation() {} })); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    focus() { this.focused = true; },
+  };
+  el.classList = makeClassList(el);
+  return el;
+}
+
+const storage = {};
+const docListeners = {};
+const body = makeEl("body");
+const html = makeEl("html");
+const head = makeEl("head");
+const metaTheme = makeEl("meta");
+metaTheme.setAttribute("name", "theme-color");
+const term = { options: {}, cols: 80, rows: 24, fitCalls: 0, fit() { this.fitCalls++; }, focus() {} };
+const sandbox = {
+  module: { exports: {} }, exports: {}, console, Buffer, TextDecoder, Uint8Array,
+  setTimeout: (fn) => { if (typeof fn === "function") fn(); return 1; }, clearTimeout() {},
+  setInterval() { return 1; }, clearInterval() {},
+  window: {
+    innerWidth: 1200,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    term,
+    location: { reload() { sandbox.__reloaded = true; } },
+  },
+  document: {
+    readyState: "complete",
+    documentElement: html,
+    body,
+    head,
+    fonts: { ready: Promise.resolve() },
+    createElement: makeEl,
+    getElementById(id) {
+      const walk = (n) => {
+        if (!n) return null;
+        if (n.id === id) return n;
+        for (const c of (n.children || [])) { const r = walk(c); if (r) return r; }
+        return null;
+      };
+      return walk(body) || walk(head);
+    },
+    querySelector(sel) { if (sel === 'meta[name="theme-color"]') return metaTheme; return null; },
+    addEventListener(ev, fn) { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+  },
+  localStorage: { getItem: (k) => Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null, setItem: (k, v) => { storage[k] = String(v); } },
+  navigator: { clipboard: { writeText: async () => {} } },
+  WebSocket: function() { this.readyState = 0; this.send = () => {}; this.close = () => {}; },
+  fetch: async () => ({ ok: true, json: async () => ({ sessions: [] }), headers: { get() { return "application/json"; } } }),
+};
+sandbox.globalThis = sandbox;
+sandbox.window.WebSocket = sandbox.WebSocket;
+sandbox.window.document = sandbox.document;
+sandbox.window.localStorage = sandbox.localStorage;
+sandbox.window.navigator = sandbox.navigator;
+
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+const api = sandbox.module.exports;
+const { installSidebarLayer, XTERM_LIGHT_THEME, XTERM_DARK_THEME } = api;
+
+// CSS/exports contract
+const src = fs.readFileSync(process.argv[1], "utf8");
+assert(src.includes("#F6F8FB"));
+assert(src.includes("#FFFFFF"));
+assert(src.includes("#EEF2F7"));
+assert(src.includes("#D0D8E2"));
+assert(src.includes("#111827"));
+assert(src.includes("#4B5563"));
+assert(src.includes("#0F766E"));
+assert(src.includes("#047857"));
+assert(src.includes("#B45309"));
+assert(src.includes("#B91C1C"));
+assert(src.includes("#0369A1"));
+assert(src.includes("var(--gd-accent,#5EEAD4)") || src.includes("var(--gd-accent, #5EEAD4)"));
+assert(src.includes("Inter"));
+assert(src.includes("Vazirmatn"));
+assert(src.includes("JetBrains Mono"));
+assert(src.includes("#web-shell-focus-restore-bar"));
+assert(src.includes("XTERM_LIGHT_THEME"));
+
+// Install and exercise DOM
+const ctrl = installSidebarLayer();
+
+// Sidebar CSS: connection dot rules present, no nested duplicate var(--gd-X,var(--gd-X,...)).
+const styleEl = sandbox.document.getElementById("web-shell-sidebar-style");
+assert(styleEl && typeof styleEl.textContent === "string");
+const css = styleEl.textContent;
+for (const needle of [".clws-title-wrap", ".clws-conn-dot", ".clws-conn-dot[data-state=disconnected]", "width:8px", "height:8px", "border-radius:999px"]) {
+  assert(css.includes(needle), "missing CSS: " + needle);
+}
+for (const dup of ["var(--gd-surface,var(--gd-", "var(--gd-text,var(--gd-", "var(--gd-muted,var(--gd-", "var(--gd-warning,var(--gd-"]) {
+  assert(!css.includes(dup), "nested duplicate: " + dup);
+}
+
+// Connection dot reflects WS failure state.
+const connDot = sandbox.document.getElementById("web-shell-conn-dot");
+assert(connDot, "conn dot missing");
+assert.strictEqual(connDot.dataset.state, "connected");
+assert(ctrl && typeof ctrl.setFailed === "function");
+ctrl.setFailed(true);
+assert.strictEqual(sandbox.document.getElementById("web-shell-conn-dot").dataset.state, "disconnected");
+ctrl.setFailed(false);
+assert.strictEqual(sandbox.document.getElementById("web-shell-conn-dot").dataset.state, "connected");
+
+// Theme toggle
+const themeBtn = sandbox.document.getElementById("web-shell-theme-toggle");
+const focusBtn = sandbox.document.getElementById("web-shell-focus-mode");
+const restoreBar = sandbox.document.getElementById("web-shell-focus-restore-bar");
+const exitFocus = sandbox.document.getElementById("web-shell-exit-focus");
+assert(themeBtn, "theme toggle missing");
+assert(focusBtn, "focus button missing");
+assert(restoreBar, "focus restore bar missing");
+assert(exitFocus, "exit focus missing");
+
+themeBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(html.getAttribute("data-bs-theme"), "light");
+assert.strictEqual(storage["web-shell-theme"], "light");
+assert.strictEqual(metaTheme.getAttribute("content"), "#F6F8FB");
+assert.deepStrictEqual(term.options.theme, XTERM_LIGHT_THEME);
+
+themeBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(html.getAttribute("data-bs-theme"), "dark");
+assert.strictEqual(storage["web-shell-theme"], "dark");
+assert.deepStrictEqual(term.options.theme, XTERM_DARK_THEME);
+
+// Alt+Shift+L toggles theme
+(docListeners["keydown"] || []).forEach(fn => fn({ key: "L", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault() {}, target: { tagName: "BODY" } }));
+assert.strictEqual(html.getAttribute("data-bs-theme"), "light");
+
+// Focus mode + Alt+Shift+F
+focusBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(body.classList.contains("clws-focus-mode"), true);
+assert.strictEqual(storage["web-shell-focus-mode"], "1");
+assert.strictEqual(restoreBar.hidden, false);
+assert.strictEqual(term.fitCalls > 0, true);
+
+(docListeners["keydown"] || []).forEach(fn => fn({ key: "F", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault() {}, target: { tagName: "BODY" } }));
+assert.strictEqual(body.classList.contains("clws-focus-mode"), false);
+
+// Re-enter focus and ensure Escape does NOT exit focus (TUI safety)
+focusBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(body.classList.contains("clws-focus-mode"), true);
+(docListeners["keydown"] || []).forEach(fn => fn({ key: "Escape", altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, preventDefault() {}, target: { tagName: "BODY" } }));
+assert.strictEqual(body.classList.contains("clws-focus-mode"), true, "Escape must not exit focus mode");
+
+// Show controls exits focus
+exitFocus.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(body.classList.contains("clws-focus-mode"), false);
+
+// Fullscreen fallback: requestFullscreen missing -> CSS focus mode
+focusBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} }); // enter focus
+const fsBtn = sandbox.document.getElementById("web-shell-focus-fullscreen");
+assert(fsBtn, "focus fullscreen button missing");
+fsBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+assert.strictEqual(body.classList.contains("clws-focus-mode"), true);
+
+// Fonts ready reapplies fontFamily and fit
+Promise.resolve().then(() => {
+  assert(String(term.options.fontFamily || "").includes("JetBrains Mono"));
+  console.log("SIDEBAR_THEME_FOCUS_FONT_OK");
+});
+"""
+    res = subprocess.run(
+        [
+            "node",
+            "-e",
+            node_script,
+            str(REPO_ROOT / "scripts" / "web-shell-sidebar.js"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "SIDEBAR_THEME_FOCUS_FONT_OK" in res.stdout
 
 
 def test_sidebar_toggle_changes_cache_key_and_omits_script(
@@ -2511,9 +2776,7 @@ def test_tmux_attach_url_arg_routes_to_target_and_registers_client_tag(
         assert tag not in names_after_tag, (
             f"client tag leaked as session: {names_after_tag}"
         )
-        tty_opt = _tmux(
-            env, "show-option", "-gqv", f"@clws_tty_{tag}"
-        ).stdout.strip()
+        tty_opt = _tmux(env, "show-option", "-gqv", f"@clws_tty_{tag}").stdout.strip()
         assert re.fullmatch(r"/dev/pts/[0-9]+", tty_opt), repr(tty_opt)
 
         proc, master = _spawn_attach(env, "web", ("work",))
@@ -2535,7 +2798,6 @@ def test_tmux_attach_url_arg_routes_to_target_and_registers_client_tag(
             check=False,
         )
         _terminate(procs, masters)
-
 
 
 def test_tmux_tui_ergonomics_extended_keys_history_and_bash_enter(
@@ -2590,7 +2852,6 @@ def test_tmux_tui_ergonomics_extended_keys_history_and_bash_enter(
             check=False,
         )
         _terminate(procs, masters)
-
 
 
 # ---------------------------------------------------------------------------
@@ -2653,9 +2914,9 @@ def _http_raw(
     return status, resp_headers, rest
 
 
-def _start_fake_upstream_ws_http() -> (
-    tuple[int, threading.Event, threading.Thread, list[str]]
-):
+def _start_fake_upstream_ws_http() -> tuple[
+    int, threading.Event, threading.Thread, list[str]
+]:
     """Start a minimal loopback HTTP + raw WebSocket echo upstream server."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -2759,6 +3020,19 @@ def test_creating_detached_session_and_window_never_triggers_no_current_client(
         _terminate(procs, masters)
 
 
+def test_mobile_uses_gd_tokens_and_focus_height() -> None:
+    """Mobile layer must follow DESIGN.md tokens and expand terminal in focus mode."""
+    src = MOBILE_JS.read_text(encoding="utf-8")
+    assert "var(--gd-surface" in src
+    assert "var(--gd-border" in src
+    assert "var(--gd-raised" in src
+    assert "var(--gd-text" in src
+    assert "var(--gd-sans" in src
+    # No hardcoded base colors without token fallback in the toolbar styles.
+    assert "#0b0e14" not in src.lower().replace("var(--gd-bg,#0b0e14)", "")
+    assert "clws-focus-mode" in src
+    assert "100dvh" in src
+
 
 def test_proxy_auth_origin_csrf_and_input_validation(
     tmp_path: pathlib.Path,
@@ -2798,11 +3072,17 @@ def test_proxy_auth_origin_csrf_and_input_validation(
         auth = _basic_auth(cred)
         origin = f"http://127.0.0.1:{proxy_port}"
 
+        def _assert_security_headers(hdrs: dict[str, str]) -> None:
+            assert hdrs.get("x-content-type-options") == "nosniff", hdrs
+            assert hdrs.get("x-frame-options") == "DENY", hdrs
+            assert hdrs.get("referrer-policy") == "no-referrer", hdrs
+
         for path in ("/", "/api/tmux/tree"):
             code, hdrs, _ = _http_raw(proxy_port, "GET", path)
             assert code == 401, (path, code)
             assert "www-authenticate" in hdrs
             assert hdrs.get("cache-control") == "no-store"
+            _assert_security_headers(hdrs)
 
         code, _, _ = _http_raw(
             proxy_port,
@@ -2812,15 +3092,17 @@ def test_proxy_auth_origin_csrf_and_input_validation(
         )
         assert code == 401
 
-        code, _, body = _http_raw(
+        code, hdrs, body = _http_raw(
             proxy_port, "GET", "/", headers={"Authorization": auth}
         )
         assert code == 200 and body == b"upstream-ok"
+        _assert_security_headers(hdrs)
 
         code, hdrs, body = _http_raw(
             proxy_port, "GET", "/api/tmux/tree", headers={"Authorization": auth}
         )
         assert code == 200
+        _assert_security_headers(hdrs)
         assert hdrs.get("cache-control") == "no-store"
         tree = json.loads(body.decode("utf-8"))
         assert any(s["name"] == "web" for s in tree["sessions"])
@@ -2894,6 +3176,9 @@ def test_proxy_auth_origin_csrf_and_input_validation(
             )
             assert code == expected, (path, payload, code)
 
+        # CDN-first (M1): no local vendored font files served from repo.
+        assert not (REPO_ROOT / "tools/prompt-composer/vendor/fonts").exists()
+
         code, _, _ = _http_raw(
             proxy_port,
             "GET",
@@ -2954,7 +3239,9 @@ def test_proxy_auth_origin_csrf_and_input_validation(
             if not tag_val:
                 break
             time.sleep(0.05)
-        assert tag_val == "", f"expected @clws_tty tag cleared on WS close, got {tag_val!r}"
+        assert tag_val == "", (
+            f"expected @clws_tty tag cleared on WS close, got {tag_val!r}"
+        )
 
         # T-M2: >16 KiB header block -> 431.
         code, _, _ = _http_raw(
@@ -3590,4 +3877,3 @@ def test_proxy_concurrent_api_requests_preserve_tab_isolation(
             check=False,
         )
         _terminate(procs, masters)
-

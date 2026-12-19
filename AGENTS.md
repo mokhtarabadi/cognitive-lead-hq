@@ -36,6 +36,8 @@ This repository is the **Single Source of Truth** for the unified multi-harness 
   -> **Do** use the decentralized `tasks/` directory with individual task files as the single source of truth.
 - **Don't** make UI/UX changes without reading `DESIGN.md` first.
   -> **Do** follow `DESIGN.md` tokens always — colors, typography, spacing, and component styling come only from `DESIGN.md`. Never hard-code values. If `DESIGN.md` is missing, STOP for UI work and request it — do not proceed from memory (the Absent-File skip applies to non-UI tasks only).
+- **Don't** vendor third-party frontend CSS, font binaries, or JS inside `vendor/` directories.
+  -> **Do** use pinned CDNs for external frontend libraries: jsDelivr with verified SHA-384 SRI hashes for versioned CSS/JS packages, and Google Fonts v2 with `display=swap` for webfonts (zero vendored third-party frontend assets).
 - **Don't** execute `git add`, `git commit`, `git checkout`, or `git push` autonomously or try to guess when to stage code — these commands are STRICTLY FORBIDDEN.
   -> **Do** execute Git commands ONLY when explicitly instructed by an Orchestrator task block. Otherwise, rely on `custom_context_qa_transition` (or `custom_context_stage_and_inject_diff` for parallel hunk isolation).
   -> **Exception:** the ONLY permitted autonomous Git operation is `git mv` for moving task files between Kanban directories (`backlog`, `in-progress`, `qa`, `completed`, `archive`).

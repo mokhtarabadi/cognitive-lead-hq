@@ -114,7 +114,11 @@ def _host_and_port(raw_host: str, default_port: int) -> tuple[str, int] | None:
     if "/" in raw_host or "?" in raw_host or "#" in raw_host:
         return None
     parsed = urllib.parse.urlsplit(f"http://{raw_host}")
-    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+    if (
+        not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
         return None
     try:
         port = parsed.port if parsed.port is not None else default_port
@@ -345,13 +349,21 @@ def _http_response_bytes(
     body: bytes,
     content_type: str = "application/json; charset=utf-8",
     extra_headers: list[tuple[str, str]] | None = None,
+    cache_control: str = "no-store",
 ) -> bytes:
-    """Serialize one complete HTTP/1.1 response with ``Connection: close``."""
+    """Serialize one complete HTTP/1.1 response with ``Connection: close``.
+
+    ``cache_control`` defaults to ``no-store`` for API/auth responses.
+    Baseline security headers are always included.
+    """
     reason = HTTP_REASON_PHRASES.get(status, "Error")
     headers = [
         ("Content-Type", content_type),
         ("Content-Length", str(len(body))),
-        ("Cache-Control", "no-store"),
+        ("Cache-Control", cache_control),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "no-referrer"),
         ("Connection", "close"),
     ]
     if extra_headers:
@@ -419,16 +431,16 @@ class WebShellProxy:
         auth = headers.get("authorization", "")
         return hmac.compare_digest(auth, self.expected_auth)
 
-    async def _send_and_close(
-        self, writer: asyncio.StreamWriter, raw: bytes
-    ) -> None:
+    async def _send_and_close(self, writer: asyncio.StreamWriter, raw: bytes) -> None:
         """Write one complete HTTP response and flush."""
         writer.write(raw)
         await writer.drain()
 
     async def _read_http_head(
         self, reader: asyncio.StreamReader
-    ) -> tuple[str, str, str, list[tuple[str, str]], dict[str, str], bytes] | str | None:
+    ) -> (
+        tuple[str, str, str, list[tuple[str, str]], dict[str, str], bytes] | str | None
+    ):
         """Read HTTP request line and headers with strict 16 KiB, timeout, and smuggling guards.
 
         Returns ``None`` on EOF/timeout, ``"too_large"`` on >16 KiB headers,
@@ -464,7 +476,11 @@ class WebShellProxy:
         if len(parts) != 3:
             return "bad_request"
         method, target, version = parts
-        if not method or not target.startswith("/") or not version.startswith("HTTP/1."):
+        if (
+            not method
+            or not target.startswith("/")
+            or not version.startswith("HTTP/1.")
+        ):
             return "bad_request"
         raw_headers: list[tuple[str, str]] = []
         lower_headers: dict[str, str] = {}
@@ -586,7 +602,9 @@ class WebShellProxy:
         if body_status != 200 or payload is None:
             await self._send_and_close(
                 writer,
-                _json_response(body_status, {"error": HTTP_REASON_PHRASES[body_status]}),
+                _json_response(
+                    body_status, {"error": HTTP_REASON_PHRASES[body_status]}
+                ),
             )
             return
 
@@ -651,7 +669,8 @@ class WebShellProxy:
             )
             if rc_w != 0 or out_w.strip() != session:
                 await self._send_and_close(
-                    writer, _json_response(404, {"error": "window not found in session"})
+                    writer,
+                    _json_response(404, {"error": "window not found in session"}),
                 )
                 return
 
@@ -701,9 +720,7 @@ class WebShellProxy:
                 )
                 return
         if pane_id is not None:
-            rc_sel_p, _op, err_sel_p = await _tmux_exec(
-                "select-pane", "-t", pane_id
-            )
+            rc_sel_p, _op, err_sel_p = await _tmux_exec("select-pane", "-t", pane_id)
             if rc_sel_p != 0:
                 await self._send_and_close(
                     writer,
@@ -717,7 +734,8 @@ class WebShellProxy:
         )
         if rc_sw != 0:
             await self._send_and_close(
-                writer, _json_response(500, {"error": f"switch failed: {err_sw.strip()}"})
+                writer,
+                _json_response(500, {"error": f"switch failed: {err_sw.strip()}"}),
             )
             return
 
@@ -744,7 +762,9 @@ class WebShellProxy:
             if rc_has != 0:
                 await self._send_and_close(
                     writer,
-                    _json_response(500, {"error": f"cannot create session: {err_new.strip()}"}),
+                    _json_response(
+                        500, {"error": f"cannot create session: {err_new.strip()}"}
+                    ),
                 )
                 return
 
@@ -791,7 +811,9 @@ class WebShellProxy:
         if rc_nw != 0:
             await self._send_and_close(
                 writer,
-                _json_response(500, {"error": f"cannot create window: {err_nw.strip()}"}),
+                _json_response(
+                    500, {"error": f"cannot create window: {err_nw.strip()}"}
+                ),
             )
             return
 
@@ -851,9 +873,7 @@ class WebShellProxy:
         # Strip untrusted ?arg= and forward only a validated clws_client tag as ?arg=.
         qs = urllib.parse.parse_qs(parsed_url.query)
         raw_cid = qs.get("clws_client", [None])[0]
-        validated_cid = (
-            raw_cid if (raw_cid and CLIENT_ID_RE.match(raw_cid)) else None
-        )
+        validated_cid = raw_cid if (raw_cid and CLIENT_ID_RE.match(raw_cid)) else None
         if validated_cid:
             upstream_target = f"/ws?arg={urllib.parse.quote(validated_cid, safe='')}"
         else:
@@ -902,9 +922,7 @@ class WebShellProxy:
                 remaining = self._active_client_ids.get(validated_cid, 1) - 1
                 if remaining <= 0:
                     self._active_client_ids.pop(validated_cid, None)
-                    await _tmux_exec(
-                        "set-option", "-gu", f"@clws_tty_{validated_cid}"
-                    )
+                    await _tmux_exec("set-option", "-gu", f"@clws_tty_{validated_cid}")
                 else:
                     self._active_client_ids[validated_cid] = remaining
 
@@ -916,7 +934,10 @@ class WebShellProxy:
         rest: bytes,
         writer: asyncio.StreamWriter,
     ) -> None:
-        """Forward a standard HTTP/1.1 request to internal ``ttyd`` with ``Connection: close``."""
+        """Forward a standard HTTP/1.1 request to internal ``ttyd`` with ``Connection: close``.
+
+        Security headers are injected into the proxied response head (never /ws).
+        """
         if self.upstream_port is None:
             await self._send_and_close(
                 writer, _json_response(502, {"error": "upstream unavailable"})
@@ -945,6 +966,50 @@ class WebShellProxy:
                 ("\r\n".join(lines) + "\r\n\r\n").encode("iso-8859-1") + rest
             )
             await up_writer.drain()
+
+            # Read upstream response head so we can inject baseline security headers.
+            buf = bytearray()
+            head_bytes = b""
+            while b"\r\n\r\n" not in buf:
+                try:
+                    chunk = await asyncio.wait_for(
+                        up_reader.read(4096), timeout=HTTP_READ_TIMEOUT_SEC
+                    )
+                except asyncio.TimeoutError:
+                    return
+                if not chunk:
+                    if buf:
+                        writer.write(bytes(buf))
+                        await writer.drain()
+                    return
+                buf.extend(chunk)
+                if len(buf) > MAX_HEADER_BYTES and b"\r\n\r\n" not in buf:
+                    # Fallback: stream as-is if head is unexpectedly large.
+                    writer.write(bytes(buf))
+                    await writer.drain()
+                    await self._pipe_stream(up_reader, writer)
+                    return
+            split_at = buf.index(b"\r\n\r\n")
+            head_bytes = bytes(buf[:split_at])
+            remainder = bytes(buf[split_at + 4 :])
+            head_text = head_bytes.decode("iso-8859-1")
+            head_lines = head_text.split("\r\n")
+            lower = {
+                line.split(":", 1)[0].strip().lower()
+                for line in head_lines[1:]
+                if ":" in line
+            }
+            for hk, hv in (
+                ("X-Content-Type-Options", "nosniff"),
+                ("X-Frame-Options", "DENY"),
+                ("Referrer-Policy", "no-referrer"),
+            ):
+                if hk.lower() not in lower:
+                    head_lines.append(f"{hk}: {hv}")
+            writer.write(
+                ("\r\n".join(head_lines) + "\r\n\r\n").encode("iso-8859-1") + remainder
+            )
+            await writer.drain()
             await self._pipe_stream(up_reader, writer)
         finally:
             self._active_writers.discard(up_writer)
@@ -1109,9 +1174,7 @@ async def _run(args: argparse.Namespace) -> int:
         tasks = {stop_wait}
         if child_wait is not None:
             tasks.add(child_wait)
-        done, pending = await asyncio.wait(
-            tasks, return_when=asyncio.FIRST_COMPLETED
-        )
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)

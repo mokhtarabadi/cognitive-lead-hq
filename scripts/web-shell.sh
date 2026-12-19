@@ -240,6 +240,10 @@ if [[ "${1:-}" == "--tmux-attach" ]]; then
 		echo "error: --tmux-attach accepts at most <default_session> <target_session|client_tag> (got $# arguments)" >&2
 		exit 2
 	fi
+	# Ensure UTF-8 locale before the first tmux invocation so even a cold tmux server boots in UTF-8.
+	if [[ ! "${LANG:-}" =~ [Uu][Tt][Ff]-?8 ]]; then
+		export LANG="C.UTF-8"
+	fi
 	DEFAULT_SESSION="${2:-web}"
 	ARG3="${3:-}"
 	CLIENT_TAG=""
@@ -267,7 +271,7 @@ if [[ "${1:-}" == "--tmux-attach" ]]; then
 		validate_int_range "WEB_SHELL_LOG_KEEP" "$LOG_KEEP" 1 100
 	fi
 
-	if ! CREATE_ERR="$(tmux new-session -d -s "$SESSION" 2>&1)"; then
+	if ! CREATE_ERR="$(tmux -u new-session -d -s "$SESSION" 2>&1)"; then
 		# A simultaneous client may have created exact session `=${SESSION}` first;
 		# exact matching keeps `web` from being satisfied by `web-mobile`.
 		if ! tmux has-session -t "=${SESSION}"; then
@@ -275,6 +279,8 @@ if [[ "${1:-}" == "--tmux-attach" ]]; then
 			exit 1
 		fi
 	fi
+	# Propagate UTF-8 locale to the server so newly opened windows/panes inherit it.
+	tmux set-environment -g LANG "$LANG"
 	tmux set-option -g allow-passthrough on
 	tmux set-option -t "=${SESSION}:" allow-passthrough on
 	tmux set-option -g set-clipboard on
@@ -317,7 +323,7 @@ if [[ "${1:-}" == "--tmux-attach" ]]; then
 		SINK_CMD="bash '${ESCAPED_SCRIPT}' --log-sink '${LOG_DIR}' '${SESSION}' '${LOG_MAX_BYTES}' '${LOG_KEEP}'"
 		tmux if-shell -F -t "=${SESSION}:" '#{==:#{pane_pipe},0}' "pipe-pane -t \"=${SESSION}:\" \"${SINK_CMD}\""
 	fi
-	exec tmux new-session -A -s "$SESSION"
+	exec tmux -u new-session -A -s "$SESSION"
 fi
 
 PORT="${WEB_SHELL_PORT:-7681}"
@@ -540,6 +546,12 @@ osc52_src = osc52_path.read_text(encoding="utf-8")
 mobile_src = mobile_path.read_text(encoding="utf-8")
 sidebar_src = sidebar_path.read_text(encoding="utf-8") if sidebar_enabled == "1" else ""
 pwa_head = _build_pwa_head()
+# Google Fonts v2 CDN (display=swap) for both sidebar and non-sidebar modes.
+fonts_head = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+    '<link id="web-shell-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">'
+)
 
 injected_scripts = [
     ("web-shell-osc52.js", osc52_src),
@@ -552,9 +564,11 @@ for injected_name, injected_src in injected_scripts:
         raise SystemExit(f"error: {injected_name} must not contain a literal closing script tag")
 if re.search(r"</?script", pwa_head, re.IGNORECASE):
     raise SystemExit("error: generated PWA head must not contain script tags")
+if fonts_head and re.search(r"</?script", fonts_head, re.IGNORECASE):
+    raise SystemExit("error: generated fonts head must not contain script tags")
 
 cache_key = hashlib.sha256(
-    f"{ttyd_version}\n{pwa_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}".encode("utf-8")
+    f"{ttyd_version}\n{pwa_head}\n{fonts_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}".encode("utf-8")
 ).hexdigest()[:16]
 cache_dir.mkdir(parents=True, exist_ok=True)
 index_path = cache_dir / f"index-{cache_key}.html"
@@ -624,7 +638,8 @@ finally:
 
 inject_block = (
     f"{pwa_head}\n"
-    f'<script id="web-shell-osc52">\n{osc52_src}\n</script>\n'
+    + (f"{fonts_head}\n" if fonts_head else "")
+    + f'<script id="web-shell-osc52">\n{osc52_src}\n</script>\n'
     + (
         f'<script id="web-shell-sidebar">\n{sidebar_src}\n</script>\n'
         if sidebar_enabled == "1"
@@ -681,6 +696,7 @@ TTYD_ARGS+=(
 	-t "rendererType=${RENDERER}"
 	-t "cursorBlink=false"
 	-t "theme=${THEME_JSON}"
+	-t "fontFamily=\"JetBrains Mono\", \"Vazirmatn\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 )
 
 # Binary-gated A2/A3 options: never advertise a ttyd transfer/image handler that the host lacks.

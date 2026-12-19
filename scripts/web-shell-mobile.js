@@ -307,10 +307,19 @@
         var element = term && term.element;
         var host = element && element.parentElement;
         if (host) {
-          host.style.height =
-            "calc(100dvh - " +
-            TOOLBAR_HEIGHT_PX +
-            "px - env(safe-area-inset-bottom, 0px))";
+          var focusMode = !!(
+            document.body &&
+            document.body.classList &&
+            document.body.classList.contains("clws-focus-mode")
+          );
+          if (focusMode) {
+            host.style.height = "100dvh";
+          } else {
+            host.style.height =
+              "calc(100dvh - " +
+              TOOLBAR_HEIGHT_PX +
+              "px - env(safe-area-inset-bottom, 0px))";
+          }
         }
         if (term && typeof term.fit === "function") {
           term.fit();
@@ -341,7 +350,7 @@
           "position:fixed;left:0;right:0;bottom:0;z-index:2147483646;" +
           "display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;" +
           "padding:6px;padding-bottom:calc(6px + env(safe-area-inset-bottom, 0px));" +
-          "background:#0b0e14;border-top:1px solid #263141";
+          "background:var(--gd-surface,#141a23);border-top:1px solid var(--gd-border,#263141)";
 
         KEY_SEQUENCES.forEach(function (keyDef) {
           var btn = document.createElement("button");
@@ -350,8 +359,8 @@
           btn.setAttribute("aria-label", keyDef.label + " key");
           btn.style.cssText =
             "flex:0 0 auto;min-width:44px;min-height:44px;padding:0 10px;" +
-            "border-radius:8px;border:1px solid #263141;background:#1b2430;" +
-            "color:#e6ebf2;font-family:system-ui,-apple-system,sans-serif;" +
+            "border-radius:8px;border:1px solid var(--gd-border,#263141);background:var(--gd-raised,#1b2430);" +
+            "color:var(--gd-text,#e6ebf2);font-family:var(--gd-sans,\"Inter\",\"Vazirmatn\",system-ui,-apple-system,sans-serif);" +
             "font-size:14px;cursor:pointer;touch-action:manipulation";
           // Preserve terminal focus on tap so xterm does not dismiss the virtual keyboard.
           btn.addEventListener("mousedown", function (event) {

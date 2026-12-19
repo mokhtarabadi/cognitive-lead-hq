@@ -26,6 +26,6 @@
 ## [2026-12-16] ADR-004: Bootstrap JS loads from a pinned CDN
 
 - **Context:** ADR-003 keeps the OpenUI previewer local. The page also stored a downloaded `bootstrap.bundle.min.js`. The Manager asked every downloaded script to load from a CDN.
-- **Decision:** Bootstrap 5.3.3 JS loads from `https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js` with sha384 SRI. `bootstrap.min.css` stays in `vendor/`. `openui-preview.js` stays local.
+- **Decision:** Bootstrap 5.3.3 CSS/JS load from pinned jsDelivr CDN with sha384 SRI. Google Fonts load from Google Fonts v2 CDN (`display=swap`). No vendored third-party frontend assets. `openui-preview.js` stays local.
 - **Consequences:** The composer makes one script request to jsDelivr. OpenUI preview still makes no network call. A CDN miss leaves Bootstrap widgets unloaded while the stylesheet still paints.
 - **Rollback:** Restore `vendor/bootstrap.bundle.min.js` and the local script tag.

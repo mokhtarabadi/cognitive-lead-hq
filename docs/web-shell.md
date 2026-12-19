@@ -186,6 +186,19 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 - Set `WEB_SHELL_SIDEBAR=0` to bypass `scripts/web-shell-proxy.py`, exec
   `ttyd` directly, and serve the page without the sidebar.
 
+## Theme, fonts, and focus mode
+
+- `Alt+Shift+L` toggles Light/Dark mode and persists the choice (`web-shell-theme`). The terminal xterm palette updates live (no reload) using the Graphite Desk Light/Dark ANSI tokens.
+- `Alt+Shift+F` toggles Focus Mode (hides sidebar/mobile bar and expands the terminal). A floating `Show controls` / `Fullscreen` pill remains reachable while focused. `Escape` closes only an open mobile drawer and never exits Focus Mode (TUI-safe).
+- Google Fonts v2 CDN (`Inter`, `JetBrains Mono`, `Vazirmatn`, `display=swap`) is injected into the cached `ttyd` index in BOTH sidebar and non-sidebar modes. `ttyd` uses `"JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` for terminal text.
+- The proxy adds baseline HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`) to API/auth responses and to proxied HTTP responses.
+
+## Persian / Arabic rendering and OS prerequisites
+
+- **Host runtime:** `scripts/web-shell.sh --tmux-attach` forces `LANG=C.UTF-8` when `LANG` is not UTF-8 and runs `tmux -u`, then propagates the locale with `tmux set-environment -g LANG` so Persian/Arabic glyphs pass cleanly through tmux to xterm.js.
+- **Linux workstation/host:** `sudo apt update && sudo apt install -y fonts-vazirmatn libfribidi-bin` (optional `fribidi` for visual bidi piping in CLI scripts). Set `WEB_SHELL_RENDERER=dom` in `~/.config/web-shell/env` when browser bidi shaping is preferred over the default `webgl` canvas renderer.
+- **Windows workstation:** use Windows Terminal, install `JetBrains Mono` and `Vazirmatn`, configure JetBrains Mono with Vazirmatn as fallback (DirectWrite handles Arabic/Persian shaping), and use UTF-8 (`chcp 65001`, or `LANG=C.UTF-8` inside WSL2).
+
 ## Modern TUI keyboard and copy/paste
 
 - `extended-keys on` with `extended-keys-format csi-u` is set on the tmux

@@ -50,11 +50,11 @@ DEFAULT_MESSAGE_PAGE_SIZE = 20
 MAX_MESSAGE_PAGE_SIZE = 200
 MAX_SQLITE_INT = (1 << 63) - 1
 _STATIC_ALLOWLIST = {"viewer.js", "viewer.css", "safe-markdown.js", "segmenter.js"}
-_COMPOSER_ALLOWLIST = {"theme.css", "openui-preview.js", "vendor/bootstrap.min.css"}
+_COMPOSER_ALLOWLIST = {"theme.css", "openui-preview.js"}
 _CSP = (
     "default-src 'none'; "
     "script-src 'self' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
     "img-src 'self' data:; "
     "media-src 'self' blob:; "
     "font-src 'self' data: https://fonts.gstatic.com; "
@@ -77,7 +77,9 @@ def _is_effective_https(scope: dict) -> bool:
     return False
 
 
-async def _read_json_object(request: Request, *, allow_empty: bool = False) -> dict | None:
+async def _read_json_object(
+    request: Request, *, allow_empty: bool = False
+) -> dict | None:
     """Parse a JSON request body and require a JSON object (dict)."""
     raw = await request.body()
     if allow_empty and not raw.strip():
@@ -102,7 +104,10 @@ def _validate_pastes(raw_pastes: object) -> list[dict] | None:
         body = item.get("text")
         if not isinstance(body, str):
             return None
-        pid = str(item.get("id") or f"paste-{uuid.uuid4().hex[:6]}").strip() or f"paste-{uuid.uuid4().hex[:6]}"
+        pid = (
+            str(item.get("id") or f"paste-{uuid.uuid4().hex[:6]}").strip()
+            or f"paste-{uuid.uuid4().hex[:6]}"
+        )
         name = str(item.get("name") or "Pasted file").strip() or "Pasted file"
         out.append(
             {
@@ -149,7 +154,11 @@ def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | Non
         raw_kind = item.get("kind")
         raw_mime = item.get("mime_type")
         raw_b64 = item.get("data_b64")
-        if not isinstance(raw_kind, str) or not isinstance(raw_mime, str) or not isinstance(raw_b64, str):
+        if (
+            not isinstance(raw_kind, str)
+            or not isinstance(raw_mime, str)
+            or not isinstance(raw_b64, str)
+        ):
             return None
         kind = raw_kind.strip().lower()
         mime_type = normalize_media_mime(kind, raw_mime)
@@ -164,7 +173,11 @@ def _validate_attachments(raw_attachments: object) -> list[dict[str, Any]] | Non
         if not data_b64 or len(data_b64) > MAX_ATTACHMENT_B64_CHARS:
             return None
         if "bytes" in item and item["bytes"] is not None:
-            if isinstance(item["bytes"], bool) or not isinstance(item["bytes"], int) or item["bytes"] < 0:
+            if (
+                isinstance(item["bytes"], bool)
+                or not isinstance(item["bytes"], int)
+                or item["bytes"] < 0
+            ):
                 return None
         try:
             decoded = base64.b64decode(data_b64, validate=True)
@@ -212,7 +225,12 @@ class _SecurityHeadersMiddleware:
                     ]
                 )
                 if is_https:
-                    headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
+                    headers.append(
+                        (
+                            b"strict-transport-security",
+                            b"max-age=31536000; includeSubDomains",
+                        )
+                    )
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -232,7 +250,11 @@ def _default_db_path() -> Path:
     if override:
         return Path(override).expanduser()
     xdg_state = os.environ.get("XDG_STATE_HOME", "").strip()
-    state_root = Path(xdg_state).expanduser() if xdg_state else (Path.home() / ".local" / "state")
+    state_root = (
+        Path(xdg_state).expanduser()
+        if xdg_state
+        else (Path.home() / ".local" / "state")
+    )
     canonical = state_root / "brain-viewer" / "acp-chat.sqlite"
     if canonical.exists():
         return canonical
@@ -270,7 +292,9 @@ def create_app(
     rate_limiter = LoginRateLimiter(clock=live_clock)
     hub = ViewerHub()
     repo_root = (workspace_root or _REPO_ROOT).resolve()
-    acp_bridge = bridge or AcpBridgeManager(workspace_root=repo_root, publish_fn=hub.publish)
+    acp_bridge = bridge or AcpBridgeManager(
+        workspace_root=repo_root, publish_fn=hub.publish
+    )
     transcoder = audio_transcoder or AudioTranscoder()
     active_turns: dict[str, asyncio.Task] = {}
 
@@ -302,7 +326,9 @@ def create_app(
         if not path.is_file():
             return JSONResponse({"error": "not found"}, status_code=404)
         media = "text/css" if name.endswith(".css") else "application/javascript"
-        return FileResponse(path, media_type=media, headers={"Cache-Control": "no-store"})
+        return FileResponse(
+            path, media_type=media, headers={"Cache-Control": "no-store"}
+        )
 
     async def composer_asset(request: Request) -> FileResponse | JSONResponse:
         name = str(request.path_params.get("name") or "")
@@ -312,7 +338,9 @@ def create_app(
         if not path.is_file():
             return JSONResponse({"error": "not found"}, status_code=404)
         media = "text/css" if name.endswith(".css") else "application/javascript"
-        return FileResponse(path, media_type=media, headers={"Cache-Control": "no-store"})
+        return FileResponse(
+            path, media_type=media, headers={"Cache-Control": "no-store"}
+        )
 
     async def health(_request: Request) -> JSONResponse:
         return JSONResponse({"ok": True, "mode": "acp-chat"})
@@ -385,7 +413,12 @@ def create_app(
         saved_config: dict[str, str] = {}
         if isinstance(raw_cfg, dict):
             for k, v in raw_cfg.items():
-                if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                if (
+                    isinstance(k, str)
+                    and isinstance(v, str)
+                    and k.strip()
+                    and v.strip()
+                ):
                     saved_config[k.strip()] = v.strip()
         local_id = f"chat_{uuid.uuid4().hex[:12]}"
         try:
@@ -395,7 +428,9 @@ def create_app(
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except Exception as exc:
-            return JSONResponse({"error": f"Failed to start ACP session: {exc}"}, status_code=502)
+            return JSONResponse(
+                {"error": f"Failed to start ACP session: {exc}"}, status_code=502
+            )
         merged_selected = {**_extract_selected_config(config_options), **saved_config}
         sess_meta = acp_bridge.get_session_meta(local_id)
         commands = acp_bridge.get_available_commands(local_id)
@@ -444,7 +479,10 @@ def create_app(
         if err:
             return JSONResponse({"error": err}, status_code=400)
         if before_seq is not None and after_seq is not None:
-            return JSONResponse({"error": "before_seq and after_seq cannot be combined"}, status_code=400)
+            return JSONResponse(
+                {"error": "before_seq and after_seq cannot be combined"},
+                status_code=400,
+            )
         page = store.list_messages_page(
             sid,
             limit=limit if limit is not None else DEFAULT_MESSAGE_PAGE_SIZE,
@@ -506,7 +544,10 @@ def create_app(
         if err:
             return JSONResponse({"error": err}, status_code=400)
         if before_seq is not None and after_seq is not None:
-            return JSONResponse({"error": "before_seq and after_seq cannot be combined"}, status_code=400)
+            return JSONResponse(
+                {"error": "before_seq and after_seq cannot be combined"},
+                status_code=400,
+            )
         page = store.list_messages_page(
             sid,
             limit=limit if limit is not None else DEFAULT_MESSAGE_PAGE_SIZE,
@@ -531,20 +572,28 @@ def create_app(
         if "title" in body:
             raw_title = body["title"]
             if not isinstance(raw_title, str):
-                return JSONResponse({"error": "title must be a string"}, status_code=400)
+                return JSONResponse(
+                    {"error": "title must be a string"}, status_code=400
+                )
             cleaned = " ".join(raw_title.strip().split())
             if not cleaned or len(cleaned) > 120:
-                return JSONResponse({"error": "title must be 1 to 120 characters"}, status_code=400)
+                return JSONResponse(
+                    {"error": "title must be 1 to 120 characters"}, status_code=400
+                )
             new_title = cleaned
 
         if "pinned" in body:
             if not isinstance(body["pinned"], bool):
-                return JSONResponse({"error": "pinned must be a boolean"}, status_code=400)
+                return JSONResponse(
+                    {"error": "pinned must be a boolean"}, status_code=400
+                )
             new_pinned = body["pinned"]
 
         if "archived" in body:
             if not isinstance(body["archived"], bool):
-                return JSONResponse({"error": "archived must be a boolean"}, status_code=400)
+                return JSONResponse(
+                    {"error": "archived must be a boolean"}, status_code=400
+                )
             new_archived = body["archived"]
 
         if new_title is None and new_pinned is None and new_archived is None:
@@ -625,12 +674,18 @@ def create_app(
         merged_meta = {**(sess.get("meta") or {}), **live_meta}
         known_caps = merged_meta.get("prompt_capabilities")
         if isinstance(known_caps, dict):
-            if any(a["kind"] == "audio" for a in attachments) and known_caps.get("audio") is False:
+            if (
+                any(a["kind"] == "audio" for a in attachments)
+                and known_caps.get("audio") is False
+            ):
                 return JSONResponse(
                     {"error": "Active ACP harness does not support audio attachments."},
                     status_code=400,
                 )
-            if any(a["kind"] == "image" for a in attachments) and known_caps.get("image") is False:
+            if (
+                any(a["kind"] == "image" for a in attachments)
+                and known_caps.get("image") is False
+            ):
                 return JSONResponse(
                     {"error": "Active ACP harness does not support image attachments."},
                     status_code=400,
@@ -641,19 +696,34 @@ def create_app(
         for att in attachments:
             if att["kind"] == "audio" and transcoder.needs_transcode(att):
                 try:
-                    normalized_attachments.append(await transcoder.transcode_attachment(att))
+                    normalized_attachments.append(
+                        await transcoder.transcode_attachment(att)
+                    )
                 except AudioTranscodeError as exc:
-                    return JSONResponse({"error": exc.message}, status_code=exc.status_code)
+                    return JSONResponse(
+                        {"error": exc.message}, status_code=exc.status_code
+                    )
             else:
-                normalized_attachments.append({k: v for k, v in att.items() if k != "transcode"})
+                normalized_attachments.append(
+                    {k: v for k, v in att.items() if k != "transcode"}
+                )
         attachments = normalized_attachments
 
         stored_chips = list(pastes) + [
-            {"id": a["id"], "name": f"[{a['kind']}] {a['name']}", "bytes": a["bytes"], "preview": a["mime_type"]}
+            {
+                "id": a["id"],
+                "name": f"[{a['kind']}] {a['name']}",
+                "bytes": a["bytes"],
+                "preview": a["mime_type"],
+            }
             for a in attachments
         ]
         user_msg = store.append_message(sid, "user", user_text, pastes=stored_chips)
-        if sess["title"].endswith(" chat") and user_text.strip() and not user_text.lstrip().startswith("/"):
+        if (
+            sess["title"].endswith(" chat")
+            and user_text.strip()
+            and not user_text.lstrip().startswith("/")
+        ):
             short_title = " ".join(user_text.strip().split())[:42]
             sess = store.update_chat_session(sid, title=short_title) or sess
 
@@ -691,7 +761,10 @@ def create_app(
                 except sqlite3.IntegrityError:
                     return
 
-                synced_cfg = {**saved_cfg, **_extract_selected_config(result["config_options"])}
+                synced_cfg = {
+                    **saved_cfg,
+                    **_extract_selected_config(result["config_options"]),
+                }
                 turn_meta = result.get("meta") or {}
                 updated_sess = store.update_chat_session(
                     sid,
@@ -739,7 +812,9 @@ def create_app(
         config_id = str(body.get("config_id") or "").strip()
         value = str(body.get("value") or "").strip()
         if not config_id or not value:
-            return JSONResponse({"error": "config_id and value required"}, status_code=400)
+            return JSONResponse(
+                {"error": "config_id and value required"}, status_code=400
+            )
         saved_cfg = dict(sess.get("selected_config") or {})
         try:
             options = await acp_bridge.set_config_option(
@@ -751,8 +826,14 @@ def create_app(
                 saved_config=saved_cfg or None,
             )
         except Exception as exc:
-            return JSONResponse({"error": f"Failed to set config: {exc}"}, status_code=502)
-        next_selected = {**saved_cfg, **_extract_selected_config(options), config_id: value}
+            return JSONResponse(
+                {"error": f"Failed to set config: {exc}"}, status_code=502
+            )
+        next_selected = {
+            **saved_cfg,
+            **_extract_selected_config(options),
+            config_id: value,
+        }
         updated = store.update_chat_session(
             sid,
             config_options=options,
@@ -771,7 +852,11 @@ def create_app(
 
     async def sse_events(request: Request) -> StreamingResponse | JSONResponse:
         if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"Cache-Control": "no-store"})
+            return JSONResponse(
+                {"error": "unauthorized"},
+                status_code=401,
+                headers={"Cache-Control": "no-store"},
+            )
         session_filter = request.query_params.get("session_id") or None
         queue = hub.subscribe(session_filter)
 
@@ -797,7 +882,9 @@ def create_app(
                         pending_item = None
                     else:
                         try:
-                            event_name, payload = await asyncio.wait_for(queue.get(), timeout=10.0)
+                            event_name, payload = await asyncio.wait_for(
+                                queue.get(), timeout=10.0
+                            )
                         except asyncio.TimeoutError:
                             if not _current_user(request):
                                 break
@@ -816,7 +903,9 @@ def create_app(
                             if remaining <= 0:
                                 break
                             try:
-                                next_ev, next_payload = await asyncio.wait_for(queue.get(), timeout=remaining)
+                                next_ev, next_payload = await asyncio.wait_for(
+                                    queue.get(), timeout=remaining
+                                )
                             except asyncio.TimeoutError:
                                 break
                             if (
@@ -874,7 +963,11 @@ def create_app(
             Route("/api/sessions", list_sessions, methods=["GET"]),
             Route("/api/sessions", create_session, methods=["POST"]),
             Route("/api/sessions/{session_id}", get_session, methods=["GET"]),
-            Route("/api/sessions/{session_id}/messages", list_session_messages, methods=["GET"]),
+            Route(
+                "/api/sessions/{session_id}/messages",
+                list_session_messages,
+                methods=["GET"],
+            ),
             Route("/api/sessions/{session_id}", patch_session, methods=["PATCH"]),
             Route("/api/sessions/{session_id}", delete_session, methods=["DELETE"]),
             Route("/api/sessions/{session_id}/prompt", send_prompt, methods=["POST"]),

@@ -62,6 +62,14 @@ All surfaces support both `[data-bs-theme="dark"]` (above) and `[data-bs-theme="
 - **States (WCAG AA >= 4.5:1):** `--gd-success` `#047857`, `--gd-warning` `#B45309`, `--gd-danger` `#B91C1C`, `--gd-info` `#0369A1`.
 - **Responsive Breakpoints:** `<= 859px` collapses sidebars into a slide-over drawer (`min(85vw, 300px)`) with backdrop; `<= 520px` compacts header controls, uses `16px` composer input font-size to prevent mobile zoom, respects `env(safe-area-inset-bottom)`, and keeps all interactive targets `>= 24x24px`.
 
+#### Web Shell Light xterm.js ANSI Palette
+
+Web Shell terminal (`xterm.js`) Light mode uses these exact WCAG AA tokens (Dark mode keeps the existing Graphite Desk terminal theme in `scripts/web-shell.sh`):
+
+- `background` `#F6F8FB`, `foreground` `#111827`, `cursor` `#0F766E`, `cursorAccent` `#FFFFFF`, `selectionBackground` `#CBD5E1`.
+- ANSI normal: `black` `#111827`, `red` `#B91C1C`, `green` `#047857`, `yellow` `#B45309`, `blue` `#0369A1`, `magenta` `#7E22CE`, `cyan` `#0F766E`, `white` `#4B5563`.
+- ANSI bright: `brightBlack` `#64748B`, `brightRed` `#DC2626`, `brightGreen` `#059669`, `brightYellow` `#92400E`, `brightBlue` `#0284C7`, `brightMagenta` `#9333EA`, `brightCyan` `#0D9488`, `brightWhite` `#1F2937`.
+
 ## 3. Typography Rules
 
 ### Hierarchy & Weights
@@ -76,7 +84,8 @@ All surfaces support both `[data-bs-theme="dark"]` (above) and `[data-bs-theme="
 - **Mono 12.5px / 400** — identifiers, hashes, diff lines.
 
 Weights are 400, 500, 600, 700 only. No 800+, no italics except empty-state copy.
-- **Webfont loading:** BrainViewer loads `Inter` (`400;500;600;700`), `Vazirmatn` (`400;500;600;700`), and `JetBrains Mono` (`400;500;600`) from Google Fonts v2 with `display=swap` so offline/air-gapped browsers fall back immediately with zero FOIT.
+
+- **Webfont loading:** Google Fonts v2 CDN (`Inter`, `Vazirmatn`, `JetBrains Mono`, `display=swap`) across Brain ACP Chat, Prompt Composer, Planner, and Web Shell. Pinned CDN links only; zero vendored third-party font binaries.
 
 ### Spacing Principles
 
@@ -84,9 +93,9 @@ Line-height is 1.2 for ≥20px headings and 1.45 for body, never both on the sam
 
 ## 4. Component Stylings
 
-### Implementation baseline — Bootstrap 5.3 (vendored)
+### Implementation baseline — Bootstrap 5.3.3 (pinned jsDelivr CDN + SRI)
 
-Both surfaces load `vendor/bootstrap.min.css` and `theme.css` from their own directory. Third-party scripts load from pinned jsDelivr URLs with SRI. No build step and no node toolchain. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
+Surfaces load Bootstrap 5.3.3 CSS from pinned jsDelivr CDN with verified SHA-384 SRI (`crossorigin="anonymous"`) and local `theme.css`. Third-party scripts load from pinned jsDelivr URLs with SRI. No build step and no node toolchain. Zero vendored third-party CSS/font/JS files in `vendor/` directories. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
 
 ### Buttons
 
@@ -134,6 +143,16 @@ The workbench is the same instrument panel used as a chat. Tokens stay `--bg`, `
 - **Composer dock:** pinned to the bottom of the center column on `--bg`, 1px top `--border`. The box is `--surface`, radius 8px, and the focus ring is `--accent`. The textarea grows vertically. A quiet hint says Ctrl+Enter or Cmd+Enter. Send is the mint primary button. Stop Stream is a danger outline while a reply is streaming. Status is `aria-live="polite"`.
 - **Empty states and dialogs:** centered, 20px vertical padding, italic `--text-muted`. First-run copy is distinct from an open chat with no turns, and from an empty review queue. Rename and Import saved chat use `.gd-dialog`. Import picks agy, OpenCode, or Grok, then a sticky search field, a live match count, a `--success` Idle chip, and a `--warning` Active chip. Continue is disabled while a conversation is in use.
 - **Quota pane:** the review drawer leads with Model and quota. Native progress bars use `accent-color` from `--accent`. Model and variant selects sit above them. One button applies the choice to this chat. The other applies it to every chat on that runner. The pane states the token totals and says when a CLI did not report a context window.
+
+### Unified Shell Chrome (Brain ACP Chat & Web Shell)
+
+- **Sidebar rail:** `260px` desktop sidebar on `--gd-surface`; `<= 859px` collapses into a `min(85vw, 300px)` slide-over drawer with `rgba(4,7,12,0.72)` backdrop.
+- **Active row:** 2px `solid var(--gd-accent)` leading border on the active session/window/pane row; hover lifts to `--gd-raised`.
+- **Focus Mode:** `Alt+Shift+F` toggles Focus Mode (hide sidebar/chrome; terminal/chat fills viewport). `Escape` exits Focus Mode in Brain ACP Chat; in Web Shell `Escape` closes drawer only (never steals TUI `Escape`).
+- **Theme toggle:** `Alt+Shift+L` toggles Light/Dark and persists preference (`bv_theme` in Brain ACP Chat, `web-shell-theme` in Web Shell).
+- **Restore bar:** floating pill Focus Restore Bar (`Show controls`, `Fullscreen` / `Exit FS`) remains reachable while focused/fullscreen.
+- **Minimal message actions:** compact message action buttons (`Copy`, `Copy fences`, `Expand all` / `Collapse all`, user `Copy` / `Reuse`, `HH:MM` tabular-nums timestamp) using `--gd-*` tokens; no bloated chrome.
+- **Auto-RTL prose:** Persian/Arabic/RTL prose uses `dir="rtl"` with `Vazirmatn` prioritized for readable text shaping. Code blocks, inline code, XML, diffs, timestamps, Mermaid, and technical tokens remain strict `dir="ltr"` with `unicode-bidi: isolate` so mixed-language chat renders cleanly.
 
 ## 5. Layout Principles
 

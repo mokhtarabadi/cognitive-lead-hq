@@ -1,490 +1,841 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" data-bs-theme="dark">
-<head>
-  <!--
+  <head>
+    <!--
     Prompt Composer — Cognitive Lead AI
     Standalone web tool that automates the Brain<->Hands copy-paste workflow.
-    Design: Graphite Desk (DESIGN.md). Styles: local Bootstrap CSS plus theme.css.
-    Bootstrap JS loads from a pinned jsDelivr URL. OpenUI preview stays local.
+    Design: Graphite Desk (DESIGN.md). Bootstrap 5.3.3 + Google Fonts load from pinned CDNs (SRI); theme.css stays local.
+    OpenUI preview stays local.
   -->
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Prompt Composer — Cognitive Lead AI</title>
-  <link rel="stylesheet" href="vendor/bootstrap.min.css">
-  <link rel="stylesheet" href="theme.css">
-</head>
-<body>
-
-  <header class="border-bottom">
-    <div class="page page-wide d-flex align-items-center justify-content-between py-3">
-      <div>
-        <h1 class="h5 mb-0 fw-semibold">Prompt Composer</h1>
-        <p class="text-muted small mb-0">Automate the Brain ↔ Hands copy-paste workflow.</p>
-      </div>
-      <div class="d-flex align-items-center gap-2">
-        <button type="button" id="composer-theme-btn" class="btn btn-sm btn-outline-secondary" aria-label="Toggle color theme">Light</button>
-        <span class="badge text-bg-secondary">Cognitive Lead AI</span>
-      </div>
-    </div>
-  </header>
-
-  <main class="page page-wide">
-
-    <!-- Project tabs -->
-    <nav class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4" aria-label="Project tabs">
-      <ul class="nav nav-tabs border-0 flex-nowrap overflow-auto w-100" id="tab-container"></ul>
-      <div class="d-flex gap-2 flex-shrink-0">
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="createProject()">New</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="openManageModal()">Manage</button>
-      </div>
-    </nav>
-
-    <!-- 1. System instructions -->
-    <section class="card section-gap" aria-labelledby="system-instructions-heading">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span id="system-instructions-heading">1 · System instructions</span>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Prompt Composer — Cognitive Lead AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <header class="border-bottom">
+      <div
+        class="page page-wide d-flex align-items-center justify-content-between py-3"
+      >
+        <div>
+          <h1 class="h5 mb-0 fw-semibold">Prompt Composer</h1>
+          <p class="text-muted small mb-0">
+            Automate the Brain ↔ Hands copy-paste workflow.
+          </p>
+        </div>
         <div class="d-flex align-items-center gap-2">
-          <select id="prompt-mode" class="form-select form-select-sm w-auto" aria-label="System prompt mode" onchange="onPromptModeChange()">
-            <option value="manual">Manual (AI Studio Courier)</option>
-            <option value="automatic">Automatic (Brain Bridge)</option>
-          </select>
-          <span id="fetch-status" class="text-muted fw-normal" style="text-transform:none;letter-spacing:0"></span>
+          <button
+            type="button"
+            id="composer-theme-btn"
+            class="btn btn-sm btn-outline-secondary"
+            aria-label="Toggle color theme"
+          >
+            Light
+          </button>
+          <span class="badge text-bg-secondary">Cognitive Lead AI</span>
         </div>
       </div>
-      <div class="card-body">
-        <div class="d-flex gap-2 mb-2">
-          <button type="button" class="btn btn-sm btn-primary" onclick="fetchSystemPrompt()">Fetch system prompt</button>
+    </header>
+
+    <main class="page page-wide">
+      <!-- Project tabs -->
+      <nav
+        class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4"
+        aria-label="Project tabs"
+      >
+        <ul
+          class="nav nav-tabs border-0 flex-nowrap overflow-auto w-100"
+          id="tab-container"
+        ></ul>
+        <div class="d-flex gap-2 flex-shrink-0">
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            onclick="createProject()"
+          >
+            New
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            onclick="openManageModal()"
+          >
+            Manage
+          </button>
         </div>
-        <textarea id="system-prompt" rows="10" class="form-control form-control-sm" aria-label="System instructions"
-          placeholder="Loads from GitHub automatically. If the fetch fails, paste system-prompt.md here."></textarea>
-      </div>
-    </section>
+      </nav>
 
-    <!-- 2. Manager message -->
-    <section class="card section-gap" aria-labelledby="manager-message-heading">
-      <div class="card-header" id="manager-message-heading">2 · Manager message</div>
-      <div class="card-body">
-        <p class="label mb-2">Preset commands</p>
-        <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Preset commands">
-          <button type="button" class="chip" onclick="selectPreset('This is a new project. Start Phase 0.')">New project · Phase 0</button>
-          <button type="button" class="chip" onclick="selectPreset('This is an existing project. Start Phase 0.')">Existing project · Phase 0</button>
-          <button type="button" class="chip chip-info" onclick="selectPreset('Generate a <hands_discovery_task> for the task we are working on. Instruct the Hands to gather the necessary context: get and persist the project directory tree, read all Core SOP files (AGENTS.md, DESIGN.md, docs/architecture.md, docs/data_model.md, docs/conventions.md), extract vertical slice signatures for the relevant module, and compile everything into a single context report. Use the provided Project Tree as the target context when available. Do not proceed to implementation until the discovery context has been returned and reviewed.')">Task discovery</button>
-          <button type="button" class="chip chip-info" onclick="selectPreset('Load the code-search skill and collect context for the current task. Get the project directory tree, extract vertical slice signatures for the target module, and read all Core SOP files (AGENTS.md, DESIGN.md, docs/architecture.md, docs/data_model.md, docs/conventions.md). Compile everything into a single context report. Do NOT read the report yourself — return the file path to me.')">Collect context</button>
-          <button type="button" class="chip" onclick="selectPreset('A context report is provided in the Context Report section below. Please review it in full before generating any task or blueprint — it contains the authoritative project context gathered by the Hands.')">Context report review</button>
-          <button type="button" class="chip chip-success" onclick="selectPreset('Approved')">Approved</button>
-          <button type="button" class="chip chip-success" onclick="selectPreset('Approved for closure')">Approved for closure</button>
-          <button type="button" class="chip chip-warning" onclick="selectPreset('[QA Engineer], please perform adversarial testing.')">QA · adversarial testing</button>
-          <button type="button" class="chip chip-info" onclick="selectPreset('[Code Reviewer], please perform the final review.')">Code review · final</button>
-          <button type="button" class="chip chip-danger" onclick="selectPreset('Close task')">Close task</button>
-          <button type="button" class="chip" onclick="selectPreset('')">Custom</button>
+      <!-- 1. System instructions -->
+      <section
+        class="card section-gap"
+        aria-labelledby="system-instructions-heading"
+      >
+        <div
+          class="card-header d-flex justify-content-between align-items-center"
+        >
+          <span id="system-instructions-heading">1 · System instructions</span>
+          <div class="d-flex align-items-center gap-2">
+            <select
+              id="prompt-mode"
+              class="form-select form-select-sm w-auto"
+              aria-label="System prompt mode"
+              onchange="onPromptModeChange()"
+            >
+              <option value="manual">Manual (AI Studio Courier)</option>
+              <option value="automatic">Automatic (Brain Bridge)</option>
+            </select>
+            <span
+              id="fetch-status"
+              class="text-muted fw-normal"
+              style="text-transform: none; letter-spacing: 0"
+            ></span>
+          </div>
         </div>
-
-        <label for="manager-message" class="form-label">Command</label>
-        <textarea id="manager-message" rows="4" class="form-control form-control-sm mb-3" aria-label="Manager message"
-          placeholder="The selected preset appears here. For Custom, type your command."></textarea>
-
-        <label for="custom-notes" class="form-label">Custom notes (optional)</label>
-        <textarea id="custom-notes" rows="3" class="form-control form-control-sm" aria-label="Custom notes"
-          placeholder="Extra instructions or context for the Orchestrator."></textarea>
-      </div>
-    </section>
-
-    <!-- 3. Project tree -->
-    <section class="card section-gap" aria-labelledby="project-tree-heading">
-      <div class="card-header d-flex justify-content-between">
-        <span id="project-tree-heading">3 · Project tree</span>
-        <span class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">optional</span>
-      </div>
-      <div class="card-body">
-        <textarea id="project-tree" rows="8" class="form-control form-control-sm" aria-label="Project tree"
-          placeholder="Paste a directory tree or subtree. Included as a # Project Tree section when non-empty."></textarea>
-      </div>
-    </section>
-
-    <!-- 4. Context report -->
-    <section class="card section-gap" aria-labelledby="context-report-heading">
-      <div class="card-header d-flex justify-content-between">
-        <span id="context-report-heading">4 · Context report</span>
-        <span class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">optional</span>
-      </div>
-      <div class="card-body">
-        <textarea id="context-report" rows="8" class="form-control form-control-sm" aria-label="Context report"
-          placeholder="Paste a context report. Included as a # Context Report section when non-empty."></textarea>
-      </div>
-    </section>
-
-    <!-- 5. Task file -->
-    <section class="card section-gap" aria-labelledby="task-file-heading">
-      <div class="card-header" id="task-file-heading">5 · Task file</div>
-      <div class="card-body">
-        <textarea id="task-file" rows="10" class="form-control form-control-sm" aria-label="Task file"
-          placeholder="Paste a task file, e.g. tasks/qa/XX-task-name.md."></textarea>
-      </div>
-    </section>
-
-    <!-- 6. Output -->
-    <section class="card section-gap" aria-labelledby="output-heading">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span id="output-heading">6 · Output</span>
-        <span id="copy-status" class="text-muted fw-normal" style="text-transform:none;letter-spacing:0"></span>
-      </div>
-      <div class="card-body">
-        <div class="d-flex gap-2 mb-3">
-          <button type="button" class="btn btn-sm btn-primary" onclick="generateMarkdown()">Generate markdown</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyToClipboard()">Copy</button>
+        <div class="card-body">
+          <div class="d-flex gap-2 mb-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              onclick="fetchSystemPrompt()"
+            >
+              Fetch system prompt
+            </button>
+          </div>
+          <textarea
+            id="system-prompt"
+            rows="10"
+            class="form-control form-control-sm"
+            aria-label="System instructions"
+            placeholder="Loads from GitHub automatically. If the fetch fails, paste system-prompt.md here."
+          ></textarea>
         </div>
-        <textarea id="output" rows="14" readonly class="form-control form-control-sm" aria-label="Generated markdown"></textarea>
-      </div>
-    </section>
+      </section>
 
-    <!-- 7. OpenUI Lang Visual Preview -->
-    <section class="card section-gap" aria-labelledby="openui-heading">
-      <div class="card-header d-flex justify-content-between align-items-center">
-        <span id="openui-heading">7 · OpenUI Lang Visual Preview</span>
-        <a href="https://www.openui.com/debug" target="_blank" rel="noopener noreferrer" class="small text-decoration-none">Open in OpenUI Debug (openui.com/debug)</a>
-      </div>
-      <div class="card-body">
-        <div class="d-flex flex-wrap gap-2 mb-2">
-          <button type="button" class="btn btn-sm btn-primary" onclick="renderOpenUIPreview()">Render OpenUI</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadOpenUISample()">Load Sample</button>
-          <span id="openui-status" class="text-muted small align-self-center ms-2"></span>
+      <!-- 2. Manager message -->
+      <section
+        class="card section-gap"
+        aria-labelledby="manager-message-heading"
+      >
+        <div class="card-header" id="manager-message-heading">
+          2 · Manager message
         </div>
-        <textarea id="openui-input" rows="8" class="form-control form-control-sm mb-3" aria-label="OpenUI Lang input"
-          placeholder="Paste an ```openui-lang ... ``` block here to preview offline with Graphite Desk tokens."></textarea>
-        <div id="openui-render-output" aria-live="polite"></div>
+        <div class="card-body">
+          <p class="label mb-2">Preset commands</p>
+          <div
+            class="d-flex flex-wrap gap-2 mb-3"
+            role="group"
+            aria-label="Preset commands"
+          >
+            <button
+              type="button"
+              class="chip"
+              onclick="selectPreset('This is a new project. Start Phase 0.')"
+            >
+              New project · Phase 0
+            </button>
+            <button
+              type="button"
+              class="chip"
+              onclick="
+                selectPreset('This is an existing project. Start Phase 0.')
+              "
+            >
+              Existing project · Phase 0
+            </button>
+            <button
+              type="button"
+              class="chip chip-info"
+              onclick="
+                selectPreset(
+                  'Generate a <hands_discovery_task> for the task we are working on. Instruct the Hands to gather the necessary context: get and persist the project directory tree, read all Core SOP files (AGENTS.md, DESIGN.md, docs/architecture.md, docs/data_model.md, docs/conventions.md), extract vertical slice signatures for the relevant module, and compile everything into a single context report. Use the provided Project Tree as the target context when available. Do not proceed to implementation until the discovery context has been returned and reviewed.',
+                )
+              "
+            >
+              Task discovery
+            </button>
+            <button
+              type="button"
+              class="chip chip-info"
+              onclick="
+                selectPreset(
+                  'Load the code-search skill and collect context for the current task. Get the project directory tree, extract vertical slice signatures for the target module, and read all Core SOP files (AGENTS.md, DESIGN.md, docs/architecture.md, docs/data_model.md, docs/conventions.md). Compile everything into a single context report. Do NOT read the report yourself — return the file path to me.',
+                )
+              "
+            >
+              Collect context
+            </button>
+            <button
+              type="button"
+              class="chip"
+              onclick="
+                selectPreset(
+                  'A context report is provided in the Context Report section below. Please review it in full before generating any task or blueprint — it contains the authoritative project context gathered by the Hands.',
+                )
+              "
+            >
+              Context report review
+            </button>
+            <button
+              type="button"
+              class="chip chip-success"
+              onclick="selectPreset('Approved')"
+            >
+              Approved
+            </button>
+            <button
+              type="button"
+              class="chip chip-success"
+              onclick="selectPreset('Approved for closure')"
+            >
+              Approved for closure
+            </button>
+            <button
+              type="button"
+              class="chip chip-warning"
+              onclick="
+                selectPreset(
+                  '[QA Engineer], please perform adversarial testing.',
+                )
+              "
+            >
+              QA · adversarial testing
+            </button>
+            <button
+              type="button"
+              class="chip chip-info"
+              onclick="
+                selectPreset(
+                  '[Code Reviewer], please perform the final review.',
+                )
+              "
+            >
+              Code review · final
+            </button>
+            <button
+              type="button"
+              class="chip chip-danger"
+              onclick="selectPreset('Close task')"
+            >
+              Close task
+            </button>
+            <button type="button" class="chip" onclick="selectPreset('')">
+              Custom
+            </button>
+          </div>
+
+          <label for="manager-message" class="form-label">Command</label>
+          <textarea
+            id="manager-message"
+            rows="4"
+            class="form-control form-control-sm mb-3"
+            aria-label="Manager message"
+            placeholder="The selected preset appears here. For Custom, type your command."
+          ></textarea>
+
+          <label for="custom-notes" class="form-label"
+            >Custom notes (optional)</label
+          >
+          <textarea
+            id="custom-notes"
+            rows="3"
+            class="form-control form-control-sm"
+            aria-label="Custom notes"
+            placeholder="Extra instructions or context for the Orchestrator."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 3. Project tree -->
+      <section class="card section-gap" aria-labelledby="project-tree-heading">
+        <div class="card-header d-flex justify-content-between">
+          <span id="project-tree-heading">3 · Project tree</span>
+          <span
+            class="text-muted fw-normal"
+            style="text-transform: none; letter-spacing: 0"
+            >optional</span
+          >
+        </div>
+        <div class="card-body">
+          <textarea
+            id="project-tree"
+            rows="8"
+            class="form-control form-control-sm"
+            aria-label="Project tree"
+            placeholder="Paste a directory tree or subtree. Included as a # Project Tree section when non-empty."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 4. Context report -->
+      <section
+        class="card section-gap"
+        aria-labelledby="context-report-heading"
+      >
+        <div class="card-header d-flex justify-content-between">
+          <span id="context-report-heading">4 · Context report</span>
+          <span
+            class="text-muted fw-normal"
+            style="text-transform: none; letter-spacing: 0"
+            >optional</span
+          >
+        </div>
+        <div class="card-body">
+          <textarea
+            id="context-report"
+            rows="8"
+            class="form-control form-control-sm"
+            aria-label="Context report"
+            placeholder="Paste a context report. Included as a # Context Report section when non-empty."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 5. Task file -->
+      <section class="card section-gap" aria-labelledby="task-file-heading">
+        <div class="card-header" id="task-file-heading">5 · Task file</div>
+        <div class="card-body">
+          <textarea
+            id="task-file"
+            rows="10"
+            class="form-control form-control-sm"
+            aria-label="Task file"
+            placeholder="Paste a task file, e.g. tasks/qa/XX-task-name.md."
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 6. Output -->
+      <section class="card section-gap" aria-labelledby="output-heading">
+        <div
+          class="card-header d-flex justify-content-between align-items-center"
+        >
+          <span id="output-heading">6 · Output</span>
+          <span
+            id="copy-status"
+            class="text-muted fw-normal"
+            style="text-transform: none; letter-spacing: 0"
+          ></span>
+        </div>
+        <div class="card-body">
+          <div class="d-flex gap-2 mb-3">
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              onclick="generateMarkdown()"
+            >
+              Generate markdown
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              onclick="copyToClipboard()"
+            >
+              Copy
+            </button>
+          </div>
+          <textarea
+            id="output"
+            rows="14"
+            readonly
+            class="form-control form-control-sm"
+            aria-label="Generated markdown"
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- 7. OpenUI Lang Visual Preview -->
+      <section class="card section-gap" aria-labelledby="openui-heading">
+        <div
+          class="card-header d-flex justify-content-between align-items-center"
+        >
+          <span id="openui-heading">7 · OpenUI Lang Visual Preview</span>
+          <a
+            href="https://www.openui.com/debug"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="small text-decoration-none"
+            >Open in OpenUI Debug (openui.com/debug)</a
+          >
+        </div>
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              onclick="renderOpenUIPreview()"
+            >
+              Render OpenUI
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              onclick="loadOpenUISample()"
+            >
+              Load Sample
+            </button>
+            <span
+              id="openui-status"
+              class="text-muted small align-self-center ms-2"
+            ></span>
+          </div>
+          <textarea
+            id="openui-input"
+            rows="8"
+            class="form-control form-control-sm mb-3"
+            aria-label="OpenUI Lang input"
+            placeholder="Paste an ```openui-lang ... ``` block here to preview offline with Graphite Desk tokens."
+          ></textarea>
+          <div id="openui-render-output" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page page-wide text-muted small pb-4">
+      Prompt Composer — Cognitive Lead AI HQ · ZAC-compliant (this tool makes no
+      commits)
+    </footer>
+
+    <!-- Manage projects -->
+    <dialog id="manage-modal" class="gd-dialog">
+      <div class="p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h2 class="h6 mb-0">Manage projects</h2>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            onclick="closeManageModal()"
+            aria-label="Close"
+          >
+            Cancel
+          </button>
+        </div>
+        <ul
+          id="modal-project-list"
+          class="list-unstyled mb-3"
+          style="max-height: 18rem; overflow-y: auto"
+        ></ul>
+        <div class="d-flex justify-content-end">
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            onclick="closeManageModal()"
+          >
+            Done
+          </button>
+        </div>
       </div>
-    </section>
+    </dialog>
 
-  </main>
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+      integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+      crossorigin="anonymous"
+    ></script>
+    <script src="openui-preview.js"></script>
+    <script>
+      /**
+       * Prompt Composer — Cognitive Lead AI
+       * Vanilla JavaScript, no external runtime dependency.
+       * Functions stay on the global scope because inline handlers call them.
+       */
 
-  <footer class="page page-wide text-muted small pb-4">
-    Prompt Composer — Cognitive Lead AI HQ · ZAC-compliant (this tool makes no commits)
-  </footer>
+      const SYSTEM_PROMPT_URLS = {
+        manual:
+          "https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.manual.md",
+        automatic:
+          "https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.md",
+      };
 
-  <!-- Manage projects -->
-  <dialog id="manage-modal" class="gd-dialog">
-    <div class="p-4">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="h6 mb-0">Manage projects</h2>
-        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="closeManageModal()" aria-label="Close">Cancel</button>
-      </div>
-      <ul id="modal-project-list" class="list-unstyled mb-3" style="max-height:18rem;overflow-y:auto"></ul>
-      <div class="d-flex justify-content-end">
-        <button type="button" class="btn btn-sm btn-primary" onclick="closeManageModal()">Done</button>
-      </div>
-    </div>
-  </dialog>
-
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-  <script src="openui-preview.js"></script>
-  <script>
-    /**
-     * Prompt Composer — Cognitive Lead AI
-     * Vanilla JavaScript, no external runtime dependency.
-     * Functions stay on the global scope because inline handlers call them.
-     */
-
-    const SYSTEM_PROMPT_URLS = {
-      manual: 'https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.manual.md',
-      automatic: 'https://raw.githubusercontent.com/mokhtarabadi/cognitive-lead-hq/main/system-prompt.md',
-    };
-
-    /** @type {{ activeProject: string, projects: Record<string, Record<string, string>> }} */
-    let appState = { activeProject: 'Default', projects: {} };
-    const STORAGE_KEY = 'promptComposerState';
-    const TEXTAREA_IDS = ['system-prompt', 'manager-message', 'custom-notes', 'project-tree', 'context-report', 'task-file'];
-
-    function loadState() {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        try { appState = JSON.parse(saved); } catch (e) { console.error('Failed to parse state', e); }
-      }
-      if (!appState.projects || Object.keys(appState.projects).length === 0) {
-        appState.projects = { 'Default': getEmptyProjectState() };
-        appState.activeProject = 'Default';
-      }
-      if (!appState.projects[appState.activeProject]) {
-        appState.activeProject = Object.keys(appState.projects)[0];
-      }
-    }
-
-    function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); }
-      catch (e) { console.error('localStorage quota exceeded', e); }
-    }
-
-    function getEmptyProjectState() {
-      return { 'system-prompt': '', 'prompt-mode': 'manual', 'manager-message': '', 'custom-notes': '', 'project-tree': '', 'context-report': '', 'task-file': '' };
-    }
-
-    function syncDOMToState() {
-      const proj = appState.projects[appState.activeProject];
-      TEXTAREA_IDS.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) proj[id] = el.value;
-      });
-      const modeSelect = document.getElementById('prompt-mode');
-      if (modeSelect) proj['prompt-mode'] = modeSelect.value || 'manual';
-      saveState();
-    }
-
-    function syncStateToDOM() {
-      const proj = appState.projects[appState.activeProject];
-      TEXTAREA_IDS.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = proj[id] || '';
-      });
-      const modeSelect = document.getElementById('prompt-mode');
-      if (modeSelect) modeSelect.value = proj['prompt-mode'] || 'manual';
-    }
-
-    function switchProject(name) {
-      syncDOMToState();
-      appState.activeProject = name;
-      syncStateToDOM();
-      renderTabs();
-    }
-
-    function createProject() {
-      const name = prompt('Enter new project name:')?.trim();
-      if (!name) return;
-      if (appState.projects[name]) { alert('Project already exists!'); return; }
-      syncDOMToState();
-      appState.projects[name] = getEmptyProjectState();
-      appState.activeProject = name;
-      syncStateToDOM();
-      saveState();
-      renderTabs();
-      renderManageList();
-    }
-
-    function renameProject(oldName) {
-      const newName = prompt('Rename project to:', oldName)?.trim();
-      if (!newName || newName === oldName) return;
-      if (appState.projects[newName]) { alert('Project name already exists!'); return; }
-      appState.projects[newName] = appState.projects[oldName];
-      delete appState.projects[oldName];
-      if (appState.activeProject === oldName) appState.activeProject = newName;
-      saveState();
-      renderTabs();
-      renderManageList();
-    }
-
-    function deleteProject(name) {
-      if (Object.keys(appState.projects).length <= 1) { alert('Cannot delete the last project.'); return; }
-      if (!confirm(`Delete "${name}"? All its data will be lost.`)) return;
-      delete appState.projects[name];
-      if (appState.activeProject === name) {
-        appState.activeProject = Object.keys(appState.projects)[0];
-        syncStateToDOM();
-      }
-      saveState();
-      renderTabs();
-      renderManageList();
-    }
-
-    function renderTabs() {
-      const container = document.getElementById('tab-container');
-      container.innerHTML = '';
-      Object.keys(appState.projects).forEach(name => {
-        const li = document.createElement('li');
-        li.className = 'nav-item';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'nav-link' + (name === appState.activeProject ? ' active' : '');
-        btn.textContent = name;
-        btn.setAttribute('aria-current', name === appState.activeProject ? 'page' : 'false');
-        btn.onclick = () => switchProject(name);
-        li.appendChild(btn);
-        container.appendChild(li);
-      });
-    }
-
-    function openManageModal() { renderManageList(); document.getElementById('manage-modal').showModal(); }
-    function closeManageModal() { document.getElementById('manage-modal').close(); }
-
-    function renderManageList() {
-      const list = document.getElementById('modal-project-list');
-      list.innerHTML = '';
-      Object.keys(appState.projects).forEach(name => {
-        const li = document.createElement('li');
-        li.className = 'd-flex justify-content-between align-items-center gap-3 py-2 border-bottom';
-
-        const span = document.createElement('span');
-        span.className = 'text-truncate';
-        span.textContent = name + (name === appState.activeProject ? ' (active)' : '');
-
-        const actions = document.createElement('div');
-        actions.className = 'd-flex gap-2 flex-shrink-0';
-
-        const renameBtn = document.createElement('button');
-        renameBtn.type = 'button';
-        renameBtn.textContent = 'Rename';
-        renameBtn.className = 'btn btn-sm btn-outline-secondary';
-        renameBtn.onclick = () => renameProject(name);
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.textContent = 'Delete';
-        delBtn.className = 'btn btn-sm btn-outline-danger';
-        delBtn.disabled = Object.keys(appState.projects).length <= 1;
-        delBtn.onclick = () => deleteProject(name);
-
-        actions.appendChild(renameBtn);
-        actions.appendChild(delBtn);
-        li.appendChild(span);
-        li.appendChild(actions);
-        list.appendChild(li);
-      });
-    }
-
-    async function fetchSystemPrompt() {
-      const textarea = document.getElementById('system-prompt');
-      const status = document.getElementById('fetch-status');
-      const modeSelect = document.getElementById('prompt-mode');
-      const proj = appState.projects[appState.activeProject];
-      const mode = (modeSelect && modeSelect.value) || proj['prompt-mode'] || 'manual';
-      status.textContent = `Fetching ${mode}…`;
-      try {
-        const response = await fetch(SYSTEM_PROMPT_URLS[mode]);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const text = await response.text();
-        textarea.value = text;
-        proj['system-prompt'] = text;
-        status.textContent = `${mode} · ${(text.length / 1024).toFixed(1)} KB`;
-        saveState();
-      } catch (error) {
-        status.textContent = `Fetch failed (${error.message}) — paste manually.`;
-      }
-    }
-
-    function onPromptModeChange() {
-      syncDOMToState();
-      fetchSystemPrompt();
-    }
-
-    function selectPreset(command) {
-      const textarea = document.getElementById('manager-message');
-      textarea.value = command;
-      textarea.focus();
-      syncDOMToState();
-    }
-
-    function generateMarkdown() {
-      const systemPrompt = document.getElementById('system-prompt').value.trim();
-      const managerMessage = document.getElementById('manager-message').value.trim();
-      const customNotes = document.getElementById('custom-notes').value.trim();
-      const projectTree = document.getElementById('project-tree').value.trim();
-      const contextReport = document.getElementById('context-report').value.trim();
-      const taskFile = document.getElementById('task-file').value.trim();
-
-      let managerBlock = managerMessage;
-      if (customNotes) managerBlock = managerBlock ? `${managerBlock}\n\n${customNotes}` : customNotes;
-
-      const sections = [
-        '# System Instructions',
-        systemPrompt || '_No system prompt provided._',
-        '', '---', '',
-        '# Manager Message',
-        managerBlock || '_No manager message provided._',
+      /** @type {{ activeProject: string, projects: Record<string, Record<string, string>> }} */
+      let appState = { activeProject: "Default", projects: {} };
+      const STORAGE_KEY = "promptComposerState";
+      const TEXTAREA_IDS = [
+        "system-prompt",
+        "manager-message",
+        "custom-notes",
+        "project-tree",
+        "context-report",
+        "task-file",
       ];
 
-      if (projectTree) sections.push('', '---', '', '# Project Tree', projectTree);
-      if (contextReport) sections.push('', '---', '', '# Context Report', contextReport);
-
-      sections.push('', '---', '', '# Task File', taskFile || '_No task file provided._');
-      document.getElementById('output').value = sections.join('\n');
-    }
-
-    async function copyToClipboard() {
-      const output = document.getElementById('output');
-      const status = document.getElementById('copy-status');
-      try {
-        await navigator.clipboard.writeText(output.value);
-        status.textContent = 'Copied';
-      } catch (error) {
-        output.focus();
-        output.select();
-        status.textContent = 'Clipboard unavailable — press Ctrl+C';
-      }
-      setTimeout(() => { status.textContent = ''; }, 3000);
-    }
-
-    const OPENUI_SAMPLE = [
-      '```openui-lang',
-      'root = Stack([hdr, kpis, tbl, chart, note, steps])',
-      'hdr = CardHeader("Q3 Platform Telemetry", "Verified across 5 Hands harnesses")',
-      'kpis = KeyValue([{label: "Active Daemons", value: "9 / 9"}, {label: "Suite Pass", value: "100%"}, {label: "Token Savings", value: "-52.8%"}])',
-      'tbl = Table([Col("Region", ["NA", "EU", "APAC"]), Col("Revenue ($K)", [420, 310, 180], "number"), Col("YoY (%)", [18.5, 14.2, 9.8], "number")])',
-      'chart = BarChart(["NA", "EU", "APAC"], [Series("Q3 Revenue ($K)", [420, 310, 180])])',
-      'note = Callout("success", "Zero-Autonomous-Commit Active", "All 5 CLI harnesses enforce ZAC git write denies.")',
-      'steps = Steps([{title: "ACP Daemons", markdown: "Zed ACP persistent daemons live", status: "done"}, {title: "5-Harness Autonomy", markdown: "All 5 adapters aligned", status: "done"}, {title: "OpenUI Previewer", markdown: "Zero-CDN Composer renderer ready", status: "current"}])',
-      '```'
-    ].join('\n');
-
-    function renderOpenUIPreview() {
-      const inputEl = document.getElementById('openui-input');
-      const outputEl = document.getElementById('openui-render-output');
-      const statusEl = document.getElementById('openui-status');
-      if (!inputEl || !outputEl || !window.OpenUIPreview) return;
-      const raw = inputEl.value.trim();
-      if (!raw) {
-        outputEl.innerHTML = '';
-        if (statusEl) statusEl.textContent = '';
-        return;
-      }
-      const parsed = window.OpenUIPreview.parseOpenUILang(raw);
-      outputEl.innerHTML = window.OpenUIPreview.renderOpenUIHtml(raw);
-      if (statusEl) {
-        statusEl.textContent = parsed.errors.length
-          ? `${parsed.statementCount} statements (${parsed.errors.length} warning)`
-          : `${parsed.statementCount} statements rendered`;
-      }
-    }
-
-    function loadOpenUISample() {
-      const inputEl = document.getElementById('openui-input');
-      if (!inputEl) return;
-      inputEl.value = OPENUI_SAMPLE;
-      renderOpenUIPreview();
-    }
-
-    document.addEventListener('DOMContentLoaded', () => {
-      loadState();
-      syncStateToDOM();
-      renderTabs();
-      TEXTAREA_IDS.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener('input', syncDOMToState);
-      });
-      const openuiInput = document.getElementById('openui-input');
-      if (openuiInput) openuiInput.addEventListener('input', renderOpenUIPreview);
-
-      function applyComposerTheme(theme) {
-        document.documentElement.setAttribute('data-bs-theme', theme);
-        const btn = document.getElementById('composer-theme-btn');
-        if (btn) btn.textContent = theme === 'light' ? 'Dark' : 'Light';
-      }
-      function toggleComposerTheme() {
-        const cur = document.documentElement.getAttribute('data-bs-theme') === 'light' ? 'light' : 'dark';
-        const next = cur === 'light' ? 'dark' : 'light';
-        try { localStorage.setItem('gd_theme', next); } catch (e) {}
-        applyComposerTheme(next);
-      }
-      // Bind theme toggle via addEventListener (avoid global scope closure issue).
-      const themeBtn = document.getElementById('composer-theme-btn');
-      if (themeBtn) themeBtn.addEventListener('click', toggleComposerTheme);
-      window.toggleComposerTheme = toggleComposerTheme;
-      (function initComposerTheme() {
-        let saved = null;
-        try { saved = localStorage.getItem('gd_theme'); } catch (e) {}
-        if (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-          saved = 'light';
+      function loadState() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          try {
+            appState = JSON.parse(saved);
+          } catch (e) {
+            console.error("Failed to parse state", e);
+          }
         }
-        applyComposerTheme(saved === 'light' ? 'light' : 'dark');
-      })();
-      if (!appState.projects[appState.activeProject]['system-prompt']) fetchSystemPrompt();
-    });
-  </script>
-</body>
+        if (!appState.projects || Object.keys(appState.projects).length === 0) {
+          appState.projects = { Default: getEmptyProjectState() };
+          appState.activeProject = "Default";
+        }
+        if (!appState.projects[appState.activeProject]) {
+          appState.activeProject = Object.keys(appState.projects)[0];
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        } catch (e) {
+          console.error("localStorage quota exceeded", e);
+        }
+      }
+
+      function getEmptyProjectState() {
+        return {
+          "system-prompt": "",
+          "prompt-mode": "manual",
+          "manager-message": "",
+          "custom-notes": "",
+          "project-tree": "",
+          "context-report": "",
+          "task-file": "",
+        };
+      }
+
+      function syncDOMToState() {
+        const proj = appState.projects[appState.activeProject];
+        TEXTAREA_IDS.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) proj[id] = el.value;
+        });
+        const modeSelect = document.getElementById("prompt-mode");
+        if (modeSelect) proj["prompt-mode"] = modeSelect.value || "manual";
+        saveState();
+      }
+
+      function syncStateToDOM() {
+        const proj = appState.projects[appState.activeProject];
+        TEXTAREA_IDS.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = proj[id] || "";
+        });
+        const modeSelect = document.getElementById("prompt-mode");
+        if (modeSelect) modeSelect.value = proj["prompt-mode"] || "manual";
+      }
+
+      function switchProject(name) {
+        syncDOMToState();
+        appState.activeProject = name;
+        syncStateToDOM();
+        renderTabs();
+      }
+
+      function createProject() {
+        const name = prompt("Enter new project name:")?.trim();
+        if (!name) return;
+        if (appState.projects[name]) {
+          alert("Project already exists!");
+          return;
+        }
+        syncDOMToState();
+        appState.projects[name] = getEmptyProjectState();
+        appState.activeProject = name;
+        syncStateToDOM();
+        saveState();
+        renderTabs();
+        renderManageList();
+      }
+
+      function renameProject(oldName) {
+        const newName = prompt("Rename project to:", oldName)?.trim();
+        if (!newName || newName === oldName) return;
+        if (appState.projects[newName]) {
+          alert("Project name already exists!");
+          return;
+        }
+        appState.projects[newName] = appState.projects[oldName];
+        delete appState.projects[oldName];
+        if (appState.activeProject === oldName)
+          appState.activeProject = newName;
+        saveState();
+        renderTabs();
+        renderManageList();
+      }
+
+      function deleteProject(name) {
+        if (Object.keys(appState.projects).length <= 1) {
+          alert("Cannot delete the last project.");
+          return;
+        }
+        if (!confirm(`Delete "${name}"? All its data will be lost.`)) return;
+        delete appState.projects[name];
+        if (appState.activeProject === name) {
+          appState.activeProject = Object.keys(appState.projects)[0];
+          syncStateToDOM();
+        }
+        saveState();
+        renderTabs();
+        renderManageList();
+      }
+
+      function renderTabs() {
+        const container = document.getElementById("tab-container");
+        container.innerHTML = "";
+        Object.keys(appState.projects).forEach((name) => {
+          const li = document.createElement("li");
+          li.className = "nav-item";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className =
+            "nav-link" + (name === appState.activeProject ? " active" : "");
+          btn.textContent = name;
+          btn.setAttribute(
+            "aria-current",
+            name === appState.activeProject ? "page" : "false",
+          );
+          btn.onclick = () => switchProject(name);
+          li.appendChild(btn);
+          container.appendChild(li);
+        });
+      }
+
+      function openManageModal() {
+        renderManageList();
+        document.getElementById("manage-modal").showModal();
+      }
+      function closeManageModal() {
+        document.getElementById("manage-modal").close();
+      }
+
+      function renderManageList() {
+        const list = document.getElementById("modal-project-list");
+        list.innerHTML = "";
+        Object.keys(appState.projects).forEach((name) => {
+          const li = document.createElement("li");
+          li.className =
+            "d-flex justify-content-between align-items-center gap-3 py-2 border-bottom";
+
+          const span = document.createElement("span");
+          span.className = "text-truncate";
+          span.textContent =
+            name + (name === appState.activeProject ? " (active)" : "");
+
+          const actions = document.createElement("div");
+          actions.className = "d-flex gap-2 flex-shrink-0";
+
+          const renameBtn = document.createElement("button");
+          renameBtn.type = "button";
+          renameBtn.textContent = "Rename";
+          renameBtn.className = "btn btn-sm btn-outline-secondary";
+          renameBtn.onclick = () => renameProject(name);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.textContent = "Delete";
+          delBtn.className = "btn btn-sm btn-outline-danger";
+          delBtn.disabled = Object.keys(appState.projects).length <= 1;
+          delBtn.onclick = () => deleteProject(name);
+
+          actions.appendChild(renameBtn);
+          actions.appendChild(delBtn);
+          li.appendChild(span);
+          li.appendChild(actions);
+          list.appendChild(li);
+        });
+      }
+
+      async function fetchSystemPrompt() {
+        const textarea = document.getElementById("system-prompt");
+        const status = document.getElementById("fetch-status");
+        const modeSelect = document.getElementById("prompt-mode");
+        const proj = appState.projects[appState.activeProject];
+        const mode =
+          (modeSelect && modeSelect.value) || proj["prompt-mode"] || "manual";
+        status.textContent = `Fetching ${mode}…`;
+        try {
+          const response = await fetch(SYSTEM_PROMPT_URLS[mode]);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const text = await response.text();
+          textarea.value = text;
+          proj["system-prompt"] = text;
+          status.textContent = `${mode} · ${(text.length / 1024).toFixed(1)} KB`;
+          saveState();
+        } catch (error) {
+          status.textContent = `Fetch failed (${error.message}) — paste manually.`;
+        }
+      }
+
+      function onPromptModeChange() {
+        syncDOMToState();
+        fetchSystemPrompt();
+      }
+
+      function selectPreset(command) {
+        const textarea = document.getElementById("manager-message");
+        textarea.value = command;
+        textarea.focus();
+        syncDOMToState();
+      }
+
+      function generateMarkdown() {
+        const systemPrompt = document
+          .getElementById("system-prompt")
+          .value.trim();
+        const managerMessage = document
+          .getElementById("manager-message")
+          .value.trim();
+        const customNotes = document
+          .getElementById("custom-notes")
+          .value.trim();
+        const projectTree = document
+          .getElementById("project-tree")
+          .value.trim();
+        const contextReport = document
+          .getElementById("context-report")
+          .value.trim();
+        const taskFile = document.getElementById("task-file").value.trim();
+
+        let managerBlock = managerMessage;
+        if (customNotes)
+          managerBlock = managerBlock
+            ? `${managerBlock}\n\n${customNotes}`
+            : customNotes;
+
+        const sections = [
+          "# System Instructions",
+          systemPrompt || "_No system prompt provided._",
+          "",
+          "---",
+          "",
+          "# Manager Message",
+          managerBlock || "_No manager message provided._",
+        ];
+
+        if (projectTree)
+          sections.push("", "---", "", "# Project Tree", projectTree);
+        if (contextReport)
+          sections.push("", "---", "", "# Context Report", contextReport);
+
+        sections.push(
+          "",
+          "---",
+          "",
+          "# Task File",
+          taskFile || "_No task file provided._",
+        );
+        document.getElementById("output").value = sections.join("\n");
+      }
+
+      async function copyToClipboard() {
+        const output = document.getElementById("output");
+        const status = document.getElementById("copy-status");
+        try {
+          await navigator.clipboard.writeText(output.value);
+          status.textContent = "Copied";
+        } catch (error) {
+          output.focus();
+          output.select();
+          status.textContent = "Clipboard unavailable — press Ctrl+C";
+        }
+        setTimeout(() => {
+          status.textContent = "";
+        }, 3000);
+      }
+
+      const OPENUI_SAMPLE = [
+        "```openui-lang",
+        "root = Stack([hdr, kpis, tbl, chart, note, steps])",
+        'hdr = CardHeader("Q3 Platform Telemetry", "Verified across 5 Hands harnesses")',
+        'kpis = KeyValue([{label: "Active Daemons", value: "9 / 9"}, {label: "Suite Pass", value: "100%"}, {label: "Token Savings", value: "-52.8%"}])',
+        'tbl = Table([Col("Region", ["NA", "EU", "APAC"]), Col("Revenue ($K)", [420, 310, 180], "number"), Col("YoY (%)", [18.5, 14.2, 9.8], "number")])',
+        'chart = BarChart(["NA", "EU", "APAC"], [Series("Q3 Revenue ($K)", [420, 310, 180])])',
+        'note = Callout("success", "Zero-Autonomous-Commit Active", "All 5 CLI harnesses enforce ZAC git write denies.")',
+        'steps = Steps([{title: "ACP Daemons", markdown: "Zed ACP persistent daemons live", status: "done"}, {title: "5-Harness Autonomy", markdown: "All 5 adapters aligned", status: "done"}, {title: "OpenUI Previewer", markdown: "Zero-CDN Composer renderer ready", status: "current"}])',
+        "```",
+      ].join("\n");
+
+      function renderOpenUIPreview() {
+        const inputEl = document.getElementById("openui-input");
+        const outputEl = document.getElementById("openui-render-output");
+        const statusEl = document.getElementById("openui-status");
+        if (!inputEl || !outputEl || !window.OpenUIPreview) return;
+        const raw = inputEl.value.trim();
+        if (!raw) {
+          outputEl.innerHTML = "";
+          if (statusEl) statusEl.textContent = "";
+          return;
+        }
+        const parsed = window.OpenUIPreview.parseOpenUILang(raw);
+        outputEl.innerHTML = window.OpenUIPreview.renderOpenUIHtml(raw);
+        if (statusEl) {
+          statusEl.textContent = parsed.errors.length
+            ? `${parsed.statementCount} statements (${parsed.errors.length} warning)`
+            : `${parsed.statementCount} statements rendered`;
+        }
+      }
+
+      function loadOpenUISample() {
+        const inputEl = document.getElementById("openui-input");
+        if (!inputEl) return;
+        inputEl.value = OPENUI_SAMPLE;
+        renderOpenUIPreview();
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        loadState();
+        syncStateToDOM();
+        renderTabs();
+        TEXTAREA_IDS.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.addEventListener("input", syncDOMToState);
+        });
+        const openuiInput = document.getElementById("openui-input");
+        if (openuiInput)
+          openuiInput.addEventListener("input", renderOpenUIPreview);
+
+        function applyComposerTheme(theme) {
+          document.documentElement.setAttribute("data-bs-theme", theme);
+          const btn = document.getElementById("composer-theme-btn");
+          if (btn) btn.textContent = theme === "light" ? "Dark" : "Light";
+        }
+        function toggleComposerTheme() {
+          const cur =
+            document.documentElement.getAttribute("data-bs-theme") === "light"
+              ? "light"
+              : "dark";
+          const next = cur === "light" ? "dark" : "light";
+          try {
+            localStorage.setItem("gd_theme", next);
+          } catch (e) {}
+          applyComposerTheme(next);
+        }
+        // Bind theme toggle via addEventListener (avoid global scope closure issue).
+        const themeBtn = document.getElementById("composer-theme-btn");
+        if (themeBtn) themeBtn.addEventListener("click", toggleComposerTheme);
+        window.toggleComposerTheme = toggleComposerTheme;
+        (function initComposerTheme() {
+          let saved = null;
+          try {
+            saved = localStorage.getItem("gd_theme");
+          } catch (e) {}
+          if (
+            !saved &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches
+          ) {
+            saved = "light";
+          }
+          applyComposerTheme(saved === "light" ? "light" : "dark");
+        })();
+        if (!appState.projects[appState.activeProject]["system-prompt"])
+          fetchSystemPrompt();
+      });
+    </script>
+  </body>
 </html>

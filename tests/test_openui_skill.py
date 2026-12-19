@@ -100,9 +100,29 @@ def test_openui_preview_js_parser_and_xss_safe_renderer():
     assert "openui-preview.js" in composer_html
     assert "openui-input" in composer_html
     assert "openui-render-output" in composer_html
-    assert "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" in composer_html
+    assert (
+        "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        in composer_html
+    )
+    assert (
+        'integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"'
+        in composer_html
+    )
+    assert "https://fonts.googleapis.com/css2?" in composer_html
+    assert "Vazirmatn" in composer_html
+    assert "display=swap" in composer_html
+    assert "vendor/bootstrap.min.css" not in composer_html
+    assert (
+        "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+        in composer_html
+    )
     assert "vendor/bootstrap.bundle.min.js" not in composer_html
-    assert "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" in composer_html
+    assert not (COMPOSER_HTML.parent / "vendor" / "bootstrap.min.css").exists()
+    assert not (COMPOSER_HTML.parent / "vendor" / "fonts").exists()
+    assert (
+        "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+        in composer_html
+    )
 
 
 def test_openui_preview_js_handles_empty_malformed_and_non_numeric_inputs():
@@ -148,4 +168,7 @@ def test_openui_barchart_data_pct_and_composer_theme_binding():
 
     composer_html = COMPOSER_HTML.read_text(encoding="utf-8")
     assert 'onclick="toggleComposerTheme()"' not in composer_html
-    assert "getElementById('composer-theme-btn')" in composer_html
+    assert (
+        "getElementById('composer-theme-btn')" in composer_html
+        or 'getElementById("composer-theme-btn")' in composer_html
+    )

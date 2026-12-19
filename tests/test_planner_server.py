@@ -1736,14 +1736,36 @@ def test_dashboard_static_assets_serve_when_auth_disabled(open_client, tmp_path)
 
 
 def test_dashboard_third_party_scripts_use_pinned_cdn():
-    """Bootstrap and jalaali load from jsDelivr. The dashboard stores no copy."""
+    """Bootstrap CSS/JS, fonts, and jalaali load from pinned CDNs. The dashboard stores no copy."""
     html = (PLANNER_DIR / "static" / "index.html").read_text(encoding="utf-8")
-    assert "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" in html
+    assert (
+        "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        in html
+    )
+    assert (
+        'integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"'
+        in html
+    )
+    assert "https://fonts.googleapis.com/css2?" in html
+    assert "Vazirmatn" in html
+    assert "display=swap" in html
+    assert (
+        "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+        in html
+    )
     assert "https://cdn.jsdelivr.net/npm/jalaali-js@1.2.6/dist/jalaali.min.js" in html
-    assert "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" in html
-    assert "sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3" in html
+    assert (
+        "sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+        in html
+    )
+    assert (
+        "sha384-OAaPC4+PqsOya3ym5TBoZjseLlGhwsfi+dL/97nM5kiMg4Ociurrspyn7biDiYx3"
+        in html
+    )
+    assert "vendor/bootstrap.min.css" not in html
     assert "/static/vendor/bootstrap.bundle.min.js" not in html
     assert "/static/vendor/jalaali.min.js" not in html
+    assert not (PLANNER_DIR / "static" / "vendor" / "bootstrap.min.css").exists()
     assert not (PLANNER_DIR / "static" / "vendor" / "bootstrap.bundle.min.js").exists()
     assert not (PLANNER_DIR / "static" / "vendor" / "jalaali.min.js").exists()
 
