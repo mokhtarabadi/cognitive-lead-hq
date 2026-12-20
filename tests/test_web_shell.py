@@ -2152,6 +2152,368 @@ runDom().catch((err) => { console.error(err); process.exit(1); });
     assert "SIDEBAR_TREE_MATRIX_OK" in res.stdout
 
 
+def test_sidebar_close_session_two_click_confirm_node_matrix() -> None:
+    """Two-click session close button enforces last-session disable, arm/timeout/focus/poll preservation, Escape safety, 2-click kill POST, non-destructive 409 error, and DESIGN.md tokens."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    node_script = r"""
+const assert = require("assert");
+const { installSidebarLayer } = require(process.argv[1]);
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add(...xs) { xs.forEach((x) => set.add(x)); },
+    remove(...xs) { xs.forEach((x) => set.delete(x)); },
+    contains(x) { return set.has(x); },
+    toggle(x, force) {
+      if (force === undefined) { if (set.has(x)) { set.delete(x); return false; } set.add(x); return true; }
+      if (force) set.add(x); else set.delete(x);
+      return force;
+    },
+  };
+}
+
+function makeEl(tag, ownerDoc) {
+  const attrs = Object.create(null);
+  const listeners = Object.create(null);
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: "",
+    className: "",
+    textContent: "",
+    value: "",
+    type: "",
+    disabled: false,
+    title: "",
+    children: [],
+    get firstChild() { return el.children.length ? el.children[0] : null; },
+    parentNode: null,
+    style: {},
+    dataset: {},
+    classList: makeClassList(),
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "id") el.id = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    appendChild(child) {
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const idx = el.children.indexOf(child);
+      if (idx >= 0) el.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    },
+    addEventListener(type, fn) { (listeners[type] || (listeners[type] = [])).push(fn); },
+    dispatch(type, ev = {}) {
+      const event = Object.assign({ type, target: el, preventDefault() {}, stopPropagation() {} }, ev);
+      (listeners[type] || []).forEach((fn) => fn(event));
+      return event;
+    },
+    focus() {
+      let cur = el;
+      while (cur && cur.parentNode) cur = cur.parentNode;
+      if (ownerDoc && cur === ownerDoc.body) {
+        el._focused = true;
+        ownerDoc.activeElement = el;
+      }
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      function walk(node) {
+        if (!node || !node.children) return;
+        for (const ch of node.children) {
+          if (matches(ch, sel)) out.push(ch);
+          walk(ch);
+        }
+      }
+      walk(el);
+      return out;
+    },
+  };
+  function matches(node, sel) {
+    if (sel.startsWith(".")) return String(node.className || "").split(/\s+/).includes(sel.slice(1));
+    if (sel.startsWith("#")) return node.id === sel.slice(1);
+    return node.tagName === sel.toUpperCase();
+  }
+  return el;
+}
+
+function makeDoc() {
+  const listeners = Object.create(null);
+  const doc = {
+    activeElement: null,
+    visibilityState: "visible",
+    createElement(tag) { return makeEl(tag, doc); },
+    getElementById(id) {
+      function find(node) {
+        if (node.id === id) return node;
+        for (const ch of node.children || []) { const r = find(ch); if (r) return r; }
+        return null;
+      }
+      return find(doc.head) || find(doc.body);
+    },
+    addEventListener(type, fn) { (listeners[type] || (listeners[type] = [])).push(fn); },
+    dispatch(type, ev = {}) {
+      const event = Object.assign({ type, preventDefault() {}, stopPropagation() {} }, ev);
+      (listeners[type] || []).forEach((fn) => fn(event));
+      return event;
+    },
+  };
+  doc.head = makeEl("head", doc);
+  doc.body = makeEl("body", doc);
+  doc.documentElement = makeEl("html", doc);
+  return doc;
+}
+
+function makeStorage() {
+  const m = Object.create(null);
+  return { getItem(k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; }, setItem(k, v) { m[k] = String(v); } };
+}
+
+function sess(name, idx) {
+  return { name, attached: true, windows: [{ id: "@" + idx, index: 0, name: "bash", active: true, panes: [{ id: "%" + idx, index: 0, cmd: "bash", active: true, mode: false }] }] };
+}
+
+function findKillBtn(listEl, name) {
+  return listEl.querySelectorAll(".clws-kill-sess").find((b) => b.getAttribute("data-kill-session") === name);
+}
+
+async function run() {
+  const doc = makeDoc();
+  const timers = [];
+  let timerSeq = 1;
+  function fakeSetTimeout(fn, ms) {
+    const id = timerSeq++;
+    timers.push({ id, fn, ms, cleared: false });
+    return id;
+  }
+  function fakeClearTimeout(id) {
+    const t = timers.find((x) => x.id === id);
+    if (t) t.cleared = true;
+  }
+
+  const fetches = [];
+  let killResponder = () => ({ status: 200, json: { ok: true, active_session: "cando", sessions: [sess("cando", 1)] } });
+  const twoTree = { ok: true, active_session: "cando", sessions: [sess("cando", 1), sess("old_sess", 2)] };
+  const oneTree = { ok: true, active_session: "cando", sessions: [sess("cando", 1)] };
+  let treeResponder = () => ({ status: 200, json: oneTree });
+
+  function fakeFetch(url, opts) {
+    fetches.push({ url, opts: opts || {} });
+    let out;
+    if (url.startsWith("/api/tmux/tree")) out = treeResponder();
+    else if (url === "/api/tmux/kill-session") out = killResponder(JSON.parse(opts.body));
+    else out = { status: 200, json: twoTree };
+    if (out && typeof out.then === "function") {
+      return out.then((r) => ({
+        ok: r.status >= 200 && r.status < 300,
+        status: r.status,
+        json: () => Promise.resolve(r.json),
+      }));
+    }
+    return Promise.resolve({
+      ok: out.status >= 200 && out.status < 300,
+      status: out.status,
+      json: () => Promise.resolve(out.json),
+    });
+  }
+
+  const winListeners = Object.create(null);
+  const term = { focus() {}, paste() {}, _addonManager: null };
+  const win = {
+    term,
+    fetch: fakeFetch,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener(type, fn) { (winListeners[type] || (winListeners[type] = [])).push(fn); },
+    dispatch(type, ev = {}) { (winListeners[type] || []).forEach((fn) => fn(Object.assign({ type }, ev))); },
+    location: { reload() { throw new Error("unexpected reload"); }, assign() { throw new Error("unexpected assign"); } },
+  };
+  const c = installSidebarLayer({
+    document: doc,
+    window: win,
+    navigator: { clipboard: { readText: () => Promise.resolve("") } },
+    localStorage: makeStorage(),
+    fetch: fakeFetch,
+    clientId: "cl_0123456789abcdef",
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    killConfirmMs: 40,
+  });
+  await new Promise((r) => setImmediate(r));
+  const listEl = doc.getElementById("web-shell-sidebar-list");
+  const statusEl = doc.getElementById("web-shell-sidebar-status");
+
+  // 1. Single session: close button exists but disabled, zero POST on click
+  const soloBtn = findKillBtn(listEl, "cando");
+  assert(soloBtn, "expected .clws-kill-sess on single session");
+  assert.strictEqual(soloBtn.disabled, true);
+  assert.strictEqual(soloBtn.getAttribute("aria-disabled"), "true");
+  const beforeSolo = fetches.length;
+  soloBtn.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(fetches.length, beforeSolo);
+
+  // 2. Click 1 arming, focus, aria-live status, and poll preservation
+  c.applyTree(twoTree);
+  const oldBtn1 = findKillBtn(listEl, "old_sess");
+  assert(oldBtn1 && oldBtn1.disabled === false);
+  const beforeArm = fetches.filter((f) => f.url === "/api/tmux/kill-session").length;
+  oldBtn1.dispatch("click");
+  assert.strictEqual(fetches.filter((f) => f.url === "/api/tmux/kill-session").length, beforeArm);
+  assert.strictEqual(c.pendingKillSession, "old_sess");
+  const oldBtnArmed = findKillBtn(listEl, "old_sess");
+  assert.strictEqual(oldBtnArmed.textContent, "?");
+  assert.strictEqual(oldBtnArmed.getAttribute("data-confirm"), "true");
+  assert.strictEqual(oldBtnArmed.getAttribute("aria-label"), "Confirm close session old_sess");
+  assert.strictEqual(statusEl.textContent, "Click ? again to close old_sess");
+  assert.strictEqual(oldBtnArmed._focused, true);
+
+  // Intervening poll must not disarm pendingKillSession
+  c.applyTree(twoTree);
+  assert.strictEqual(c.pendingKillSession, "old_sess");
+  assert.strictEqual(findKillBtn(listEl, "old_sess").getAttribute("data-confirm"), "true");
+
+  // 3. Timeout auto-reset using captured fake timer
+  const activeTimer = timers.filter((t) => !t.cleared).pop();
+  assert(activeTimer && activeTimer.ms === 40, "expected killConfirmMs timer");
+  activeTimer.fn();
+  assert.strictEqual(c.pendingKillSession, null);
+  assert.strictEqual(findKillBtn(listEl, "old_sess").textContent, "\u00d7");
+  assert.strictEqual(findKillBtn(listEl, "old_sess").getAttribute("data-confirm"), "false");
+  assert.strictEqual(fetches.filter((f) => f.url === "/api/tmux/kill-session").length, beforeArm);
+
+  // 4. Switch-arm & Escape safety (never steal TUI Escape when terminal focused)
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  assert.strictEqual(c.pendingKillSession, "old_sess");
+  findKillBtn(listEl, "cando").dispatch("click");
+  assert.strictEqual(c.pendingKillSession, "cando");
+  doc.activeElement = null;
+  doc.dispatch("keydown", { key: "Escape" });
+  assert.strictEqual(c.pendingKillSession, "cando", "Escape must not disarm when kill button is not focused");
+  const candoArmed = findKillBtn(listEl, "cando");
+  doc.activeElement = candoArmed;
+  doc.dispatch("keydown", { key: "Escape" });
+  assert.strictEqual(c.pendingKillSession, null, "Escape must disarm when armed kill button is focused");
+
+  // 5. Click 2 confirm sends exactly one POST /api/tmux/kill-session and updates in-place
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  const killCalls = fetches.filter((f) => f.url === "/api/tmux/kill-session");
+  assert.strictEqual(killCalls.length, 1);
+  assert.deepStrictEqual(JSON.parse(killCalls[0].opts.body), {
+    client_id: "cl_0123456789abcdef",
+    session: "old_sess",
+  });
+  assert(!findKillBtn(listEl, "old_sess"), "old_sess should be removed from DOM");
+  assert.strictEqual(findKillBtn(listEl, "cando").disabled, true);
+
+  // 6. Non-destructive 409 error keeps session rows rendered and survives background refresh
+  c.applyTree(twoTree);
+  treeResponder = () => ({ status: 200, json: twoTree });
+  killResponder = () => ({ status: 409, json: { error: "cannot close the last remaining session" } });
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(statusEl.textContent, "cannot close the last remaining session");
+  assert(statusEl.classList.contains("clws-error"));
+  assert(!doc.getElementById("web-shell-sidebar-retry"), "non-destructive 409 must not wipe tree with Retry button");
+  assert(findKillBtn(listEl, "cando") && findKillBtn(listEl, "old_sess"));
+  doc.dispatch("visibilitychange");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(statusEl.textContent, "cannot close the last remaining session", "visibilitychange must preserve actionError");
+  win.dispatch("focus");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(statusEl.textContent, "cannot close the last remaining session", "window focus must preserve actionError");
+
+  // 6b. 404 refusal triggers follow-up GET /api/tmux/tree while preserving error text
+  const treeCountBefore404 = fetches.filter((f) => f.url.startsWith("/api/tmux/tree")).length;
+  killResponder = () => ({ status: 404, json: { error: "session not found" } });
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert(fetches.filter((f) => f.url.startsWith("/api/tmux/tree")).length > treeCountBefore404, "404 must trigger follow-up tree refresh");
+  assert.strictEqual(statusEl.textContent, "session not found");
+
+  // 6c. In-flight double-click guard disables button with aria-busy and sends 0 extra POSTs
+  let resolveInFlight;
+  killResponder = () => new Promise((resolve) => { resolveInFlight = resolve; });
+  const killCountBeforeFlight = fetches.filter((f) => f.url === "/api/tmux/kill-session").length;
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  findKillBtn(listEl, "old_sess").dispatch("click");
+  const busyBtn = findKillBtn(listEl, "old_sess");
+  assert.strictEqual(busyBtn.disabled, true);
+  assert.strictEqual(busyBtn.getAttribute("aria-busy"), "true");
+  busyBtn.dispatch("click");
+  findKillBtn(listEl, "cando").dispatch("click");
+  assert.strictEqual(fetches.filter((f) => f.url === "/api/tmux/kill-session").length, killCountBeforeFlight + 1);
+  resolveInFlight({ status: 200, json: oneTree });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  // 6d. Mobile drawer kill must not steal focus onto hidden terminal
+  const docM = makeDoc();
+  let mobileTermFocusCalls = 0;
+  const termM = { focus() { mobileTermFocusCalls += 1; }, paste() {}, _addonManager: null };
+  function fakeFetchM(url, opts) {
+    if (url.startsWith("/api/tmux/tree")) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(twoTree) });
+    if (url === "/api/tmux/kill-session") return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(oneTree) });
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(twoTree) });
+  }
+  const winM = { term: termM, fetch: fakeFetchM, matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {} };
+  installSidebarLayer({
+    document: docM,
+    window: winM,
+    navigator: { clipboard: { readText: () => Promise.resolve("") } },
+    localStorage: makeStorage(),
+    fetch: fakeFetchM,
+    clientId: "cl_0123456789abcdef",
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    killConfirmMs: 40,
+  });
+  await new Promise((r) => setImmediate(r));
+  const listM = docM.getElementById("web-shell-sidebar-list");
+  findKillBtn(listM, "old_sess").dispatch("click");
+  findKillBtn(listM, "old_sess").dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(mobileTermFocusCalls, 0, "mobile drawer kill must not focus terminal");
+
+  // 7. CSS tokens & touch target sizes
+  const css = doc.getElementById("web-shell-sidebar-style").textContent;
+  for (const tok of [".clws-kill-sess", "data-confirm=true", "var(--gd-danger,#F87171)", "min-width:30px", "min-width:44px"]) {
+    assert(css.includes(tok), "missing CSS token: " + tok);
+  }
+  console.log("SIDEBAR_KILL_MATRIX_OK");
+}
+
+run().catch((err) => { console.error(err); process.exit(1); });
+"""
+    res = subprocess.run(
+        [
+            "node",
+            "-e",
+            node_script,
+            str(REPO_ROOT / "scripts" / "web-shell-sidebar.js"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "SIDEBAR_KILL_MATRIX_OK" in res.stdout
+
+
 def test_sidebar_theme_focus_font_dom_node_matrix() -> None:
     """Web shell theme/focus/fullscreen/font DOM behavior (DESIGN.md tokens, TUI-safe Escape)."""
     if not shutil.which("node"):
@@ -3877,3 +4239,398 @@ def test_proxy_concurrent_api_requests_preserve_tab_isolation(
             check=False,
         )
         _terminate(procs, masters)
+
+
+def test_proxy_kill_session_validation_csrf_and_last_session_409(
+    tmp_path: pathlib.Path,
+) -> None:
+    """POST /api/tmux/kill-session enforces auth, method, CSRF, content-type, allowlists, 404, 409, and headers."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        rc_init = _tmux(env, "new-session", "-d", "-s", "web")
+        assert rc_init.returncode == 0, rc_init.stderr
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        origin = f"http://127.0.0.1:{proxy_port}"
+        base_hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": origin,
+        }
+        valid_body = json.dumps({"session": "web"}).encode()
+
+        # Auth required
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers={"Content-Type": "application/json", "Origin": origin},
+            body=valid_body,
+        )
+        assert code == 401
+
+        # Method check
+        code, _, _ = _http_raw(
+            proxy_port,
+            "GET",
+            "/api/tmux/kill-session",
+            headers={"Authorization": _basic_auth(cred)},
+        )
+        assert code == 405
+
+        # CSRF / Origin checks
+        for bad_hdrs in (
+            {
+                "Authorization": _basic_auth(cred),
+                "Content-Type": "application/json",
+                "Origin": "https://evil.example",
+            },
+            {
+                "Authorization": _basic_auth(cred),
+                "Content-Type": "application/json",
+            },
+            {
+                "Authorization": _basic_auth(cred),
+                "Content-Type": "application/json",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        ):
+            code, _, _ = _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/kill-session",
+                headers=bad_hdrs,
+                body=valid_body,
+            )
+            assert code == 403, (bad_hdrs, code)
+
+        # Wrong Content-Type
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers={
+                "Authorization": _basic_auth(cred),
+                "Content-Type": "text/plain",
+                "Origin": origin,
+            },
+            body=valid_body,
+        )
+        assert code == 415
+
+        # Invalid session values and invalid client_id
+        for bad_sess in ("", "-bad", "a:b", "a.b", 123):
+            code, _, _ = _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/kill-session",
+                headers=base_hdrs,
+                body=json.dumps({"session": bad_sess}).encode(),
+            )
+            assert code == 400, (bad_sess, code)
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=base_hdrs,
+            body=json.dumps({"session": "web", "client_id": "bad_cid"}).encode(),
+        )
+        assert code == 400
+
+        # Nonexistent session
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=base_hdrs,
+            body=json.dumps({"session": "no_such_sess"}).encode(),
+        )
+        assert code == 404
+
+        # Sole remaining session must refuse with 409 and remain alive
+        code, _, raw_409 = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=base_hdrs,
+            body=valid_body,
+        )
+        assert code == 409, (code, raw_409)
+        assert "last" in json.loads(raw_409.decode())["error"].lower()
+        assert _tmux(env, "has-session", "-t", "=web").returncode == 0
+
+        # Create detached session and close it
+        assert _tmux(env, "new-session", "-d", "-s", "old_sess").returncode == 0
+        code, resp_hdrs, raw_200 = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=base_hdrs,
+            body=json.dumps({"session": "old_sess"}).encode(),
+        )
+        assert code == 200, (code, raw_200)
+        tree = json.loads(raw_200.decode())
+        names = [s["name"] for s in tree["sessions"]]
+        assert "old_sess" not in names and "web" in names, names
+        assert resp_hdrs.get("x-content-type-options") == "nosniff"
+        assert resp_hdrs.get("x-frame-options") == "DENY"
+        assert resp_hdrs.get("referrer-policy") == "no-referrer"
+        assert resp_hdrs.get("cache-control") == "no-store"
+
+        # Repeating kill returns 404
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=base_hdrs,
+            body=json.dumps({"session": "old_sess"}).encode(),
+        )
+        assert code == 404
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+
+def test_proxy_kill_active_session_migrates_all_attached_clients(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Killing an active session switches every attached client to the deterministic fallback and keeps exact target isolation."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        tab_a = "cl_1111111111111111"
+        tab_b = "cl_2222222222222222"
+        pa, ma = _spawn_attach(env, "web", (tab_a,))
+        pb, mb = _spawn_attach(env, "web", (tab_b,))
+        procs.extend([pa, pb])
+        masters.extend([ma, mb])
+
+        tty_a = ""
+        tty_b = ""
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            tty_a = _tmux(
+                env, "show-option", "-gqv", f"@clws_tty_{tab_a}"
+            ).stdout.strip()
+            tty_b = _tmux(
+                env, "show-option", "-gqv", f"@clws_tty_{tab_b}"
+            ).stdout.strip()
+            if tty_a and tty_b and tty_a != tty_b:
+                break
+            time.sleep(0.1)
+        assert tty_a and tty_b and tty_a != tty_b, (tty_a, tty_b)
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{proxy_port}",
+        }
+
+        assert _tmux(env, "new-session", "-d", "-s", "cando").returncode == 0
+        for cid in (tab_a, tab_b):
+            code, _, raw = _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/switch",
+                headers=hdrs,
+                body=json.dumps({"session": "cando", "client_id": cid}).encode(),
+            )
+            assert code == 200, (cid, code, raw)
+
+        code, _, raw_kill = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=hdrs,
+            body=json.dumps({"session": "cando", "client_id": tab_a}).encode(),
+        )
+        assert code == 200, (code, raw_kill)
+        tree = json.loads(raw_kill.decode())
+        assert tree["active_session"] == "web", tree
+        assert "cando" not in [s["name"] for s in tree["sessions"]]
+        assert pa.poll() is None and pb.poll() is None
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_a, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web"
+        )
+
+        # Prefix isolation: exact '=web' target must not kill 'web-extra'
+        assert _tmux(env, "new-session", "-d", "-s", "web-extra").returncode == 0
+        code, _, raw_kill_web = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/kill-session",
+            headers=hdrs,
+            body=json.dumps({"session": "web", "client_id": tab_a}).encode(),
+        )
+        assert code == 200, (code, raw_kill_web)
+        tree_after = json.loads(raw_kill_web.decode())
+        names_after = [s["name"] for s in tree_after["sessions"]]
+        assert names_after == ["web-extra"], names_after
+        assert pa.poll() is None and pb.poll() is None
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_a, "#{session_name}"
+            ).stdout.strip()
+            == "web-extra"
+        )
+        assert (
+            _tmux(
+                env, "display-message", "-p", "-t", tty_b, "#{session_name}"
+            ).stdout.strip()
+            == "web-extra"
+        )
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+def test_proxy_concurrent_kill_session_preserves_last_surviving_session(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Simultaneous kills of the last two sessions serialize under the lock so exactly one survives."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        assert _tmux(env, "new-session", "-d", "-s", "alpha").returncode == 0
+        assert _tmux(env, "new-session", "-d", "-s", "beta").returncode == 0
+
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        hdrs = {
+            "Authorization": _basic_auth(cred),
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{proxy_port}",
+        }
+        barrier = threading.Barrier(2)
+        codes: list[int] = []
+        lock = threading.Lock()
+
+        def worker(sess_name: str) -> None:
+            barrier.wait(timeout=10)
+            code, _, _ = _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/kill-session",
+                headers=hdrs,
+                body=json.dumps({"session": sess_name}).encode(),
+            )
+            with lock:
+                codes.append(code)
+
+        t1 = threading.Thread(target=worker, args=("alpha",))
+        t2 = threading.Thread(target=worker, args=("beta",))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15)
+        t2.join(timeout=15)
+
+        assert sorted(codes) == [200, 409], codes
+        remaining = [
+            line
+            for line in _tmux(
+                env, "list-sessions", "-F", "#{session_name}"
+            ).stdout.splitlines()
+            if line
+        ]
+        assert len(remaining) == 1 and remaining[0] in ("alpha", "beta"), remaining
+    finally:
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )

@@ -42,6 +42,8 @@
   var STORAGE_KEY = "web-shell-sidebar-collapsed";
   /** Visibility-aware tree refresh interval in milliseconds. */
   var POLL_INTERVAL_MS = 2500;
+  /** Two-click session close confirmation timeout in milliseconds. */
+  var KILL_CONFIRM_MS = 4000;
 
   /**
    * Generate a random per-tab client tag (`cl_<16 hex>`).
@@ -335,6 +337,10 @@
     "#web-shell-sidebar-list .clws-badge{color:var(--gd-muted,#8C99AB);font:11px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);",
     "background:var(--gd-raised,#1B2430);border:1px solid var(--gd-border,#263141);border-radius:4px;padding:2px 4px}",
     "#web-shell-sidebar-list .clws-add-win{min-width:30px;min-height:32px;padding:0;text-align:center}",
+    "#web-shell-sidebar-list .clws-kill-sess{min-width:30px;min-height:32px;padding:0;text-align:center;background:transparent;border-color:transparent;color:var(--gd-muted,#8C99AB);transition:background 120ms ease-out,border-color 120ms ease-out,color 120ms ease-out}",
+    "#web-shell-sidebar-list .clws-kill-sess:hover:not(:disabled){color:var(--gd-danger,#F87171);border-color:var(--gd-danger,#F87171);background:rgba(248,113,113,0.12)}",
+    "#web-shell-sidebar-list .clws-kill-sess[data-confirm=true]{color:var(--gd-danger,#F87171);border-color:var(--gd-danger,#F87171);background:rgba(248,113,113,0.16);font-weight:700}",
+    "#web-shell-sidebar-list .clws-kill-sess:disabled{opacity:0.4;cursor:not-allowed}",
     "#web-shell-sidebar-list .clws-windows{display:flex;flex-direction:column;gap:2px;padding-left:14px}",
     "#web-shell-sidebar-list .clws-window-btn,#web-shell-sidebar-list .clws-pane-btn{",
     "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;box-sizing:border-box;",
@@ -358,8 +364,9 @@
     "body.clws-drawer #web-shell-sidebar.clws-open{transform:translateX(0);visibility:visible;pointer-events:auto}",
     "body.clws-drawer #web-shell-sidebar-backdrop.clws-open{display:block}",
     "body.clws-drawer #web-shell-sidebar-list .clws-session-header,body.clws-drawer #web-shell-sidebar-list button,body.clws-drawer #web-shell-sidebar button{min-height:44px}",
+    "body.clws-drawer #web-shell-sidebar-list .clws-kill-sess,body.clws-drawer #web-shell-sidebar-list .clws-add-win{min-width:44px}",
     "@media (max-width:520px){#web-shell-sidebar input{font-size:16px}}",
-    "@media (prefers-reduced-motion:reduce){#web-shell-sidebar{transition:none}}",
+    "@media (prefers-reduced-motion:reduce){#web-shell-sidebar,#web-shell-sidebar-list .clws-kill-sess{transition:none}}",
   ].join("");
 
   /**
@@ -432,10 +439,16 @@
     var collapsedSessions = {};
     var wsDisconnected = false;
     var apiError = "";
+    var actionError = "";
+    var pendingKillSession = null;
+    var pendingKillTimer = null;
+    var killingSession = null;
     var mounted = false;
     var isDrawer = false;
     var desktopCollapsed = safeGetStorage(storage, STORAGE_KEY) === "1";
     var setTimeoutFn = scope.setTimeout || (win && win.setTimeout) || (typeof setTimeout === "function" ? setTimeout : null);
+    var clearTimeoutFn = scope.clearTimeout || (win && win.clearTimeout) || (typeof clearTimeout === "function" ? clearTimeout : null);
+    var killConfirmMs = typeof scope.killConfirmMs === "number" && scope.killConfirmMs > 0 ? scope.killConfirmMs : KILL_CONFIRM_MS;
     var currentTheme = "dark";
     var focusMode = false;
 
@@ -622,13 +635,60 @@
         " \u2014 Web Shell";
     }
 
-    function applyTree(raw) {
+    function clearPendingKill(shouldRender) {
+      if (pendingKillTimer !== null && typeof clearTimeoutFn === "function") {
+        clearTimeoutFn(pendingKillTimer);
+      }
+      pendingKillTimer = null;
+      var hadPending = pendingKillSession !== null;
+      pendingKillSession = null;
+      if (shouldRender && hadPending) {
+        render();
+      }
+    }
+
+    function armKillSession(sessionName) {
+      if (!lastTree || lastTree.sessions.length <= 1 || killingSession) {
+        return;
+      }
+      clearPendingKill(false);
+      actionError = "";
+      pendingKillSession = sessionName;
+      if (typeof setTimeoutFn === "function") {
+        pendingKillTimer = setTimeoutFn(function () {
+          pendingKillTimer = null;
+          if (pendingKillSession === sessionName) {
+            pendingKillSession = null;
+            render();
+          }
+        }, killConfirmMs);
+      }
+      render(sessionName);
+    }
+
+    function applyTree(raw, opts) {
       var normalized = normalizeTreePayload(raw);
       if (!normalized) {
         return false;
       }
       lastTree = normalized;
       apiError = "";
+      if (!(opts && opts.preserveActionError)) {
+        actionError = "";
+      }
+      // Keep an armed close button alive across background polls while the session still exists.
+      if (pendingKillSession) {
+        var stillExists = false;
+        for (var i = 0; i < normalized.sessions.length; i++) {
+          if (normalized.sessions[i].name === pendingKillSession) {
+            stillExists = true;
+            break;
+          }
+        }
+        if (!stillExists || normalized.sessions.length <= 1) {
+          clearPendingKill(false);
+        }
+      }
       updateDocumentTitle(normalized);
       render();
       return true;
@@ -647,20 +707,41 @@
       }
       return fetchFn(url, opts).then(function (resp) {
         if (!resp || !resp.ok) {
-          throw new Error("HTTP " + (resp ? resp.status : "error"));
+          var statusCode = resp ? resp.status : 0;
+          var fallbackMsg = "HTTP " + (resp ? resp.status : "error");
+          if (resp && typeof resp.json === "function") {
+            return resp
+              .json()
+              .catch(function () {
+                return null;
+              })
+              .then(function (errBody) {
+                var serverMsg =
+                  errBody && typeof errBody.error === "string" && errBody.error.trim()
+                    ? errBody.error.trim().slice(0, 160)
+                    : fallbackMsg;
+                var err = new Error(serverMsg);
+                err.status = statusCode;
+                throw err;
+              });
+          }
+          var plainErr = new Error(fallbackMsg);
+          plainErr.status = statusCode;
+          throw plainErr;
         }
         return resp.json();
       });
     }
 
-    function refreshTree() {
+    function refreshTree(opts) {
       if (!fetchFn) {
         return Promise.resolve(false);
       }
+      var preserveActionError = !!(opts && opts.preserveActionError);
       var url = "/api/tmux/tree?client_id=" + encodeURIComponent(clientId);
       return apiRequest("GET", url)
         .then(function (data) {
-          if (!applyTree(data)) {
+          if (!applyTree(data, { preserveActionError: preserveActionError })) {
             apiError = "Invalid tmux tree response";
             render();
             return false;
@@ -675,6 +756,8 @@
     }
 
     function switchTarget(payload) {
+      actionError = "";
+      clearPendingKill(false);
       var reqBody = {
         client_id: clientId,
         session: payload.session,
@@ -702,6 +785,8 @@
     }
 
     function createWindowInSession(sessionName) {
+      actionError = "";
+      clearPendingKill(false);
       return apiRequest("POST", "/api/tmux/new-window", {
         client_id: clientId,
         session: sessionName,
@@ -723,6 +808,8 @@
     }
 
     function createSession(name) {
+      actionError = "";
+      clearPendingKill(false);
       return apiRequest("POST", "/api/tmux/new-session", {
         client_id: clientId,
         name: name,
@@ -745,17 +832,49 @@
         });
     }
 
+    function killSession(sessionName) {
+      if (killingSession) {
+        return Promise.resolve(false);
+      }
+      clearPendingKill(false);
+      actionError = "";
+      killingSession = sessionName;
+      render();
+      return apiRequest("POST", "/api/tmux/kill-session", {
+        client_id: clientId,
+        session: sessionName,
+      })
+        .then(function (data) {
+          killingSession = null;
+          delete collapsedSessions[sessionName];
+          applyTree(data);
+          if (!isDrawer && win && win.term && typeof win.term.focus === "function") {
+            win.term.focus();
+          }
+          return true;
+        })
+        .catch(function (err) {
+          killingSession = null;
+          actionError = err && err.message ? err.message : "Failed to close session";
+          render();
+          if (err && err.status === 404) {
+            refreshTree({ preserveActionError: true });
+          }
+          return false;
+        });
+    }
+
     /**
      * Render the 4-state Ctrl+b s tree using textContent + createElement only.
      */
-    function render() {
+    function render(focusKillSessionName) {
       if (!mounted || !listEl || !statusEl) {
         return;
       }
       while (listEl.firstChild) {
         listEl.removeChild(listEl.firstChild);
       }
-      var hasError = wsDisconnected || !!apiError;
+      var hasError = wsDisconnected || !!apiError || !!actionError;
       var connDotEl = doc && doc.getElementById ? doc.getElementById("web-shell-conn-dot") : null;
       if (connDotEl) {
         if (!connDotEl.dataset) connDotEl.dataset = {};
@@ -792,6 +911,7 @@
         retry.type = "button";
         retry.textContent = "Retry";
         retry.addEventListener("click", function () {
+          actionError = "";
           refreshTree();
         });
         listEl.appendChild(retry);
@@ -804,12 +924,17 @@
       }
 
       var sessions = lastTree.sessions;
-      if (sessions.length <= 1) {
+      if (actionError) {
+        statusEl.textContent = actionError;
+      } else if (pendingKillSession) {
+        statusEl.textContent = "Click ? again to close " + pendingKillSession;
+      } else if (sessions.length <= 1) {
         statusEl.textContent = sessions.length ? "Only one session" : "No sessions yet";
       } else {
         statusEl.textContent = sessions.length + " sessions";
       }
 
+      var btnToFocus = null;
       for (var i = 0; i < sessions.length; i++) {
         (function (sess) {
           var isSessActive = sess.name === lastTree.active_session;
@@ -867,10 +992,60 @@
             createWindowInSession(sess.name);
           });
 
+          var isLastSession = sessions.length <= 1;
+          var isArmed = pendingKillSession === sess.name && !isLastSession;
+          var isKilling = killingSession === sess.name;
+          var killBtn = doc.createElement("button");
+          killBtn.type = "button";
+          killBtn.className = "clws-kill-sess";
+          killBtn.setAttribute("data-kill-session", sess.name);
+          killBtn.setAttribute("data-confirm", isArmed ? "true" : "false");
+          if (isLastSession || (killingSession && !isKilling)) {
+            killBtn.disabled = true;
+            killBtn.setAttribute("aria-disabled", "true");
+          }
+          if (isKilling) {
+            killBtn.disabled = true;
+            killBtn.setAttribute("aria-busy", "true");
+            killBtn.setAttribute("aria-label", "Closing session " + sess.name);
+            killBtn.title = "Closing session " + sess.name;
+            killBtn.textContent = "\u2026";
+          } else if (isArmed) {
+            killBtn.setAttribute("aria-label", "Confirm close session " + sess.name);
+            killBtn.title = "Click again to close session " + sess.name;
+            killBtn.textContent = "?";
+          } else if (isLastSession) {
+            killBtn.setAttribute("aria-label", "Cannot close the last remaining session");
+            killBtn.title = "Cannot close the last remaining session";
+            killBtn.textContent = "\u00d7";
+          } else {
+            killBtn.setAttribute("aria-label", "Close session " + sess.name);
+            killBtn.title = "Close session " + sess.name;
+            killBtn.textContent = "\u00d7";
+          }
+          killBtn.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) {
+              ev.stopPropagation();
+            }
+            if (killBtn.disabled || killingSession) {
+              return;
+            }
+            if (pendingKillSession === sess.name) {
+              killSession(sess.name);
+            } else {
+              armKillSession(sess.name);
+            }
+          });
+
           header.appendChild(chevron);
           header.appendChild(sessBtn);
           header.appendChild(addWinBtn);
+          header.appendChild(killBtn);
           group.appendChild(header);
+
+          if (focusKillSessionName === sess.name) {
+            btnToFocus = killBtn;
+          }
 
           if (!isCollapsed && sess.windows.length) {
             var winsBox = doc.createElement("div");
@@ -954,6 +1129,11 @@
           listEl.appendChild(group);
         })(sessions[i]);
       }
+      if (btnToFocus && typeof btnToFocus.focus === "function") {
+        try {
+          btnToFocus.focus();
+        } catch (_err) {}
+      }
     }
 
     function openDrawer() {
@@ -969,6 +1149,7 @@
       if (!mounted || !rootEl || !backdropEl) {
         return;
       }
+      clearPendingKill(false);
       rootEl.classList.remove("clws-open");
       backdropEl.classList.remove("clws-open");
       if (isDrawer) {
@@ -1004,17 +1185,21 @@
           if (!env && typeof setTimeoutFn === "function") {
             setTimeoutFn(function () {
               if (!wsDisconnected) {
-                refreshTree();
+                refreshTree({ preserveActionError: true });
               }
             }, 400);
           }
         });
         ws.addEventListener("close", function () {
           wsDisconnected = true;
+          killingSession = null;
+          clearPendingKill(false);
           render();
         });
         ws.addEventListener("error", function () {
           wsDisconnected = true;
+          killingSession = null;
+          clearPendingKill(false);
           render();
         });
         return ws;
@@ -1198,8 +1383,19 @@
           applyTheme(currentTheme === "light" ? "dark" : "light");
           return;
         }
-        // Escape closes ONLY an open mobile drawer; never exit Focus Mode (TUI safety).
+        // Escape disarms an armed kill button ONLY when it has focus, or closes the mobile drawer; never steal TUI Escape.
         if (ev.key === "Escape") {
+          var activeEl = doc ? doc.activeElement : null;
+          if (
+            pendingKillSession &&
+            activeEl &&
+            typeof activeEl.getAttribute === "function" &&
+            activeEl.getAttribute("data-kill-session") === pendingKillSession
+          ) {
+            if (ev.preventDefault) ev.preventDefault();
+            clearPendingKill(true);
+            return;
+          }
           if (isDrawer && rootEl && rootEl.classList && rootEl.classList.contains("clws-open")) {
             closeDrawer();
           }
@@ -1211,7 +1407,7 @@
       }
       doc.addEventListener("visibilitychange", function () {
         if (doc.visibilityState === "visible") {
-          refreshTree();
+          refreshTree({ preserveActionError: true });
         }
       });
       if (win && typeof win.addEventListener === "function") {
@@ -1219,7 +1415,7 @@
           applyLayout(false);
         });
         win.addEventListener("focus", function () {
-          refreshTree();
+          refreshTree({ preserveActionError: true });
         });
       }
 
@@ -1311,7 +1507,7 @@
     if (!env && typeof setIntervalFn === "function") {
       setIntervalFn(function () {
         if (!wsDisconnected && doc.visibilityState !== "hidden") {
-          refreshTree();
+          refreshTree({ preserveActionError: true });
         }
       }, POLL_INTERVAL_MS);
     }
@@ -1352,6 +1548,9 @@
       applyFocusMode: applyFocusMode,
       toggleFullscreenMode: toggleFullscreenMode,
       exitFocusAndFullscreen: exitFocusAndFullscreen,
+      get pendingKillSession() {
+        return pendingKillSession;
+      },
       setFailed: function (value) {
         wsDisconnected = !!value;
         render();

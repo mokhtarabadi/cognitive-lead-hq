@@ -179,6 +179,14 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 - `+` on a session calls `POST /api/tmux/new-window`; `+ New session` validates
   the name and calls `POST /api/tmux/new-session` in-place; `Paste` sends
   clipboard text to the terminal.
+- `×` on a session row is a two-click close control (`×` -> `?`, auto-reset
+  after `4s`) calling `POST /api/tmux/kill-session`. When the target session
+  has attached browser tabs or tmux clients, the proxy switches every live
+  client to a deterministic surviving session (`web` if present, else first
+  sorted) before closing with exact `=<session>` targeting. The last remaining
+  session cannot be closed (`×` is disabled in the UI and the proxy returns
+  HTTP `409`). Pressing `Escape` cancels confirmation only when the armed `?`
+  button has focus so TUI `Escape` stays untouched.
 - The sidebar re-validates every payload and renders with `textContent` only,
   never markup. Global bare `refresh-client -S` hooks and the old `OSC 2`
   title serializer are removed so detached creates never trigger

@@ -401,6 +401,7 @@ class WebShellProxy:
         self.expected_auth = expected_auth
         self._active_writers: set[asyncio.StreamWriter] = set()
         self._active_client_ids: dict[str, int] = {}
+        self._tmux_mutation_lock = asyncio.Lock()
         self.server: asyncio.AbstractServer | None = None
 
     async def start(self) -> None:
@@ -580,6 +581,7 @@ class WebShellProxy:
             "/api/tmux/switch",
             "/api/tmux/new-session",
             "/api/tmux/new-window",
+            "/api/tmux/kill-session",
         ):
             await self._send_and_close(
                 writer, _json_response(404, {"error": "not found"})
@@ -625,6 +627,8 @@ class WebShellProxy:
             await self._handle_new_session(payload, cid, writer)
         elif path == "/api/tmux/new-window":
             await self._handle_new_window(payload, cid, writer)
+        elif path == "/api/tmux/kill-session":
+            await self._handle_kill_session(payload, cid, writer)
 
     async def _handle_switch(
         self,
@@ -823,6 +827,103 @@ class WebShellProxy:
         if tty:
             await _tmux_exec("switch-client", "-c", tty, "-t", f"={session}")
         tree = await _build_tree(client_id)
+        await self._send_and_close(writer, _json_response(200, tree))
+
+    async def _handle_kill_session(
+        self,
+        payload: dict[str, Any],
+        client_id: str | None,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        """Close an existing tmux session safely after migrating attached clients.
+
+        Serialized through ``self._tmux_mutation_lock`` so concurrent kills
+        across browser tabs cannot destroy the last remaining tmux session.
+        Every live client attached to ``session`` is switched to a deterministic
+        surviving session before ``kill-session -t =<session>`` runs so tmux's
+        ``detach-on-destroy`` never disconnects sibling tabs.
+        """
+        session = payload.get("session")
+        if not isinstance(session, str) or not SESSION_RE.match(session):
+            await self._send_and_close(
+                writer, _json_response(400, {"error": "invalid session name"})
+            )
+            return
+
+        async with self._tmux_mutation_lock:
+            rc_ls, out_ls, _err_ls = await _tmux_exec(
+                "list-sessions", "-F", "#{session_name}"
+            )
+            # Keep raw line names (no .strip()) so whitespace-padded invalid names cannot alias valid ones.
+            all_sessions = (
+                [line for line in out_ls.splitlines() if line] if rc_ls == 0 else []
+            )
+            if session not in all_sessions:
+                await self._send_and_close(
+                    writer, _json_response(404, {"error": "session not found"})
+                )
+                return
+
+            remaining = sorted(
+                s for s in all_sessions if s != session and SESSION_RE.match(s)
+            )
+            if not remaining:
+                await self._send_and_close(
+                    writer,
+                    _json_response(
+                        409, {"error": "cannot close the last remaining session"}
+                    ),
+                )
+                return
+
+            # Deterministic fallback: prefer default 'web' session when present, else first sorted.
+            fallback = "web" if "web" in remaining else remaining[0]
+
+            # Migrate every live client currently attached to the target session before killing it.
+            live_clients = await _list_live_clients()
+            attached_clients = [c for c in live_clients if c["session"] == session]
+            if attached_clients:
+                await _ensure_session_ergonomics(fallback)
+                for client in attached_clients:
+                    rc_sw, _out_sw, err_sw = await _tmux_exec(
+                        "switch-client", "-c", client["tty"], "-t", f"={fallback}"
+                    )
+                    if rc_sw != 0:
+                        # Tolerate a client that disconnected mid-flight; abort if still live.
+                        current_ttys = {c["tty"] for c in await _list_live_clients()}
+                        if client["tty"] in current_ttys:
+                            await self._send_and_close(
+                                writer,
+                                _json_response(
+                                    500,
+                                    {
+                                        "error": f"switch-client failed: {err_sw.strip()}"
+                                    },
+                                ),
+                            )
+                            return
+
+            rc_kill, _out_k, err_kill = await _tmux_exec(
+                "kill-session", "-t", f"={session}"
+            )
+            if rc_kill != 0:
+                rc_has, _o_h, _e_h = await _tmux_exec(
+                    "has-session", "-t", f"={session}"
+                )
+                if rc_has != 0:
+                    await self._send_and_close(
+                        writer, _json_response(404, {"error": "session not found"})
+                    )
+                    return
+                await self._send_and_close(
+                    writer,
+                    _json_response(
+                        500, {"error": f"cannot close session: {err_kill.strip()}"}
+                    ),
+                )
+                return
+
+            tree = await _build_tree(client_id)
         await self._send_and_close(writer, _json_response(200, tree))
 
     async def _pipe_stream(
