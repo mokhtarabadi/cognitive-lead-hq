@@ -10,7 +10,7 @@ Standalone Graphite Desk web tool for composing a Brain↔Hands message and copy
 - `openui-preview.js` — Zero-CDN OpenUI Lang 1.0 parser and XSS-escaped HTML renderer (`window.OpenUIPreview` / CommonJS `module.exports`).
 - `README.md` — This contract.
 - `DECISIONS.md` — Architectural decisions for the slice.
-- `theme.css` — Graphite Desk token adapter over the local Bootstrap stylesheet, including `.openui-*` preview styles.
+- `theme.css` — Graphite Desk token adapter over the pinned CDN Bootstrap stylesheet, including `.openui-*` preview styles.
 - Bootstrap 5.3.3 CSS/JS and Google Fonts load from pinned CDNs (jsDelivr SRI + Google Fonts v2 `display=swap`). No vendored third-party frontend assets. No build step.
 
 ## Key Risks & Invariants

@@ -434,3 +434,203 @@ def test_llm_txt_provisions_browser_server_before_starting_service_and_cursor_do
     cursor_doc = (REPO / "docs/cursor.md").read_text(encoding="utf-8")
     assert "all 8 daemons" in cursor_doc
     assert "all 7 daemons" not in cursor_doc
+
+
+def _make_argv_stub(tmp_path: Path) -> tuple[Path, Path]:
+    """Create an executable playwright-mcp stub that records argv and PATH to JSON."""
+    argv_out = tmp_path / "captured.json"
+    stub = tmp_path / "playwright-mcp-stub"
+    stub.write_text(
+        f"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+Path({str(argv_out)!r}).write_text(
+    json.dumps({{"argv": sys.argv[1:], "path": os.environ.get("PATH", "")}}),
+    encoding="utf-8",
+)
+""",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return stub, argv_out
+
+
+def test_launcher_accepts_executable_path_and_no_sandbox_flags(tmp_path: Path):
+    """MCP_BROWSER_EXECUTABLE_PATH and MCP_BROWSER_NO_SANDBOX=1 pass through to playwright-mcp argv."""
+    stub, argv_out = _make_argv_stub(tmp_path)
+    stub_chrome = tmp_path / "chrome-headless-shell"
+    stub_chrome.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    stub_chrome.chmod(0o755)
+
+    res = subprocess.run(
+        ["bash", str(LAUNCHER)],
+        capture_output=True,
+        text=True,
+        env=_sanitized_env(
+            MCP_BROWSER_BIN=str(stub),
+            MCP_BROWSER_EXECUTABLE_PATH=str(stub_chrome),
+            MCP_BROWSER_NO_SANDBOX="1",
+        ),
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    captured = json.loads(argv_out.read_text(encoding="utf-8"))
+    argv = captured["argv"]
+    assert "--no-sandbox" in argv
+    assert "--executable-path" in argv
+    assert argv[argv.index("--executable-path") + 1] == str(stub_chrome)
+
+
+@pytest.mark.parametrize("no_sandbox", [None, "0"])
+def test_launcher_defaults_omit_no_sandbox_and_executable_path(
+    tmp_path: Path, no_sandbox: str | None
+):
+    """Default launcher argv omits --no-sandbox and --executable-path."""
+    stub, argv_out = _make_argv_stub(tmp_path)
+    overrides: dict[str, str] = {"MCP_BROWSER_BIN": str(stub)}
+    if no_sandbox is not None:
+        overrides["MCP_BROWSER_NO_SANDBOX"] = no_sandbox
+
+    res = subprocess.run(
+        ["bash", str(LAUNCHER)],
+        capture_output=True,
+        text=True,
+        env=_sanitized_env(**overrides),
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    argv = json.loads(argv_out.read_text(encoding="utf-8"))["argv"]
+    assert "--no-sandbox" not in argv
+    assert "--executable-path" not in argv
+
+
+@pytest.mark.parametrize(
+    ("env_key", "bad_val"),
+    [
+        ("MCP_BROWSER_NO_SANDBOX", "2"),
+        ("MCP_BROWSER_NO_SANDBOX", "true"),
+        ("MCP_BROWSER_NO_SANDBOX", "-1"),
+        ("MCP_BROWSER_NO_SANDBOX", "yes"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "relative/chrome"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "/tmp/../bin/chrome"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "-/bin/chrome"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "/tmp/bad path/chrome"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "/tmp/a;id"),
+        ("MCP_BROWSER_EXECUTABLE_PATH", "/tmp/a:/tmp/chrome"),
+        ("MCP_BROWSER_NODE_DIR", "relative/bin"),
+        ("MCP_BROWSER_NODE_DIR", "/tmp/../bin"),
+        ("MCP_BROWSER_NODE_DIR", "/tmp/bad dir"),
+        ("MCP_BROWSER_NODE_DIR", "/tmp/a:/tmp/b"),
+    ],
+)
+def test_launcher_rejects_invalid_portability_env_vars_with_exit_2(
+    env_key: str, bad_val: str
+):
+    """Malformed portability env vars fail closed with exit 2 before exec."""
+    res = subprocess.run(
+        ["bash", str(LAUNCHER), "--dry-run"],
+        capture_output=True,
+        text=True,
+        env=_sanitized_env(**{env_key: bad_val}),
+        check=False,
+    )
+    assert res.returncode == 2, f"{env_key}={bad_val!r}: rc={res.returncode}, stderr={res.stderr}"
+    assert res.stderr.strip() != ""
+
+
+def test_launcher_rejects_missing_or_non_executable_paths_with_exit_1(tmp_path: Path):
+    """Missing, non-executable, or directory portability paths exit 1 before exec."""
+    stub, _argv_out = _make_argv_stub(tmp_path)
+    non_exec = tmp_path / "chrome-noexec"
+    non_exec.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    non_exec.chmod(0o644)
+
+    empty_node_dir = tmp_path / "empty-node-bin"
+    empty_node_dir.mkdir()
+
+    dir_named_node_bin = tmp_path / "dir-node-bin"
+    dir_named_node_sub = dir_named_node_bin / "node"
+    dir_named_node_sub.mkdir(parents=True)
+    dir_named_node_sub.chmod(0o755)
+
+    for env_key, bad_path in [
+        ("MCP_BROWSER_EXECUTABLE_PATH", str(tmp_path / "missing-chrome")),
+        ("MCP_BROWSER_EXECUTABLE_PATH", str(non_exec)),
+        ("MCP_BROWSER_EXECUTABLE_PATH", str(tmp_path)),
+        ("MCP_BROWSER_NODE_DIR", str(empty_node_dir)),
+        ("MCP_BROWSER_NODE_DIR", str(dir_named_node_bin)),
+    ]:
+        res = subprocess.run(
+            ["bash", str(LAUNCHER)],
+            capture_output=True,
+            text=True,
+            env=_sanitized_env(MCP_BROWSER_BIN=str(stub), **{env_key: bad_path}),
+            check=False,
+        )
+        assert res.returncode == 1, f"{env_key}={bad_path!r}: rc={res.returncode}, stderr={res.stderr}"
+        assert res.stderr.strip() != ""
+
+
+def test_launcher_resolves_node_via_node_dir_and_nvm_fallback(tmp_path: Path):
+    """Explicit MCP_BROWSER_NODE_DIR and automatic nvm fallback prepend node bin to PATH."""
+    stub, argv_out = _make_argv_stub(tmp_path)
+
+    # Case 1: Explicit MCP_BROWSER_NODE_DIR prepends to PATH.
+    explicit_bin = tmp_path / "custom-node-bin"
+    explicit_bin.mkdir()
+    explicit_node = explicit_bin / "node"
+    explicit_node.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    explicit_node.chmod(0o755)
+
+    res1 = subprocess.run(
+        ["bash", str(LAUNCHER)],
+        capture_output=True,
+        text=True,
+        env=_sanitized_env(MCP_BROWSER_BIN=str(stub), MCP_BROWSER_NODE_DIR=str(explicit_bin)),
+        check=False,
+    )
+    assert res1.returncode == 0, res1.stderr
+    path1 = json.loads(argv_out.read_text(encoding="utf-8"))["path"]
+    assert path1.split(":")[0] == str(explicit_bin)
+
+    # Case 2: Without node on PATH, automatic nvm fallback uses sort -V and skips directories named node.
+    fake_home = tmp_path / "home"
+    v20_9_bin = fake_home / ".nvm" / "versions" / "node" / "v20.9.0" / "bin"
+    v20_10_bin = fake_home / ".nvm" / "versions" / "node" / "v20.10.0" / "bin"
+    v22_dir_node_bin = fake_home / ".nvm" / "versions" / "node" / "v22.0.0" / "bin"
+    v20_9_bin.mkdir(parents=True)
+    v20_10_bin.mkdir(parents=True)
+    v22_dir_node_bin.mkdir(parents=True)
+    for bdir in (v20_9_bin, v20_10_bin):
+        nbin = bdir / "node"
+        nbin.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        nbin.chmod(0o755)
+    broken_dir_node = v22_dir_node_bin / "node"
+    broken_dir_node.mkdir()
+    broken_dir_node.chmod(0o755)
+
+    # Minimal PATH without node (keep /bin:/usr/bin only; ensure python3/bash/sort/dirname still resolve).
+    node_free_dir = tmp_path / "no-node-path"
+    node_free_dir.mkdir()
+    for tool in ("bash", "dirname", "cd", "sort", "printf", "python3"):
+        found = subprocess.run(["which", tool], capture_output=True, text=True, check=False).stdout.strip()
+        if found and Path(found).is_file():
+            target = node_free_dir / tool
+            if not target.exists():
+                target.symlink_to(found)
+
+    env2 = _sanitized_env(
+        MCP_BROWSER_BIN=str(stub),
+        HOME=str(fake_home),
+        PATH=str(node_free_dir),
+    )
+    res2 = subprocess.run(
+        ["bash", str(LAUNCHER)],
+        capture_output=True,
+        text=True,
+        env=env2,
+        check=False,
+    )
+    assert res2.returncode == 0, res2.stderr
+    path2 = json.loads(argv_out.read_text(encoding="utf-8"))["path"]
+    assert path2.split(":")[0] == str(v20_10_bin)

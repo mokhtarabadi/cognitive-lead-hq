@@ -1327,7 +1327,11 @@ def test_prompt_composer_defaults_to_manual_prompt():
         encoding="utf-8"
     )
     assert "system-prompt.manual.md" in html
-    assert "'prompt-mode': 'manual'" in html
+    # Match single or double quotes so Prettier formatting of DEFAULT_STATE does not break the check.
+    assert re.search(
+        r"""['"]prompt-mode['"]\s*:\s*['"]manual['"]""",
+        html,
+    ), "Prompt Composer DEFAULT_STATE must default prompt-mode to manual"
     assert 'id="prompt-mode"' in html
     assert "onPromptModeChange()" in html
     assert "system-prompt.md" in html

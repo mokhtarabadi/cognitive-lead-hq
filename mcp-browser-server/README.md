@@ -12,7 +12,7 @@ Stays strictly separate from `blowsh` (`http://127.0.0.1:8107/mcp`), which handl
 - `.gitignore` — Excludes `node_modules/`, `package-lock.json`, `.npm-cache/`, `output/`, and `*.log`.
 - `run-browser-mcp.sh` — Defensive-Shell-Protocol launcher (`set -euo pipefail`, zero `2>/dev/null`), enforcing loopback host (`127.0.0.1`/`::1`), unprivileged port bounds (`1024..65535`), strict override validation, and `--dry-run`.
 - `README.md` — This file.
-- `DECISIONS.md` — Architectural decision records (`ADR-001`).
+- `DECISIONS.md` — Architectural decision records (`ADR-001`, `ADR-002`).
 
 ## Verified CLI Flags & Environment Contract
 
@@ -27,6 +27,9 @@ Verified directly against `mcp-browser-server/node_modules/.bin/playwright-mcp -
 | `MCP_BROWSER_ALLOWED_HOSTS` | `--allowed-hosts` | *(omitted)* | Optional comma-separated explicit `host[:port]` list (rejects wildcard `*`, leading `-`, empty items). Omitted by default because upstream matches `Host` including port when overridden, whereas the built-in default safely permits `localhost`, loopback IPs, and `--host`. |
 | `MCP_BROWSER_ALLOWED_ORIGINS` | `--allowed-origins` | *(omitted)* | Optional semicolon-separated explicit `http://` or `https://` origins (rejects `file://`, leading `-`, empty segments, whitespace, shell metacharacters). |
 | `MCP_BROWSER_VIEWPORT` | `--viewport-size` | *(omitted)* | Optional `WxH` pixels (e.g. `1280x800`). |
+| `MCP_BROWSER_NO_SANDBOX` | `--no-sandbox` | `0` | Strictly `0` or `1`; set `1` on headless Linux / AppArmor hosts where Chromium's user-namespace sandbox is blocked. |
+| `MCP_BROWSER_EXECUTABLE_PATH` | `--executable-path` | *(omitted)* | Optional clean absolute path to an executable browser binary (e.g. Playwright `chrome-headless-shell`). Rejects traversal, whitespace, leading `-`, and shell metacharacters (exit `2`); missing/non-executable exits `1`. |
+| `MCP_BROWSER_NODE_DIR` | *(prepended to `PATH`)* | *(auto `nvm` fallback)* | Optional clean absolute directory containing an executable `node` binary. When unset and `node` is absent from `PATH`, the launcher automatically picks the highest executable `~/.nvm/versions/node/*/bin` without sourcing `nvm.sh`. |
 | `MCP_BROWSER_BIN` | *(argv[0])* | `node_modules/.bin/playwright-mcp` | Optional explicit executable override. |
 
 ## Verified MCP Tool Catalog (`tools/list`, 25 tools)
@@ -86,3 +89,16 @@ Every tool below was captured live from `POST http://127.0.0.1:<port>/mcp` (`too
 2. Install packages (`npm install --no-package-lock`) and Chromium (`npx playwright install chromium`).
 3. Verify `bash ~/.config/opencode/mcp-browser-server/run-browser-mcp.sh --dry-run`.
 4. Enable and start: `systemctl --user daemon-reload && systemctl --user enable --now mcp-browser.service`.
+
+### Headless Linux / AppArmor Systemd Drop-In (Env-Only)
+
+Never override `ExecStart=` to call `playwright-mcp` directly (that bypasses loopback, flag-injection, and path validation in `run-browser-mcp.sh`). Instead, add an env-only drop-in at `~/.config/systemd/user/mcp-browser.service.d/override.conf`:
+
+```ini
+[Service]
+Environment=MCP_BROWSER_NODE_DIR=/path/to/node/bin
+Environment=MCP_BROWSER_NO_SANDBOX=1
+Environment=MCP_BROWSER_EXECUTABLE_PATH=/path/to/chrome-headless-shell
+```
+
+`MCP_BROWSER_NODE_DIR` is optional when `node` is on `PATH` or installed under `~/.nvm/versions/node/*/bin`. After creating or editing the drop-in, run `systemctl --user daemon-reload && systemctl --user restart mcp-browser.service`.

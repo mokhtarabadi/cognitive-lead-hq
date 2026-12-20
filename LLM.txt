@@ -540,6 +540,16 @@ chmod +x ~/.config/opencode/mcp-browser-server/run-browser-mcp.sh
 npm install --no-package-lock --prefix ~/.config/opencode/mcp-browser-server
 npx --prefix ~/.config/opencode/mcp-browser-server playwright install chromium
 
+# Optional (headless Ubuntu/AppArmor hosts): configure portability via an
+# env-only drop-in so ExecStart stays routed through run-browser-mcp.sh.
+# mkdir -p ~/.config/systemd/user/mcp-browser.service.d
+# cat <<'EOF' > ~/.config/systemd/user/mcp-browser.service.d/override.conf
+# [Service]
+# Environment=MCP_BROWSER_NODE_DIR=/path/to/node/bin
+# Environment=MCP_BROWSER_NO_SANDBOX=1
+# Environment=MCP_BROWSER_EXECUTABLE_PATH=/path/to/chrome-headless-shell
+# EOF
+
 systemctl --user daemon-reload
 for s in lint context memory brain telegram planner browser; do
   systemctl --user enable --now mcp-$s

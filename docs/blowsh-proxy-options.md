@@ -34,7 +34,7 @@ proxy.
 Direct (default):
 
 ```bash
-docker rm -f blowsh-singleton 2>/dev/null || true
+docker rm -f blowsh-singleton || true
 docker run -d --name blowsh-singleton --restart unless-stopped \
   -p 127.0.0.1:8107:8107 \
   -v browsh-profile:/data/browsh-profile \
