@@ -5,7 +5,7 @@ Scaffolded plugin and ACP integration bundle for running OpenAI Codex CLI (`code
 ## Official CLI & ACP Specification
 
 - **Manifest:** `plugin.json` (`"name": "cognitive-lead-codex"`).
-- **Config Template:** `config.toml.template` (merge into `~/.codex/config.toml` for the 7 loopback MCP servers).
+- **Config Template:** `config.toml.template` (merge into `~/.codex/config.toml` for the 8 loopback MCP servers (`127.0.0.1:8101-8103, 8105-8109`)).
 - **Root Rules:** Reads `AGENTS.md` natively from the workspace root.
 - **Official ACP Adapter:** `@agentclientprotocol/codex-acp` (replaces deprecated `@zed-industries/codex-acp`; install via `npm install -g @agentclientprotocol/codex-acp`), wired in `scripts/acp-hands.sh serve codex`.
 

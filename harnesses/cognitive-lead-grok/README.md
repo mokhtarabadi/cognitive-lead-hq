@@ -4,7 +4,8 @@ Ready-to-install adapter bundle for `grok` (the Grok Build Terminal UI binary). 
 
 ## What it bundles
 
-- `config.toml.template`: `~/.grok/config.toml` snippet with all 7 singleton MCP servers (`127.0.0.1:8101-8103, 8105-8108`), `[ui] permission_mode = "always-approve"`, and `[permission]` Git write denies.
+- `config.toml.template`: `~/.grok/config.toml` snippet with all 8 singleton MCP servers (`127.0.0.1:8101-8103, 8105-8109`), `[ui] permission_mode = "always-approve"`, and `[permission]` Git write denies.
+- `brain-profile/`: cwd for `grok-brain` and the Brain viewer. Its `.grok/config.toml` disables those 8 servers, and `disallowed-tools.txt` is the `--disallowed-tools` list. Hands launches do not use this directory.
 - `hooks/zac_guard.json` + `scripts/zac_guard_grok.py`: PascalCase `PreToolUse` hook (`failClosed: true`) reusing `check_git_command` from `zac_guard.py`.
 - `rules/grok-hands.md`: short TUI delta. `grok` 2.0.15 also loads `cursor-hands.mdc`, so this file does not repeat that table.
 - Generated `agents/cognitive-discovery.md`, `agents/cognitive-executor.md` (primary agent), `skills/cognitive-executor/SKILL.md`, and all 25 unsplit skills.

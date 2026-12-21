@@ -1,5 +1,12 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-21] ADR-007: Grok brain drops Hands MCP by profile cwd
+
+- **Context:** Antigravity `cognitive-brain` sets `inheritMcp: false`. Grok's `tools: []` leaves built-in tools in the model catalog, and `~/.grok/config.toml` MCP servers still attach on `grok agent stdio`. The viewer already passes `mcp_servers=[]`, which does not remove those user servers.
+- **Decision:** Launch Grok brain with `--cwd harnesses/cognitive-lead-grok/brain-profile` and `--disallowed-tools` from `brain-profile/disallowed-tools.txt` (including daemon-route ids `CallMcpTool`, `GetMcpTools`, and `run_terminal_cmd`). `args_builder` constructs Grok argv lazily at connect time so missing profile files fail only Grok launches, not module import. `open_session` passes `session_cwd_builder=_grok_brain_profile` to `load_session` and `new_session`, because a repo-root session cwd re-attaches the eight Hands servers. The spawn env sets `GROK_CURSOR_MCPS_ENABLED`, `GROK_CURSOR_RULES_ENABLED`, `GROK_CURSOR_SKILLS_ENABLED`, and `GROK_CURSOR_AGENTS_ENABLED` to `0`. The profile config sets `enabled = false` on the eight Hands server names. Hands sessions keep the user config.
+- **Consequences:** A live probe on `grok 1.0.116` through `AcpBridgeManager` with the repo as workspace root replied `Connected MCP server: tasks (10 tools)` and still listed `run_terminal_command` and `search_tool` in tool declarations. None of the eight HQ user servers appeared. `tasks` is not in the user or Cursor MCP maps, so the profile cannot disable it. `BrainAcpClient` still denies every permission, filesystem, and terminal call and passes `mcp_servers=[]`. A bare `grok --agent cognitive-brain` without the flags still sees the full catalog.
+- **Rollback:** Remove the `--cwd` and `--disallowed-tools` arguments from `brain-viewer/acp_bridge.py` and `scripts/shell-aliases.sh`.
+
 ## [2026-12-16] ADR-001: Single-process SSE viewer with loopback-only MCP
 
 - **Context:** The Brain Review Workbench (Tasks 478-480) combined a chat UI, CLI runner spawning, saved-history import, and a resume websocket in one 8110 process. The Manager needs only the read-only rendering half: prompt-only `*-brain` agents push finished output and the browser shows it live.

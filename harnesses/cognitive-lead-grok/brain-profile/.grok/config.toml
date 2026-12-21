@@ -1,0 +1,36 @@
+# Brain-only MCP shutoff. Grok replaces a user server when the same name
+# appears in the cwd .grok/config.toml. grok-brain and the Brain viewer pass
+# --cwd at this profile so Hands sessions keep ~/.grok/config.toml.
+# A server name that is not listed here still loads from the user config.
+
+[mcp_servers.context]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.memory]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.lint]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.brain]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.web]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.telegram]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.planner]
+url = "http://127.0.0.1:9/mcp"
+enabled = false
+
+[mcp_servers.browser]
+url = "http://127.0.0.1:9/mcp"
+enabled = false

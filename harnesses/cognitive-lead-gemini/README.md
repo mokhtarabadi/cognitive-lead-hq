@@ -4,7 +4,7 @@ Ready-to-install Gemini CLI extension (`gemini-extension.json`). Does not collid
 
 ## What it bundles
 
-- `gemini-extension.json`: 7 singleton MCP servers over Streamable HTTP `httpUrl` (`127.0.0.1:8101-8103, 8105-8108`), `contextFileName: "GEMINI.md"`, and `excludeTools` for `git add/checkout/commit/push`.
+- `gemini-extension.json`: 8 singleton MCP servers over Streamable HTTP `httpUrl` (`127.0.0.1:8101-8103, 8105-8109`), `contextFileName: "GEMINI.md"`, and `excludeTools` for `git add/checkout/commit/push`.
 - `hooks/hooks.json` + `scripts/zac_guard_gemini.py`: `BeforeTool` hook for `run_shell_command` reusing `check_git_command` from `zac_guard.py`.
 - `policies/zac.toml`: Gemini Policy Engine TOML rules denying Git writes (`priority = 999`) and allowing non-destructive HQ MCP tools (`priority = 100`).
 - `GEMINI.md`: tool-mapping table and pointer to `AGENTS.md` + `agents/cognitive-executor.md`.

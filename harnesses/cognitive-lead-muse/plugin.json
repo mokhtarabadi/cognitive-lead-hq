@@ -2,7 +2,7 @@
   "name": "cognitive-lead-muse",
   "displayName": "Cognitive Lead (Muse Code Hands)",
   "version": "0.1.0",
-  "description": "Runs Muse Code (muse and muse-code-acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor contract, and ZAC rules.",
+  "description": "Runs Muse Code (muse and muse-code-acp) as a Hands for the Cognitive Lead AI HQ: 8 MCP servers, cognitive-executor contract, and ZAC rules.",
   "defaultAgent": "cognitive-executor",
   "acpAdapter": "muse-code-acp",
   "mcpConfig": "mcp.json",

@@ -1410,8 +1410,8 @@ def test_acp_slash_commands_and_openui_bypass(tmp_path):
 
 
 def test_grok_brain_env_fail_closed_and_available(tmp_path, monkeypatch):
-    """Verify Grok zero-tool profile fails closed when missing and succeeds when present."""
-    from acp_bridge import DEFAULT_HARNESSES, _grok_brain_env
+    """Verify Grok zero-tool profile fails closed lazily and validates args_builder."""
+    from acp_bridge import DEFAULT_HARNESSES, _grok_brain_args, _grok_brain_env
 
     fake_home = tmp_path / "empty-home"
     monkeypatch.setenv("HOME", str(fake_home))
@@ -1427,12 +1427,128 @@ def test_grok_brain_env_fail_closed_and_available(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
+    # Missing brain-profile directory must fail both env and args builders.
+    with pytest.raises(RuntimeError, match="Grok brain profile is missing"):
+        _grok_brain_env(tmp_path)
+    with pytest.raises(RuntimeError, match="Grok brain profile is missing"):
+        _grok_brain_args(tmp_path)
+
+    profile = tmp_path / "harnesses" / "cognitive-lead-grok" / "brain-profile"
+    cfg = profile / ".grok" / "config.toml"
+    tools = profile / "disallowed-tools.txt"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("   \n", encoding="utf-8")
+    tools.write_text("search_tool,use_tool\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="is empty"):
+        _grok_brain_args(tmp_path)
+
+    cfg.write_text('[mcp_servers.browser]\nurl = "http://127.0.0.1:9/mcp"\nenabled = false\n', encoding="utf-8")
+    for bad_tools in ("   \n", "search_tool,,use_tool\n", "search_tool,\n"):
+        tools.write_text(bad_tools, encoding="utf-8")
+        with pytest.raises(RuntimeError, match="empty or malformed"):
+            _grok_brain_env(tmp_path)
+        with pytest.raises(RuntimeError, match="empty or malformed"):
+            _grok_brain_args(tmp_path)
+
     env = _grok_brain_env(ROOT)
     assert isinstance(env, dict)
+    assert env["GROK_CURSOR_MCPS_ENABLED"] == "0"
+    assert env["GROK_CURSOR_RULES_ENABLED"] == "0"
+    assert env["GROK_CURSOR_SKILLS_ENABLED"] == "0"
+    assert env["GROK_CURSOR_AGENTS_ENABLED"] == "0"
     by_id = {h.id: h for h in DEFAULT_HARNESSES}
     assert "grok" in by_id
-    assert "--no-subagents" in by_id["grok"].args
+    assert by_id["grok"].args == ()
+    assert by_id["grok"].args_builder is not None
+    assert by_id["grok"].session_cwd_builder is not None
+    assert by_id["grok"].session_cwd_builder(ROOT) == ROOT / "harnesses" / "cognitive-lead-grok" / "brain-profile"
+    assert by_id["agy"].session_cwd_builder is None
+    grok_args = by_id["grok"].args_builder(ROOT)
+    assert "--no-subagents" in grok_args
+    assert "--disallowed-tools" in grok_args
+    assert "--disable-web-search" in grok_args
+    assert "--cwd" in grok_args
+    assert any(part.endswith("harnesses/cognitive-lead-grok/brain-profile") for part in grok_args)
+    tool_arg = grok_args[grok_args.index("--disallowed-tools") + 1]
+    assert "search_tool" in tool_arg.split(",")
+    assert "use_tool" in tool_arg.split(",")
     assert "cursor" not in by_id
+
+    # Importing acp_bridge without harnesses/ must still succeed for other harnesses.
+    isolated_dir = tmp_path / "isolated" / "brain-viewer"
+    isolated_dir.mkdir(parents=True)
+    for py_file in (ROOT / "brain-viewer").glob("*.py"):
+        shutil.copy2(py_file, isolated_dir / py_file.name)
+    proc = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(isolated_dir)!r}); import acp_bridge"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_open_session_uses_session_cwd_builder(tmp_path):
+    """Verify open_session passes session_cwd_builder output to load_session and new_session."""
+    from contextlib import AsyncExitStack
+    from types import SimpleNamespace
+    from acp_bridge import AcpBridgeManager, HarnessSpec
+
+    recorded: list[tuple[str, str]] = []
+    custom_cwd = tmp_path / "isolated-cwd"
+    custom_cwd.mkdir()
+
+    class _RecordingConn:
+        async def initialize(self, **_kwargs):
+            return SimpleNamespace(agent_capabilities=None)
+
+        async def load_session(self, cwd: str, mcp_servers: list, session_id: str):
+            recorded.append(("load", cwd))
+            return SimpleNamespace(config_options=[])
+
+        async def new_session(self, cwd: str, mcp_servers: list):
+            recorded.append(("new", cwd))
+            return SimpleNamespace(session_id="sid-1", config_options=[])
+
+        async def cancel(self, session_id: str):
+            return None
+
+        async def close_session(self, session_id: str):
+            return None
+
+    async def _fake_connect(_spec, _client, _cwd):
+        return _RecordingConn(), AsyncExitStack()
+
+    async def _run():
+        with_builder = HarnessSpec(
+            id="custom",
+            label="Custom",
+            command="custom",
+            args=(),
+            session_cwd_builder=lambda _root: custom_cwd,
+        )
+        without_builder = HarnessSpec(
+            id="plain",
+            label="Plain",
+            command="plain",
+            args=(),
+        )
+        mgr = AcpBridgeManager(
+            tmp_path,
+            lambda _evt, _payload: None,
+            harnesses=(with_builder, without_builder),
+            connector=_fake_connect,
+        )
+        await mgr.open_session("s1", "custom", resume_acp_session_id="old-1")
+        await mgr.open_session("s2", "custom")
+        await mgr.open_session("s3", "plain")
+        await mgr.shutdown()
+
+    asyncio.run(_run())
+    assert recorded == [
+        ("load", str(custom_cwd)),
+        ("new", str(custom_cwd)),
+        ("new", str(tmp_path)),
+    ]
 
 
 def test_store_and_patch_session_pin_archive_rename(tmp_path, monkeypatch):

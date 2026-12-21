@@ -156,7 +156,31 @@ agy-brain() {
 }
 
 grok-brain() {
-	_cl_run grok --agent cognitive-brain --no-subagents "$@"
+	local profile="" config="" tools_file="" tools=""
+	profile="$_CL_REPO_ROOT/harnesses/cognitive-lead-grok/brain-profile"
+	config="$profile/.grok/config.toml"
+	tools_file="$profile/disallowed-tools.txt"
+	# Fail closed without exiting the caller's interactive shell.
+	if [[ ! -f "$config" || ! -r "$config" || ! -s "$config" || ! -f "$tools_file" || ! -r "$tools_file" || ! -s "$tools_file" ]]; then
+		printf 'grok-brain: missing or empty %s or %s; refusing to launch with user MCP servers.\n' "$config" "$tools_file" >&2
+		return 1
+	fi
+	if [[ -z "$(tr -d '[:space:]' < "$config")" ]]; then
+		printf 'grok-brain: missing or empty %s or %s; refusing to launch with user MCP servers.\n' "$config" "$tools_file" >&2
+		return 1
+	fi
+	tools="$(tr -d '[:space:]' < "$tools_file")"
+	if [[ -z "$tools" || "$tools" == ,* || "$tools" == *, || "$tools" == *,,* ]]; then
+		printf 'grok-brain: disallowed tool list in %s is empty or malformed; refusing to launch.\n' "$tools_file" >&2
+		return 1
+	fi
+	# --cwd selects the brain profile so its .grok/config.toml disables the
+	# eight Hands MCP servers. tools: [] in the agent file does not.
+	# --cwd selects the brain profile so its .grok/config.toml disables the
+	# eight Hands MCP servers; GROK_CURSOR_*_ENABLED=0 disables Cursor compat
+	# scanners (plural MCPS per Grok docs). tools: [] alone does not clear them.
+	GROK_CURSOR_MCPS_ENABLED=0 GROK_CURSOR_RULES_ENABLED=0 GROK_CURSOR_SKILLS_ENABLED=0 GROK_CURSOR_AGENTS_ENABLED=0 \
+		_cl_run grok --cwd "$profile" --agent cognitive-brain --no-subagents --disable-web-search --disallowed-tools "$tools" "$@"
 }
 
 gemini-brain() {

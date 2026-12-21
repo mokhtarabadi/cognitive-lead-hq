@@ -230,6 +230,8 @@ class HarnessSpec:
     command: str
     args: tuple[str, ...]
     env_builder: Callable[[Path], dict[str, str]] | None = None
+    args_builder: Callable[[Path], tuple[str, ...]] | None = None
+    session_cwd_builder: Callable[[Path], Path] | None = None
 
 
 def _opencode_brain_env(repo_root: Path) -> dict[str, str]:
@@ -273,8 +275,74 @@ def _gemini_brain_env(repo_root: Path) -> dict[str, str]:
     return env
 
 
+def _grok_brain_profile(repo_root: Path) -> Path:
+    """Return the Grok brain profile directory that disables Hands MCP servers.
+
+    Fails closed when either the cwd config override or the built-in tool deny
+    list is missing or empty so a Brain session never falls back to the user
+    catalog silently.
+    """
+    profile = repo_root / "harnesses" / "cognitive-lead-grok" / "brain-profile"
+    config = profile / ".grok" / "config.toml"
+    tools = profile / "disallowed-tools.txt"
+    # Refuse missing or empty files so Grok cannot launch with user MCP servers.
+    if not config.is_file() or not tools.is_file():
+        raise RuntimeError(
+            "Grok brain profile is missing "
+            f"{config} or {tools}. Refusing to launch cognitive-brain with user MCP servers."
+        )
+    if not config.read_text(encoding="utf-8").strip():
+        raise RuntimeError(
+            f"Grok brain profile config at {config} is empty. "
+            "Refusing to launch cognitive-brain with user MCP servers."
+        )
+    return profile
+
+
+def _grok_disallowed_tools(repo_root: Path) -> str:
+    """Return the comma-separated built-in tool deny list for the Grok brain.
+
+    Strips whitespace and fails closed if the resulting list or any
+    comma-delimited entry is empty so `--disallowed-tools` cannot bypass denial.
+    """
+    tools_file = _grok_brain_profile(repo_root) / "disallowed-tools.txt"
+    compact = "".join(tools_file.read_text(encoding="utf-8").split())
+    parts = compact.split(",")
+    entries = [entry for entry in parts if entry]
+    # Reject empty, whitespace-only, leading/trailing comma, or double-comma lists.
+    if not entries or len(entries) != len(parts):
+        raise RuntimeError(
+            f"Grok disallowed tool list at {tools_file} is empty or malformed. "
+            "Refusing to launch cognitive-brain."
+        )
+    return ",".join(entries)
+
+
+def _grok_brain_args(repo_root: Path) -> tuple[str, ...]:
+    """Build Grok ACP argv lazily using the caller's repo_root.
+
+    Resolving args at launch time keeps `acp_bridge` importable for other
+    harnesses even if the Grok profile directory is missing on disk.
+    """
+    profile = _grok_brain_profile(repo_root)
+    disallowed = _grok_disallowed_tools(repo_root)
+    return (
+        "--no-auto-update",
+        "--cwd",
+        str(profile),
+        "--agent",
+        "cognitive-brain",
+        "--no-subagents",
+        "--disable-web-search",
+        "--disallowed-tools",
+        disallowed,
+        "agent",
+        "stdio",
+    )
+
+
 def _grok_brain_env(repo_root: Path) -> dict[str, str]:
-    """Verify a clean zero-tool Grok cognitive-brain agent exists; fail closed otherwise."""
+    """Verify a clean zero-tool Grok cognitive-brain agent and profile exist; fail closed otherwise."""
     candidates = (
         Path.home() / ".grok" / "agents" / "cognitive-brain.md",
         repo_root / ".grok" / "agents" / "cognitive-brain.md",
@@ -290,7 +358,16 @@ def _grok_brain_env(repo_root: Path) -> dict[str, str]:
         raise RuntimeError(
             f"Grok agent at {chosen} is stale or not zero-tool; sync harnesses/cognitive-lead-grok/agents/cognitive-brain.md."
         )
-    return dict(os.environ)
+    # Validate both profile files and non-empty disallowed tools before spawning.
+    _grok_disallowed_tools(repo_root)
+    env = dict(os.environ)
+    # Disable Cursor compat scanners (plural MCPS per Grok docs) so Brain does
+    # not inherit ~/.cursor/mcp.json, rules, skills, or agents.
+    env["GROK_CURSOR_MCPS_ENABLED"] = "0"
+    env["GROK_CURSOR_RULES_ENABLED"] = "0"
+    env["GROK_CURSOR_SKILLS_ENABLED"] = "0"
+    env["GROK_CURSOR_AGENTS_ENABLED"] = "0"
+    return env
 
 
 DEFAULT_HARNESSES: tuple[HarnessSpec, ...] = (
@@ -311,8 +388,10 @@ DEFAULT_HARNESSES: tuple[HarnessSpec, ...] = (
         id="grok",
         label="Grok Build (cognitive-brain)",
         command="grok",
-        args=("--no-auto-update", "--agent", "cognitive-brain", "--no-subagents", "agent", "stdio"),
+        args=(),
         env_builder=_grok_brain_env,
+        args_builder=_grok_brain_args,
+        session_cwd_builder=_grok_brain_profile,
     ),
     HarnessSpec(
         id="gemini",
@@ -470,9 +549,10 @@ class AcpBridgeManager:
     ) -> tuple[Any, Any, AsyncExitStack]:
         stack = AsyncExitStack()
         env = spec.env_builder(cwd) if spec.env_builder else None
+        args = spec.args_builder(cwd) if spec.args_builder else spec.args
         cmd = _resolve_command(spec.command) or spec.command
         conn, proc = await stack.enter_async_context(
-            acp.spawn_agent_process(client, cmd, *spec.args, env=env, cwd=str(cwd))
+            acp.spawn_agent_process(client, cmd, *args, env=env, cwd=str(cwd))
         )
         return conn, proc, stack
 
@@ -606,11 +686,17 @@ class AcpBridgeManager:
 
                 acp_sid = resume_acp_session_id or ""
                 config_options: list[dict[str, Any]] = []
+                # Override session cwd only for harnesses that isolate config by directory.
+                session_cwd = (
+                    str(spec.session_cwd_builder(self._workspace_root))
+                    if spec.session_cwd_builder
+                    else str(self._workspace_root)
+                )
                 if acp_sid and hasattr(conn, "load_session"):
                     loading = True
                     try:
                         loaded = await conn.load_session(
-                            cwd=str(self._workspace_root),
+                            cwd=session_cwd,
                             mcp_servers=[],
                             session_id=acp_sid,
                         )
@@ -620,7 +706,7 @@ class AcpBridgeManager:
                     finally:
                         loading = False
                 if not acp_sid:
-                    created = await conn.new_session(cwd=str(self._workspace_root), mcp_servers=[])
+                    created = await conn.new_session(cwd=session_cwd, mcp_servers=[])
                     acp_sid = str(created.session_id)
                     config_options = _serialize_config_options(getattr(created, "config_options", None))
                 if not config_options and early_config:

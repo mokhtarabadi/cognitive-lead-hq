@@ -2,7 +2,7 @@
   "name": "cognitive-lead-opencode",
   "displayName": "Cognitive Lead (OpenCode Baseline Hands)",
   "version": "0.1.0",
-  "description": "Canonical OpenCode V2 Hands plugin bundle for the Cognitive Lead AI HQ: cognitive-executor default agent, cognitive-discovery subagent, 25 HQ skills, 7 loopback MCP singletons, and Zero-Autonomous-Commit permissions for CLI and opencode acp.",
+  "description": "Canonical OpenCode V2 Hands plugin bundle for the Cognitive Lead AI HQ: cognitive-executor default agent, cognitive-discovery subagent, 25 HQ skills, 8 loopback MCP singletons, and Zero-Autonomous-Commit permissions for CLI and opencode acp.",
   "defaultAgent": "cognitive-executor",
   "agents": [
     "agents/cognitive-executor.md",
