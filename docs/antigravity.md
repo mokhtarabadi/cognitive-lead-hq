@@ -6,13 +6,13 @@ Docs checked 2026-12-09 (updated and verified against `agy 1.5.28` on 2026-12-10
 
 ## What works
 
-| Need                           | Antigravity mechanism                                                                      | Status                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Need                           | Antigravity mechanism                                                                      | Status                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | MCP servers                    | Plugin `mcp_config.json`, Streamable HTTP via `serverUrl`                                  | All eight daemons (`8101-8103`, `8105-8109`) answer an MCP `initialize` on `127.0.0.1` |
-| Custom agents                  | Plugin `agents/*.md` (`cognitive-executor` main, `cognitive-discovery` read-only subagent) | `agy plugin validate --strict` passes                       |
-| Git deny list (ZAC)            | `PreToolUse` hook `scripts/zac_guard.py`                                                   | Denies add, commit, checkout, push; allows `git mv`         |
-| Protocol and tool-name mapping | Plugin rule `rules/antigravity-hands.md` (always on)                                       | Loaded with the plugin                                      |
-| Root rules                     | `AGENTS.md` is read natively                                                               | Already active                                              |
+| Custom agents                  | Plugin `agents/*.md` (`cognitive-executor` main, `cognitive-discovery` read-only subagent) | `agy plugin validate --strict` passes                                                  |
+| Git deny list (ZAC)            | `PreToolUse` hook `scripts/zac_guard.py`                                                   | Denies add, commit, checkout, push; allows `git mv`                                    |
+| Protocol and tool-name mapping | Plugin rule `rules/antigravity-hands.md` (always on)                                       | Loaded with the plugin                                                                 |
+| Root rules                     | `AGENTS.md` is read natively                                                               | Already active                                                                         |
 
 Code Mode (`execute` as `tools.<server>.<tool>`) is OpenCode-specific. Antigravity calls MCP tools with `call_mcp_tool` (lazy-loaded by default; mark hot tools `eager` in `mcp_config.json` if needed).
 
@@ -135,7 +135,7 @@ The goal is one repo that installs into OpenCode (`harnesses/cognitive-lead-open
 
 The Antigravity bundle ships a prompt-only Brain agent at `agents/cognitive-brain.md`, generated with its body copied verbatim from the built manual system prompt (no platform banner inside the prompt body). Its frontmatter selects it as the primary agent (`mainAgent: true`, `subagent: false`), allows no tools (`tools: []`), disables command execution (`commandExecutionPolicy: "off"`), drops MCP and customization inheritance (`inheritMcp: false`, `inheritCustomizations: false`), and removes the default Antigravity prompt sections and default tools (`excludeDefaultComponents: true`), so the manual prompt is the whole system prompt. Launch it through the `agy-brain` shell launcher or with `agy --agent cognitive-brain`; headless probes use `agy --agent cognitive-brain --print --disable-slash-commands --output-format json`.
 
-Declaration audit (verified live on `agy` 1.5.30): the headless stream-json `init` event still declares the full built-in tool catalog, including task management and command execution, through both the workspace-agent route and the workspace-plugin route, even though the definition sets `tools: []`, `commandExecutionPolicy: "off"`, and `excludeDefaultComponents: true`. Upstream reports likewise show `disallowedTools` and `disabledTools` keys being ignored entirely. The generated definition therefore follows the documented contract and the model made zero tool calls during the live probe, but declaration-level zero-tool enforcement is an upstream gap on this version: re-inspect the `init` event after every `agy` upgrade instead of trusting the definition alone.
+Declaration audit (verified live on `agy` 1.5.30): the headless stream-json `init` event still declares the full built-in tool catalog, including task management and command execution, through both the workspace-agent route and the workspace-plugin route, even though the definition sets `tools: []`, `commandExecutionPolicy: "off"`, and `excludeDefaultComponents: true`. Upstream reports likewise show `disallowedTools` and `disabledTools` keys being ignored entirely. The generated definition therefore follows the documented contract and the model made zero tool calls during the live probe, but declaration-level zero-tool enforcement is an upstream gap on this version: re-inspect the `init` event after every `agy` upgrade instead of trusting the definition alone. As of 2026-12-21, `agy 1.6.1` is installed; a live re-audit was quota-blocked ("Individual quota reached", reset about 42h52m), so the 1.5.30 findings above remain the last verified evidence.
 
 ### Zero-tool ACP Brain chat (replaces headless `render_output` pipe)
 

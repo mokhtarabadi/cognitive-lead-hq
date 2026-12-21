@@ -72,7 +72,9 @@ def test_run_browser_mcp_dry_run_default_argv():
     assert "--port" in lines and lines[lines.index("--port") + 1] == "8109"
     assert "--headless" in lines
     assert "--isolated" in lines
-    assert "--allowed-hosts" not in lines  # built-in default safely allows localhost + loopback IPs with ports
+    assert (
+        "--allowed-hosts" not in lines
+    )  # built-in default safely allows localhost + loopback IPs with ports
 
 
 @pytest.mark.parametrize(
@@ -139,7 +141,10 @@ def test_run_browser_mcp_origin_host_viewport_overrides_and_injection_rejection(
     )
     assert ok.returncode == 0, ok.stderr
     lines = ok.stdout.strip().splitlines()
-    assert lines[lines.index("--allowed-origins") + 1] == "https://[::1]:8443;http://127.0.0.1:8110"
+    assert (
+        lines[lines.index("--allowed-origins") + 1]
+        == "https://[::1]:8443;http://127.0.0.1:8110"
+    )
     assert lines[lines.index("--allowed-hosts") + 1] == "[::1]:8109,localhost:8109"
     assert lines[lines.index("--viewport-size") + 1] == "1280x800"
 
@@ -206,7 +211,10 @@ def test_run_browser_mcp_defensive_shell_protocol():
     assert "set -euo pipefail" in text
     assert "2>/dev/null" not in text
     assert os.access(LAUNCHER, os.X_OK)
-    assert "# Sibling Docs: mcp-browser-server/README.md | Decisions: mcp-browser-server/DECISIONS.md" in text
+    assert (
+        "# Sibling Docs: mcp-browser-server/README.md | Decisions: mcp-browser-server/DECISIONS.md"
+        in text
+    )
 
 
 def test_mcp_browser_service_unit_hardening():
@@ -233,7 +241,9 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
     assert root_oc["permission"]["shell"]["git commit"] == "deny"
 
     oc_tpl = json.loads(
-        (REPO / "harnesses/cognitive-lead-opencode/opencode.json.template").read_text(encoding="utf-8")
+        (REPO / "harnesses/cognitive-lead-opencode/opencode.json.template").read_text(
+            encoding="utf-8"
+        )
     )
     assert oc_tpl["mcp"]["browser"]["url"] == "http://127.0.0.1:8109/mcp"
     assert oc_tpl["permission"]["browser_*"] == "allow"
@@ -241,37 +251,52 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
     assert oc_tpl["permission"]["browser_browser_run_code_unsafe"] == "deny"
 
     agy_mcp = json.loads(
-        (REPO / "harnesses/cognitive-lead-agy/mcp_config.json").read_text(encoding="utf-8")
+        (REPO / "harnesses/cognitive-lead-agy/mcp_config.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert agy_mcp["mcpServers"]["browser"]["serverUrl"] == "http://127.0.0.1:8109/mcp"
     agy_set = json.loads(
-        (REPO / "harnesses/cognitive-lead-agy/settings.json.template").read_text(encoding="utf-8")
+        (REPO / "harnesses/cognitive-lead-agy/settings.json.template").read_text(
+            encoding="utf-8"
+        )
     )
     assert "mcp(cognitive-lead_browser/*)" in agy_set["permissions"]["allow"]
-    assert "mcp(cognitive-lead_browser/browser_run_code_unsafe)" in agy_set["permissions"]["deny"]
+    assert (
+        "mcp(cognitive-lead_browser/browser_run_code_unsafe)"
+        in agy_set["permissions"]["deny"]
+    )
 
     cur_mcp = json.loads(
         (REPO / "harnesses/cognitive-lead-cursor/mcp.json").read_text(encoding="utf-8")
     )
     assert cur_mcp["mcpServers"]["browser"]["url"] == "http://127.0.0.1:8109/mcp"
     cur_perm = json.loads(
-        (REPO / "harnesses/cognitive-lead-cursor/cli-config.permissions.json").read_text(encoding="utf-8")
+        (
+            REPO / "harnesses/cognitive-lead-cursor/cli-config.permissions.json"
+        ).read_text(encoding="utf-8")
     )
     assert "Mcp(browser:*)" in cur_perm["permissions"]["allow"]
     assert "Mcp(browser:browser_run_code_unsafe)" in cur_perm["permissions"]["deny"]
 
-    grok_toml = (REPO / "harnesses/cognitive-lead-grok/config.toml.template").read_text(encoding="utf-8")
+    grok_toml = (REPO / "harnesses/cognitive-lead-grok/config.toml.template").read_text(
+        encoding="utf-8"
+    )
     assert "[mcp_servers.browser]" in grok_toml
     assert 'url = "http://127.0.0.1:8109/mcp"' in grok_toml
 
     gem_ext = json.loads(
-        (REPO / "harnesses/cognitive-lead-gemini/gemini-extension.json").read_text(encoding="utf-8")
+        (REPO / "harnesses/cognitive-lead-gemini/gemini-extension.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert gem_ext["mcpServers"]["browser"]["httpUrl"] == "http://127.0.0.1:8109/mcp"
     assert "8 MCP servers" in gem_ext["description"]
     assert "27+1 skills" in gem_ext["description"]
     assert "mcp_browser_browser_run_code_unsafe" in gem_ext["excludeTools"]
-    gem_zac = (REPO / "harnesses/cognitive-lead-gemini/policies/zac.toml").read_text(encoding="utf-8")
+    gem_zac = (REPO / "harnesses/cognitive-lead-gemini/policies/zac.toml").read_text(
+        encoding="utf-8"
+    )
     assert 'toolName = "mcp_browser_browser_run_code_unsafe"' in gem_zac
 
     claude_mcp = json.loads(
@@ -279,7 +304,9 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
     )
     assert claude_mcp["mcpServers"]["browser"]["url"] == "http://127.0.0.1:8109/mcp"
 
-    codex_toml = (REPO / "harnesses/cognitive-lead-codex/config.toml.template").read_text(encoding="utf-8")
+    codex_toml = (
+        REPO / "harnesses/cognitive-lead-codex/config.toml.template"
+    ).read_text(encoding="utf-8")
     assert "[mcp_servers.browser]" in codex_toml
     assert 'url = "http://127.0.0.1:8109/mcp"' in codex_toml
 
@@ -300,12 +327,17 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
         assert "openchamber" not in path.read_text(encoding="utf-8").lower(), path
 
     # Brain profiles stay zero-MCP
-    agy_brain = (REPO / "harnesses/cognitive-lead-agy/agents/cognitive-brain.md").read_text(encoding="utf-8")
+    agy_brain = (
+        REPO / "harnesses/cognitive-lead-agy/agents/cognitive-brain.md"
+    ).read_text(encoding="utf-8")
     assert "inheritMcp: false" in agy_brain
     gem_brain = json.loads(
-        (REPO / "harnesses/cognitive-lead-gemini/settings.brain.json").read_text(encoding="utf-8")
+        (REPO / "harnesses/cognitive-lead-gemini/settings.brain.json").read_text(
+            encoding="utf-8"
+        )
     )
-    assert gem_brain["tools"]["mcp"] == []
+    assert "mcp" not in gem_brain["tools"]
+    assert gem_brain["mcp"]["allowed"] == []
 
 
 def test_browser_qa_skill_and_docs_grounded_in_real_tools():
@@ -357,7 +389,8 @@ def test_live_loopback_mcp_handshake_and_skill_tool_parity():
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return (
                     resp.status,
-                    resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id"),
+                    resp.headers.get("Mcp-Session-Id")
+                    or resp.headers.get("mcp-session-id"),
                     resp.read().decode("utf-8"),
                 )
 
@@ -406,7 +439,11 @@ def test_live_loopback_mcp_handshake_and_skill_tool_parity():
 
         # Verify exact 1:1 parity: zero unknown tools AND zero omitted real tools.
         for doc_path in (SKILL_FILE, README_FILE):
-            cited = set(re.findall(r"`(browser_[a-z0-9_]+)`", doc_path.read_text(encoding="utf-8")))
+            cited = set(
+                re.findall(
+                    r"`(browser_[a-z0-9_]+)`", doc_path.read_text(encoding="utf-8")
+                )
+            )
             assert cited == real_tools, (
                 f"{doc_path.name} tool mismatch: unknown={sorted(cited - real_tools)}, "
                 f"omitted={sorted(real_tools - cited)}"
@@ -424,12 +461,18 @@ def test_llm_txt_provisions_browser_server_before_starting_service_and_cursor_do
     llm = (REPO / "LLM.txt").read_text(encoding="utf-8")
     copy_idx = llm.find("mcp-browser-server")
     npm_idx = llm.find("npm install --no-package-lock")
-    enable_idx = llm.find("for s in lint context memory brain telegram planner browser; do")
+    enable_idx = llm.find(
+        "for s in lint context memory brain telegram planner browser; do"
+    )
     assert copy_idx != -1, "LLM.txt missing mcp-browser-server copy step"
     assert npm_idx != -1, "LLM.txt missing npm install --no-package-lock step"
     assert enable_idx != -1, "LLM.txt missing browser in systemd enable loop"
-    assert copy_idx < enable_idx, "LLM.txt must copy mcp-browser-server before enabling mcp-browser.service"
-    assert npm_idx < enable_idx, "LLM.txt must run npm install before enabling mcp-browser.service"
+    assert copy_idx < enable_idx, (
+        "LLM.txt must copy mcp-browser-server before enabling mcp-browser.service"
+    )
+    assert npm_idx < enable_idx, (
+        "LLM.txt must run npm install before enabling mcp-browser.service"
+    )
 
     cursor_doc = (REPO / "docs/cursor.md").read_text(encoding="utf-8")
     assert "all 8 daemons" in cursor_doc
@@ -534,7 +577,9 @@ def test_launcher_rejects_invalid_portability_env_vars_with_exit_2(
         env=_sanitized_env(**{env_key: bad_val}),
         check=False,
     )
-    assert res.returncode == 2, f"{env_key}={bad_val!r}: rc={res.returncode}, stderr={res.stderr}"
+    assert res.returncode == 2, (
+        f"{env_key}={bad_val!r}: rc={res.returncode}, stderr={res.stderr}"
+    )
     assert res.stderr.strip() != ""
 
 
@@ -567,7 +612,9 @@ def test_launcher_rejects_missing_or_non_executable_paths_with_exit_1(tmp_path: 
             env=_sanitized_env(MCP_BROWSER_BIN=str(stub), **{env_key: bad_path}),
             check=False,
         )
-        assert res.returncode == 1, f"{env_key}={bad_path!r}: rc={res.returncode}, stderr={res.stderr}"
+        assert res.returncode == 1, (
+            f"{env_key}={bad_path!r}: rc={res.returncode}, stderr={res.stderr}"
+        )
         assert res.stderr.strip() != ""
 
 
@@ -586,7 +633,9 @@ def test_launcher_resolves_node_via_node_dir_and_nvm_fallback(tmp_path: Path):
         ["bash", str(LAUNCHER)],
         capture_output=True,
         text=True,
-        env=_sanitized_env(MCP_BROWSER_BIN=str(stub), MCP_BROWSER_NODE_DIR=str(explicit_bin)),
+        env=_sanitized_env(
+            MCP_BROWSER_BIN=str(stub), MCP_BROWSER_NODE_DIR=str(explicit_bin)
+        ),
         check=False,
     )
     assert res1.returncode == 0, res1.stderr
@@ -613,7 +662,9 @@ def test_launcher_resolves_node_via_node_dir_and_nvm_fallback(tmp_path: Path):
     node_free_dir = tmp_path / "no-node-path"
     node_free_dir.mkdir()
     for tool in ("bash", "dirname", "cd", "sort", "printf", "python3"):
-        found = subprocess.run(["which", tool], capture_output=True, text=True, check=False).stdout.strip()
+        found = subprocess.run(
+            ["which", tool], capture_output=True, text=True, check=False
+        ).stdout.strip()
         if found and Path(found).is_file():
             target = node_free_dir / tool
             if not target.exists():

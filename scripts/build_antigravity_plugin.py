@@ -249,7 +249,9 @@ GEMINI_BRAIN_SETTINGS_JSON = (
         {
             "tools": {
                 "core": [],
-                "mcp": [],
+            },
+            "mcp": {
+                "allowed": [],
             },
             "context": {
                 "fileName": ["__cognitive_brain_no_context__.md"],
@@ -436,9 +438,9 @@ def expected_opencode_files() -> dict[Path, bytes]:
     out[OPENCODE_PLUGIN / "agents" / "cognitive-discovery.md"] = (
         ROOT / "agents" / "cognitive-discovery.md"
     ).read_bytes()
-    brain_bytes = _raw_agent(
-        OPENCODE_BRAIN_FRONTMATTER, _brain_prompt_body()
-    ).encode("utf-8")
+    brain_bytes = _raw_agent(OPENCODE_BRAIN_FRONTMATTER, _brain_prompt_body()).encode(
+        "utf-8"
+    )
     out[OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"] = brain_bytes
     out[OPENCODE_PLUGIN / "brain-profile" / "agents" / "cognitive-brain.md"] = (
         brain_bytes
@@ -621,9 +623,7 @@ def expected_gemini_files() -> dict[Path, bytes]:
     out[GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
         _manual_prompt_body().encode("utf-8")
     )
-    out[GEMINI_PLUGIN / "prompts" / "brain.md"] = (
-        _brain_prompt_body().encode("utf-8")
-    )
+    out[GEMINI_PLUGIN / "prompts" / "brain.md"] = _brain_prompt_body().encode("utf-8")
     out[GEMINI_PLUGIN / "settings.brain.json"] = GEMINI_BRAIN_SETTINGS_JSON.encode(
         "utf-8"
     )
@@ -649,9 +649,7 @@ def expected_claude_files() -> dict[Path, bytes]:
     out[CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"] = (
         _manual_prompt_body().encode("utf-8")
     )
-    out[CLAUDE_PLUGIN / "prompts" / "brain.md"] = (
-        _brain_prompt_body().encode("utf-8")
-    )
+    out[CLAUDE_PLUGIN / "prompts" / "brain.md"] = _brain_prompt_body().encode("utf-8")
     out[CLAUDE_PLUGIN / "scripts" / "launch-brain.sh"] = CLAUDE_LAUNCH_BRAIN_SH.encode(
         "utf-8"
     )

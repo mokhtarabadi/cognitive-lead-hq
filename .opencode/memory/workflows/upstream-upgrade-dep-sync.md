@@ -12,7 +12,7 @@ Procedure: 1) `systemctl --user stop <service>` to halt crash loops. 2) Diff new
 
 1. **Binaries** — `curl -fsSL https://opencode.ai/v2/install | bash` (OpenCode V2).
 2. **Server sources + venv deps** — copy `mcp-*/`, `mcp-common/`, `zen-bridge/`, `scripts/`, `services/`, then run `uv sync --frozen` in each `.venv` server dir.
-3. **Skills** — `cp -r skill-templates/* ~/.config/opencode/skills/` then `rm -f ~/.config/opencode/skills/{DECISIONS.md,README.md}`; expect 26 skill directories and no stray `.md` at the skills root.
+3. **Skills** — `cp -r skill-templates/* ~/.config/opencode/skills/` then `rm -f ~/.config/opencode/skills/{DECISIONS.md,README.md}`; expect 27 skill directories (including browser-qa) and no stray `.md` at the skills root.
 4. **Agents** — copy `agents/cognitive-{executor,discovery}.md` to `~/.config/opencode/agents/` (2 files only).
 5. **Prompts** — run `python3 scripts/prompt-build/assemble_system_prompt.py` (automatic, `--mode manual`, `--stages`, `--check`) and copy `system-prompt.md`, `system-prompt.manual.md`, and `build/stage-prompts/system-prompt.*.md` into `~/.config/opencode/`.
 6. **Plugins & Harnesses** — purge `~/.cache/opencode/npm/git-opencode-*-plugin-*` and sync `harnesses/cognitive-lead-{agy,cursor,grok,gemini}/`.

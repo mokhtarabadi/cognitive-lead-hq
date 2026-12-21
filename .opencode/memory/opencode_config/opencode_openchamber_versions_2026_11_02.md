@@ -21,3 +21,5 @@ Refresh 2026-12-12: OpenCode v2.4.5 (`~/.opencode/bin/opencode`), Antigravity `a
 - The Manager restarts OpenCode; the Hands prepares the install and says so.
 
 Supersedes: opencode_config/opencode_openchamber_versions_2026_11_02 (prior revision verified 2026-12-12).
+
+Refresh 2026-12-21 (verified with --version): agy 1.6.1, grok 1.0.116, opencode v2.4.5, gemini 0.73.0, cursor-agent 2026.12.04-3564be9; claude, codex, muse missing locally. No CLI binary upgrade was performed during this sync.

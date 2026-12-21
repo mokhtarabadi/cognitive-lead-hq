@@ -82,10 +82,7 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
             builder.OPENCODE_PLUGIN / "agents" / "cognitive-brain.md"
         ],
         builder.expected_opencode_files()[
-            builder.OPENCODE_PLUGIN
-            / "brain-profile"
-            / "agents"
-            / "cognitive-brain.md"
+            builder.OPENCODE_PLUGIN / "brain-profile" / "agents" / "cognitive-brain.md"
         ],
         builder.expected_cursor_files()[
             builder.CURSOR_PLUGIN / "agents" / "cognitive-brain.md"
@@ -108,20 +105,18 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
         gemini[builder.GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
-    assert (
-        gemini[builder.GEMINI_PLUGIN / "prompts" / "brain.md"]
-        == expected_body.encode("utf-8")
-    )
+    assert gemini[
+        builder.GEMINI_PLUGIN / "prompts" / "brain.md"
+    ] == expected_body.encode("utf-8")
     assert builder.GEMINI_PLUGIN / "prompts" / "brain-viewer.md" not in gemini
     claude = builder.expected_claude_files()
     assert (
         claude[builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"]
         == prompt_bytes
     )
-    assert (
-        claude[builder.CLAUDE_PLUGIN / "prompts" / "brain.md"]
-        == expected_body.encode("utf-8")
-    )
+    assert claude[
+        builder.CLAUDE_PLUGIN / "prompts" / "brain.md"
+    ] == expected_body.encode("utf-8")
     assert builder.CLAUDE_PLUGIN / "prompts" / "brain-viewer.md" not in claude
 
 
@@ -170,7 +165,8 @@ def test_brain_dialect_zero_tool_and_replacement_fields():
 
     settings = json.loads(builder.GEMINI_BRAIN_SETTINGS_JSON)
     assert settings["tools"]["core"] == []
-    assert settings["tools"]["mcp"] == []
+    assert "mcp" not in settings["tools"]
+    assert settings["mcp"]["allowed"] == []
     assert "mcpServers" not in settings
     assert settings["context"]["fileName"] == ["__cognitive_brain_no_context__.md"]
     assert settings["context"]["memoryBoundaryMarkers"] == []
@@ -252,7 +248,7 @@ def test_brain_launchers_dry_run_no_auto_approve_flags():
     assert "agy --agent cognitive-brain hi" in lines[0]
     assert "--agent cognitive-brain" in lines[1]
     assert "--cwd" in lines[1]
-    assert "brain-profile" in lines[1]
+    assert "brain-profile" in lines[1] or "grok-brain" in lines[1]
     assert "--disallowed-tools" in lines[1]
     assert "--disable-web-search" in lines[1]
     assert "-e none" in lines[2]
@@ -303,7 +299,9 @@ def test_headless_external_brain_turn_contract_removed_from_executor_and_harness
     for path in copies:
         text = path.read_text(encoding="utf-8")
         for phrase in forbidden:
-            assert phrase not in text, f"{path.relative_to(ROOT)} still contains {phrase!r}"
+            assert phrase not in text, (
+                f"{path.relative_to(ROOT)} still contains {phrase!r}"
+            )
 
 
 def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag():
@@ -404,7 +402,11 @@ def test_all_eight_harnesses_ship_zero_tool_brain_artifacts():
     assert cursor_brain.is_file()
     assert "readonly: true" in cursor_brain.read_text(encoding="utf-8")
 
-    for plugin_dir in (builder.CLAUDE_PLUGIN, builder.CODEX_PLUGIN, builder.MUSE_PLUGIN):
+    for plugin_dir in (
+        builder.CLAUDE_PLUGIN,
+        builder.CODEX_PLUGIN,
+        builder.MUSE_PLUGIN,
+    ):
         assert (plugin_dir / "prompts" / "brain.md").is_file()
         assert (plugin_dir / "prompts" / "system-prompt.manual.md").is_file()
 
@@ -413,9 +415,16 @@ def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):
     """Verify grok-brain returns non-zero without printing a launch command when profile files fail validation."""
     quoted_aliases = shlex.quote(str(ALIASES))
     quoted_root = shlex.quote(str(tmp_path))
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    quoted_home = shlex.quote(str(empty_home))
 
     missing = subprocess.run(
-        ["bash", "-c", f"source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi"],
+        [
+            "bash",
+            "-c",
+            f"HOME={quoted_home}; source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi",
+        ],
         capture_output=True,
         text=True,
     )
@@ -427,12 +436,24 @@ def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):
     cfg = profile / ".grok" / "config.toml"
     tools = profile / "disallowed-tools.txt"
     cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text('[mcp_servers.browser]\nurl = "http://127.0.0.1:9/mcp"\nenabled = false\n', encoding="utf-8")
+    cfg.write_text(
+        '[mcp_servers.browser]\nurl = "http://127.0.0.1:9/mcp"\nenabled = false\n',
+        encoding="utf-8",
+    )
 
-    for bad_tools in ("   \n", "search_tool,,use_tool\n", ",search_tool\n", "search_tool,\n"):
+    for bad_tools in (
+        "   \n",
+        "search_tool,,use_tool\n",
+        ",search_tool\n",
+        "search_tool,\n",
+    ):
         tools.write_text(bad_tools, encoding="utf-8")
         res = subprocess.run(
-            ["bash", "-c", f"source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi"],
+            [
+                "bash",
+                "-c",
+                f"HOME={quoted_home}; source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi",
+            ],
             capture_output=True,
             text=True,
         )
@@ -443,7 +464,11 @@ def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):
     tools.write_text("search_tool,use_tool\n", encoding="utf-8")
     cfg.write_text("   \n", encoding="utf-8")
     ws_cfg = subprocess.run(
-        ["bash", "-c", f"source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi"],
+        [
+            "bash",
+            "-c",
+            f"HOME={quoted_home}; source {quoted_aliases}; _CL_REPO_ROOT={quoted_root}; CL_DRY_RUN=1 grok-brain hi",
+        ],
         capture_output=True,
         text=True,
     )
@@ -454,10 +479,16 @@ def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):
     dir_root = tmp_path / "dir-case"
     dir_profile = dir_root / "harnesses" / "cognitive-lead-grok" / "brain-profile"
     (dir_profile / ".grok" / "config.toml").mkdir(parents=True)
-    (dir_profile / "disallowed-tools.txt").write_text("search_tool,use_tool\n", encoding="utf-8")
+    (dir_profile / "disallowed-tools.txt").write_text(
+        "search_tool,use_tool\n", encoding="utf-8"
+    )
     quoted_dir_root = shlex.quote(str(dir_root))
     dir_cfg = subprocess.run(
-        ["bash", "-c", f"source {quoted_aliases}; _CL_REPO_ROOT={quoted_dir_root}; CL_DRY_RUN=1 grok-brain hi"],
+        [
+            "bash",
+            "-c",
+            f"HOME={quoted_home}; source {quoted_aliases}; _CL_REPO_ROOT={quoted_dir_root}; CL_DRY_RUN=1 grok-brain hi",
+        ],
         capture_output=True,
         text=True,
     )
@@ -469,9 +500,24 @@ def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):
 def test_grok_brain_profile_disables_all_template_mcp_servers():
     """Guard against drift between config.toml.template and the Grok brain-profile denylist."""
     repo_root = Path(__file__).resolve().parent.parent
-    template_path = repo_root / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
-    profile_path = repo_root / "harnesses" / "cognitive-lead-grok" / "brain-profile" / ".grok" / "config.toml"
-    tools_path = repo_root / "harnesses" / "cognitive-lead-grok" / "brain-profile" / "disallowed-tools.txt"
+    template_path = (
+        repo_root / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
+    )
+    profile_path = (
+        repo_root
+        / "harnesses"
+        / "cognitive-lead-grok"
+        / "brain-profile"
+        / ".grok"
+        / "config.toml"
+    )
+    tools_path = (
+        repo_root
+        / "harnesses"
+        / "cognitive-lead-grok"
+        / "brain-profile"
+        / "disallowed-tools.txt"
+    )
 
     template = tomllib.loads(template_path.read_text(encoding="utf-8"))
     profile = tomllib.loads(profile_path.read_text(encoding="utf-8"))
@@ -479,13 +525,19 @@ def test_grok_brain_profile_disables_all_template_mcp_servers():
     template_servers = set(template["mcp_servers"])
     assert "browser" in template_servers
     for name in sorted(template_servers):
-        assert name in profile["mcp_servers"], f"missing brain-profile override for {name}"
+        assert name in profile["mcp_servers"], (
+            f"missing brain-profile override for {name}"
+        )
         entry = profile["mcp_servers"][name]
         assert entry["enabled"] is False, f"server {name} is not disabled"
-        assert entry["url"] == "http://127.0.0.1:9/mcp", f"server {name} does not point to dead port 9"
+        assert entry["url"] == "http://127.0.0.1:9/mcp", (
+            f"server {name} does not point to dead port 9"
+        )
 
     raw_tools = tools_path.read_text(encoding="utf-8").rstrip("\n")
-    assert raw_tools == "".join(raw_tools.split()), "disallowed-tools.txt must not contain internal whitespace"
+    assert raw_tools == "".join(raw_tools.split()), (
+        "disallowed-tools.txt must not contain internal whitespace"
+    )
     entries = raw_tools.split(",")
     assert all(entries), "disallowed-tools.txt contains an empty entry"
     assert "search_tool" in entries
@@ -507,8 +559,15 @@ def test_grok_brain_launcher_exports_cursor_compat_disables(tmp_path):
     stub.chmod(0o755)
     quoted_aliases = shlex.quote(str(ALIASES))
     quoted_bin = shlex.quote(str(bin_dir))
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    quoted_home = shlex.quote(str(empty_home))
     res = subprocess.run(
-        ["bash", "-c", f"PATH={quoted_bin}:$PATH; source {quoted_aliases}; grok-brain hi"],
+        [
+            "bash",
+            "-c",
+            f"HOME={quoted_home}; PATH={quoted_bin}:$PATH; source {quoted_aliases}; grok-brain hi",
+        ],
         capture_output=True,
         text=True,
     )
@@ -519,3 +578,34 @@ def test_grok_brain_launcher_exports_cursor_compat_disables(tmp_path):
         "GROK_CURSOR_RULES_ENABLED=0",
         "GROK_CURSOR_SKILLS_ENABLED=0",
     ]
+
+
+def test_grok_brain_launcher_prefers_global_config_dir(tmp_path):
+    """Verify grok-brain prefers an installed ~/.config/grok-brain profile over the repo bundle."""
+    home = tmp_path / "home"
+    global_profile = home / ".config" / "grok-brain"
+    (global_profile / ".grok").mkdir(parents=True)
+    (global_profile / ".grok" / "config.toml").write_text(
+        '[mcp_servers.browser]\nurl = "http://127.0.0.1:9/mcp"\nenabled = false\n',
+        encoding="utf-8",
+    )
+    (global_profile / "disallowed-tools.txt").write_text(
+        "search_tool,use_tool\n", encoding="utf-8"
+    )
+    empty_repo = tmp_path / "empty-repo"
+    empty_repo.mkdir()
+    quoted_aliases = shlex.quote(str(ALIASES))
+    quoted_home = shlex.quote(str(home))
+    quoted_repo = shlex.quote(str(empty_repo))
+    res = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"HOME={quoted_home}; source {quoted_aliases}; _CL_REPO_ROOT={quoted_repo}; CL_DRY_RUN=1 grok-brain hi",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "--cwd" in res.stdout
+    assert str(global_profile) in res.stdout

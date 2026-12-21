@@ -6,6 +6,7 @@
 | :--- | :--- | :--- | :--- |
 | architecture | brain-raw-output-completeness | Brain raw output must be persisted before triage and remain available to Hands in full. | architecture, brain, output-contracts, reliability |
 | architecture | code-search-ast-graph-runtime | # Code Search AST and Knowledge Graph Runtime (`mcp-context-server`, :8102) | architecture, mcp, code-search, ast, graph |
+| architecture | cross-harness-brain-mcp-audit-2026-12-21 | # Cross-harness Brain MCP audit (2026-12-21) | architecture, harnesses, mcp, brain, acp, audit |
 | architecture | mcp-browser-server-policy | # Headless Browser MCP Server Policy (`mcp-browser-server`, :8109) | architecture, mcp, browser, playwright, security |
 | architecture | mcp-tool-output-addressing | # MCP tool output and input strings address the calling agent | mcp, tool-output, agent-facing, conventions |
 | architecture | responses_api_best_practice_audit_2026_10_21 | # Responses API best-practice audit (2026-10-21) — Brain Bridge |  |

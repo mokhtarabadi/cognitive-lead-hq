@@ -157,7 +157,13 @@ agy-brain() {
 
 grok-brain() {
 	local profile="" config="" tools_file="" tools=""
-	profile="$_CL_REPO_ROOT/harnesses/cognitive-lead-grok/brain-profile"
+	# Match oc-brain and claude-brain: prefer the installed global profile
+	# before falling back to the repo bundle copy.
+	if [[ -d "$HOME/.config/grok-brain" ]]; then
+		profile="$HOME/.config/grok-brain"
+	else
+		profile="$_CL_REPO_ROOT/harnesses/cognitive-lead-grok/brain-profile"
+	fi
 	config="$profile/.grok/config.toml"
 	tools_file="$profile/disallowed-tools.txt"
 	# Fail closed without exiting the caller's interactive shell.
@@ -165,17 +171,15 @@ grok-brain() {
 		printf 'grok-brain: missing or empty %s or %s; refusing to launch with user MCP servers.\n' "$config" "$tools_file" >&2
 		return 1
 	fi
-	if [[ -z "$(tr -d '[:space:]' < "$config")" ]]; then
+	if [[ -z "$(tr -d '[:space:]' <"$config")" ]]; then
 		printf 'grok-brain: missing or empty %s or %s; refusing to launch with user MCP servers.\n' "$config" "$tools_file" >&2
 		return 1
 	fi
-	tools="$(tr -d '[:space:]' < "$tools_file")"
+	tools="$(tr -d '[:space:]' <"$tools_file")"
 	if [[ -z "$tools" || "$tools" == ,* || "$tools" == *, || "$tools" == *,,* ]]; then
 		printf 'grok-brain: disallowed tool list in %s is empty or malformed; refusing to launch.\n' "$tools_file" >&2
 		return 1
 	fi
-	# --cwd selects the brain profile so its .grok/config.toml disables the
-	# eight Hands MCP servers. tools: [] in the agent file does not.
 	# --cwd selects the brain profile so its .grok/config.toml disables the
 	# eight Hands MCP servers; GROK_CURSOR_*_ENABLED=0 disables Cursor compat
 	# scanners (plural MCPS per Grok docs). tools: [] alone does not clear them.

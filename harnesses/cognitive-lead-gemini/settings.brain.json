@@ -1,7 +1,9 @@
 {
   "tools": {
-    "core": [],
-    "mcp": []
+    "core": []
+  },
+  "mcp": {
+    "allowed": []
   },
   "context": {
     "fileName": [
