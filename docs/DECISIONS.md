@@ -190,3 +190,10 @@
 - **Decision:** Rename `mcp-brain-viewer` -> `brain-viewer` and `services/mcp-brain-viewer.service` -> `services/brain-viewer.service` (with WAL-safe legacy DB fallback), add `services/code-server.service` and `docs/code-server.md` using `<your-generated-password>` placeholders, sync `LLM.txt` (including `§7.9` for `code-server` and `brain-viewer.service` in `§7.5`), update `docs/services.md`, `docs/brain-viewer.md`, and `docs/README.md`, and rewrite root `README.md` into a concise, SEO-focused landing page while preserving all test-asserted anchors and keeping active empty Kanban/runtime directories untouched.
 - **Consequences:** Documentation, service units, and repository structure match the current Brain ACP Chat + `code-server`/Zed ACP workflows with zero real secrets and zero broken local links.
 - **Rollback:** Revert `README.md`, `LLM.txt`, `docs/`, and `services/code-server.service` changes and restore `mcp-brain-viewer` names.
+
+## [2026-12-22] ADR-028: Grok skips Cursor hook scanning
+
+- **Context:** `grok inspect` reported one hook load error on every session because Grok scans `~/.cursor/hooks.json` by default (`[compat.cursor] hooks` defaults to true) while `[features] cursor_hook_entries` is off. The skipped `beforeShellExecution` entry is not a failure: the Cursor CLI owns that file, and the live Grok ZAC guard is the `PreToolUse` hook `~/.grok/hooks/zac_guard_grok.py`.
+- **Decision:** Ship `[compat.cursor] hooks = false` in the Grok `config.toml.template` and document it as the required pair with `cursor_hook_entries` off in `docs/grok.md`, the Grok harness README, and `grok-hands.md`. Do not enable `cursor_hook_entries` and do not remove `~/.cursor/hooks.json`.
+- **Consequences:** `grok inspect --json` returns `hookLoadErrors: null` while the Grok guard still loads. Grok no longer scans Cursor hook entries; the Cursor CLI keeps its own hook.
+- **Rollback:** Remove the `[compat.cursor]` block from the template and host config, restore the previous one-line rule, and drop the new test assertions.

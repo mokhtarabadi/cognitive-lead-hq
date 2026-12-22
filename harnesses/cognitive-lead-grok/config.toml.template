@@ -12,6 +12,14 @@ permission_mode = "always-approve"
 [session]
 auto_compact_threshold_percent = 80
 
+# Grok does not run Cursor's beforeShellExecution hook. Keep
+# ~/.cursor/hooks.json for the Cursor CLI and leave
+# [features] cursor_hook_entries off; the live Grok guard is the PreToolUse
+# hook ~/.grok/hooks/zac_guard_grok.py. Without this cell Grok scans the
+# Cursor file and reports the skipped entry as a hook load error.
+[compat.cursor]
+hooks = false
+
 [[permission.rules]]
 action = "deny"
 tool = "bash"

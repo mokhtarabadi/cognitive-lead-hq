@@ -8,18 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GROK_GUARD = (
-    ROOT
-    / "harnesses"
-    / "cognitive-lead-grok"
-    / "scripts"
-    / "zac_guard_grok.py"
+    ROOT / "harnesses" / "cognitive-lead-grok" / "scripts" / "zac_guard_grok.py"
 )
 GEMINI_GUARD = (
-    ROOT
-    / "harnesses"
-    / "cognitive-lead-gemini"
-    / "scripts"
-    / "zac_guard_gemini.py"
+    ROOT / "harnesses" / "cognitive-lead-gemini" / "scripts" / "zac_guard_gemini.py"
 )
 ALIASES = ROOT / "scripts" / "shell-aliases.sh"
 
@@ -220,10 +212,7 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
 def test_gemini_extension_manifest_omits_unsupported_trust_key():
     manifest = json.loads(
         (
-            ROOT
-            / "harnesses"
-            / "cognitive-lead-gemini"
-            / "gemini-extension.json"
+            ROOT / "harnesses" / "cognitive-lead-gemini" / "gemini-extension.json"
         ).read_text(encoding="utf-8")
     )
     assert manifest["mcpServers"], "expected configured MCP servers"
@@ -240,11 +229,7 @@ def test_unified_cli_rules_do_not_duplicate_the_hands_table():
         ROOT / "harnesses" / "cognitive-lead-grok" / "rules" / "grok-hands.md"
     ).read_text(encoding="utf-8")
     cursor_hands = (
-        ROOT
-        / "harnesses"
-        / "cognitive-lead-cursor"
-        / "rules"
-        / "cursor-hands.mdc"
+        ROOT / "harnesses" / "cognitive-lead-cursor" / "rules" / "cursor-hands.mdc"
     ).read_text(encoding="utf-8")
     assert "ignores `.mdc`" not in grok_doc
     assert "ignores `.mdc`" not in cursor_doc
@@ -252,20 +237,26 @@ def test_unified_cli_rules_do_not_duplicate_the_hands_table():
     assert "zac_guard_grok.py" in grok_hands
     assert "zac_guard_grok.py" in cursor_hands
     assert "does not run on that binary" in cursor_doc
+    # The Cursor hook file stays for the Cursor CLI, so Grok must skip
+    # scanning it while cursor_hook_entries is off instead of logging a
+    # false hook load error.
+    assert "[compat.cursor] hooks = false" in grok_hands
+    assert "[compat.cursor] hooks = false" in grok_doc
 
 
 def test_grok_and_gemini_autonomy_templates_and_timeouts():
     import tomllib
 
-    grok_tpl_path = (
-        ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
-    )
+    grok_tpl_path = ROOT / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
     grok_text = grok_tpl_path.read_text(encoding="utf-8")
     assert "[[permission.rules]]" in grok_text
     assert "rules = [" not in grok_text
 
     grok_cfg = tomllib.loads(grok_text)
     assert grok_cfg["agent"]["name"] == "cognitive-executor"
+    # cursor_hook_entries stays off, and the Cursor hook file must not be
+    # scanned: a scanned-but-skipped entry is reported as a load error.
+    assert grok_cfg["compat"]["cursor"]["hooks"] is False
     rules = grok_cfg["permission"]["rules"]
     # grok 1.0.106 rejects tool "write" as an unknown variant (grok inspect
     # skips the rule); writes go through the "edit" tool variant.
@@ -286,10 +277,7 @@ def test_grok_and_gemini_autonomy_templates_and_timeouts():
 
     gemini_tpl = json.loads(
         (
-            ROOT
-            / "harnesses"
-            / "cognitive-lead-gemini"
-            / "settings.json.template"
+            ROOT / "harnesses" / "cognitive-lead-gemini" / "settings.json.template"
         ).read_text(encoding="utf-8")
     )
     assert gemini_tpl["general"]["defaultApprovalMode"] == "auto_edit"
@@ -359,11 +347,7 @@ def test_harness_registry_manifest_uniqueness_and_negative_cases(tmp_path):
 def test_claude_zac_guard_denies_git_writes_allows_mv_and_fails_closed():
     """Claude Code ZAC guard denies git writes (exit 2), allows git mv/status, and fails closed."""
     claude_guard = (
-        ROOT
-        / "harnesses"
-        / "cognitive-lead-claude"
-        / "scripts"
-        / "zac_guard_claude.py"
+        ROOT / "harnesses" / "cognitive-lead-claude" / "scripts" / "zac_guard_claude.py"
     )
     mod = _load(claude_guard, "zac_guard_claude")
     for cmd in (
