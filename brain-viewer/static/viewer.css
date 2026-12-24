@@ -1493,6 +1493,60 @@ a:focus-visible {
   }
 }
 
+.notify-popover {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.5rem;
+  color: var(--gd-text, #e6ebf2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0.4rem 0.75rem 0;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 0.7rem 0.8rem;
+  position: fixed;
+  right: 0.75rem;
+  top: 3.5rem;
+  z-index: 40;
+  box-shadow: var(--bs-box-shadow-lg, 0 12px 30px rgba(0, 0, 0, 0.28));
+}
+
+.notify-popover[hidden] {
+  display: none;
+}
+
+.notify-permission-status {
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.notify-toggle {
+  align-items: center;
+  color: var(--gd-text, #e6ebf2);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.82rem;
+  gap: 0.35rem;
+  margin: 0;
+  min-height: 28px;
+}
+
+.notify-popover .header-btn:focus-visible,
+.notify-toggle input:focus-visible {
+  outline: 2px solid var(--gd-accent, #5eead4);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .notify-popover .header-btn,
+  .notify-toggle,
+  #btn-notify-settings {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 /* Auto-RTL prose (Persian/Arabic) with isolated LTR technical blocks. */
 [dir="rtl"] {
   font-family:

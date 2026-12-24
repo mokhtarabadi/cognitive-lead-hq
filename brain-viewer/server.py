@@ -59,6 +59,7 @@ _CSP = (
     "media-src 'self' blob:; "
     "font-src 'self' data: https://fonts.gstatic.com; "
     "connect-src 'self'; "
+    "worker-src 'self'; "
     "base-uri 'none'; "
     "form-action 'self'; "
     "frame-ancestors 'none'"
@@ -316,6 +317,22 @@ def create_app(
             _DIR / "static" / "index.html",
             media_type="text/html",
             headers={"Cache-Control": "no-store"},
+        )
+
+    async def sw_asset(_request: Request) -> FileResponse:
+        """Serve the zero-cache notification worker at the origin root.
+
+        ``Service-Worker-Allowed: /`` lets the worker control the chat scope.
+        The response is never stored, and the worker itself registers no fetch
+        handler, so chat replies are not cached offline.
+        """
+        return FileResponse(
+            _DIR / "static" / "sw.js",
+            media_type="application/javascript",
+            headers={
+                "Cache-Control": "no-cache",
+                "Service-Worker-Allowed": "/",
+            },
         )
 
     async def static_asset(request: Request) -> FileResponse | JSONResponse:
@@ -953,6 +970,7 @@ def create_app(
         lifespan=lifespan,
         routes=[
             Route("/", index, methods=["GET"]),
+            Route("/sw.js", sw_asset, methods=["GET"]),
             Route("/static/{name:path}", static_asset, methods=["GET"]),
             Route("/composer/{name:path}", composer_asset, methods=["GET"]),
             Route("/api/health", health, methods=["GET"]),

@@ -204,6 +204,7 @@
             index: typeof w.index === "number" && w.index >= 0 ? Math.floor(w.index) : j,
             name: typeof w.name === "string" ? w.name.slice(0, 64) : "",
             active: !!w.active,
+            bell: Boolean(w.bell),
             panes: panes,
           });
         }
@@ -212,6 +213,7 @@
         id: typeof s.id === "string" ? s.id.slice(0, 16) : "",
         name: s.name,
         attached: !!s.attached,
+        has_bell: Boolean(s.has_bell),
         windows: windows,
       });
     }
@@ -351,6 +353,9 @@
     "#web-shell-sidebar-list .clws-pane-btn{padding-left:20px;font-size:12px;color:var(--gd-muted,#8C99AB)}",
     "#web-shell-sidebar-list .clws-pane-btn[aria-current=page]{color:var(--gd-text,#E6EBF2)}",
     "#web-shell-sidebar-list .clws-meta{color:var(--gd-muted,#8C99AB);font:11px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
+    ".clws-bell-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gd-warning,#FBBF24);border:1px solid var(--gd-accent,#5EEAD4);flex:0 0 auto}",
+    ".clws-hdr-btn{min-width:28px;min-height:28px}",
+    "@media (pointer:coarse){.clws-hdr-btn{min-width:44px;min-height:44px}}",
     "#web-shell-sidebar-list .clws-mode{color:var(--gd-warning,#FBBF24);background:rgba(251,191,36,0.1);",
     "border:1px solid var(--gd-warning,#FBBF24);border-radius:4px;padding:1px 4px;font:11px/1.2 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
     "#web-shell-sidebar-list .clws-healthy{color:var(--gd-success,#34D399)}",
@@ -436,6 +441,10 @@
         : generateClientId(win);
 
     var lastTree = null;
+    /** Previous window/session bell latch. Null until the first successful tree apply. */
+    var prevBellLatch = null;
+    /** Last hidden-tab tree poll timestamp, used to enforce the 10s background interval. */
+    var lastHiddenPollAt = 0;
     var collapsedSessions = {};
     var wsDisconnected = false;
     var apiError = "";
@@ -666,12 +675,50 @@
       render(sessionName);
     }
 
+    /**
+     * Fire one tmux-bell notification per rising edge after the first tree snapshot.
+     * Pre-existing bells on initial load are latched and do not notify.
+     *
+     * @param {object} tree Normalized tree payload.
+     */
+    function noteBellRisingEdges(tree) {
+      var next = {};
+      var sessions = (tree && tree.sessions) || [];
+      for (var i = 0; i < sessions.length; i++) {
+        var sess = sessions[i];
+        var windowBell = false;
+        for (var j = 0; j < sess.windows.length; j++) {
+          var winBell = !!sess.windows[j].bell;
+          var key = "w:" + sess.name + ":" + sess.windows[j].id;
+          next[key] = winBell;
+          if (winBell) {
+            windowBell = true;
+          }
+          if (prevBellLatch && !prevBellLatch[key] && winBell) {
+            if (win && win.__webShellNotify && typeof win.__webShellNotify.notifyTmuxBell === "function") {
+              win.__webShellNotify.notifyTmuxBell({ session: sess.name, window: sess.windows[j].id });
+            }
+          }
+        }
+        var sessionKey = "s:" + sess.name;
+        // Session-level alerts without a window flag still rise once.
+        next[sessionKey] = !!sess.has_bell && !windowBell;
+        if (prevBellLatch && !prevBellLatch[sessionKey] && next[sessionKey]) {
+          if (win && win.__webShellNotify && typeof win.__webShellNotify.notifyTmuxBell === "function") {
+            win.__webShellNotify.notifyTmuxBell({ session: sess.name, window: "" });
+          }
+        }
+      }
+      prevBellLatch = next;
+    }
+
     function applyTree(raw, opts) {
       var normalized = normalizeTreePayload(raw);
       if (!normalized) {
         return false;
       }
       lastTree = normalized;
+      noteBellRisingEdges(normalized);
       apiError = "";
       if (!(opts && opts.preserveActionError)) {
         actionError = "";
@@ -975,6 +1022,12 @@
           sBadge.className = "clws-badge";
           sBadge.textContent = sess.windows.length + "w";
           sessBtn.appendChild(sName);
+          if (sess.has_bell) {
+            var sessBell = doc.createElement("span");
+            sessBell.className = "clws-bell-dot";
+            sessBell.setAttribute("aria-label", "Notification pending");
+            sessBtn.appendChild(sessBell);
+          }
           sessBtn.appendChild(sBadge);
           sessBtn.addEventListener("click", function () {
             switchTarget({ session: sess.name });
@@ -1078,6 +1131,12 @@
                 winMeta.className = "clws-meta";
                 winMeta.textContent = activePaneObj && activePaneObj.cmd ? activePaneObj.cmd : "";
                 winBtn.appendChild(winLabel);
+                if (w.bell) {
+                  var winBellDot = doc.createElement("span");
+                  winBellDot.className = "clws-bell-dot";
+                  winBellDot.setAttribute("aria-label", "Notification pending");
+                  winBtn.appendChild(winBellDot);
+                }
                 if (w.panes.length <= 1 && activePaneObj && activePaneObj.mode) {
                   var wMode = doc.createElement("span");
                   wMode.className = "clws-mode";
@@ -1277,6 +1336,23 @@
       controls.appendChild(focusToggleBtn);
       controls.appendChild(fullscreenBtn);
       controls.appendChild(themeToggleBtn);
+      var alertsBtn = doc.createElement("button");
+      alertsBtn.id = "clws-notify-btn";
+      alertsBtn.type = "button";
+      alertsBtn.className = "clws-hdr-btn";
+      alertsBtn.textContent = "Alerts";
+      alertsBtn.title = "Notification settings";
+      alertsBtn.setAttribute("aria-haspopup", "dialog");
+      alertsBtn.addEventListener("click", function (ev) {
+        // Keep the opening click from reaching the document outside-click closer.
+        if (ev && typeof ev.stopPropagation === "function") {
+          ev.stopPropagation();
+        }
+        if (win && win.__webShellNotify && typeof win.__webShellNotify.togglePopover === "function") {
+          win.__webShellNotify.togglePopover(alertsBtn);
+        }
+      });
+      controls.appendChild(alertsBtn);
 
       // Floating restore bar (always reachable in focus/fullscreen).
       focusRestoreBar = doc.createElement("div");
@@ -1504,12 +1580,46 @@
 
     // Visibility-aware periodic refresh keeps multi-tab/CLI changes reflected.
     var setIntervalFn = scope.setInterval || (win && win.setInterval) || (typeof setInterval === "function" ? setInterval : null);
-    if (!env && typeof setIntervalFn === "function") {
+    var nowFn = typeof scope.now === "function" ? scope.now : function () { return Date.now(); };
+    if ((!env || typeof scope.setInterval === "function") && typeof setIntervalFn === "function") {
       setIntervalFn(function () {
-        if (!wsDisconnected && doc.visibilityState !== "hidden") {
-          refreshTree({ preserveActionError: true });
+        if (wsDisconnected) {
+          return;
         }
+        if (doc.visibilityState !== "hidden") {
+          refreshTree({ preserveActionError: true });
+          return;
+        }
+        // Hidden tabs refresh every 10s only when alert polling is enabled.
+        var notifyApi = win && win.__webShellNotify;
+        if (!notifyApi || typeof notifyApi.isBackgroundPollWanted !== "function" || !notifyApi.isBackgroundPollWanted()) {
+          return;
+        }
+        var nowMs = nowFn();
+        if (nowMs - lastHiddenPollAt < 10000) {
+          return;
+        }
+        lastHiddenPollAt = nowMs;
+        refreshTree({ preserveActionError: true });
       }, POLL_INTERVAL_MS);
+    }
+
+    // Service-worker notification clicks ask the sidebar to focus a session/window.
+    if (nav && nav.serviceWorker && typeof nav.serviceWorker.addEventListener === "function") {
+      nav.serviceWorker.addEventListener("message", function (event) {
+        var data = event && event.data;
+        if (!data || data.type !== "clws-focus-target") {
+          return;
+        }
+        if (typeof data.session !== "string" || !SESSION_NAME_RE.test(data.session)) {
+          return;
+        }
+        var payload = { session: data.session };
+        if (typeof data.window === "string" && data.window && WINDOW_ID_RE.test(data.window)) {
+          payload.window_id = data.window;
+        }
+        switchTarget(payload);
+      });
     }
 
     var controller = {

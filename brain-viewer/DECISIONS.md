@@ -104,6 +104,13 @@
 - **Consequences:** Both Dark and Light themes render consistent Latin, Persian/RTL, and monospace typography with zero FOIT offline fallback (`display=swap`) and strict CSP compliance.
 - **Rollback:** Revert `DESIGN.md`, `tools/prompt-composer/theme.css`, `brain-viewer/server.py`, `brain-viewer/static/{index.html,viewer.css}`, and `tests/test_brain_viewer.py` font/CSP changes and bump asset query strings back to `?v=11`.
 
+## [2026-12-24] ADR-017: Turn Notifications, Zero-Cache Service Worker, and Settled Session-Switch Scroll
+
+- **Context:** A finished Brain turn was easy to miss in a hidden tab, and switching sessions left the feed short of the true bottom because `content-visibility: auto` estimates card height before layout settles. A caching worker or a permission prompt on load would be the wrong default for this authenticated chat.
+- **Decision:** Serve zero-cache `GET /sw.js`, add `worker-src 'self'` to `_CSP`, and ship `#btn-notify-settings` with `#notify-popover` on `?v=15` assets. Notify on SSE `done` except `stop_reason === "cancelled"` and on `turn_error`. Default the body to `Reply ready` unless preview is enabled. Request permission only on explicit click. Pin the feed with `pinToBottomOnSessionLoad(selectSeq)` until two stable bottom frames or 800ms, and cancel that hold on user scroll intent. Leave `.msg-card` `content-visibility: auto` unchanged.
+- **Consequences:** Hidden-tab turns can alert without storing chat replies in the worker. Session switches reach the settled bottom without loading older pages. Denied Notification, service worker, or AudioContext APIs do not throw.
+- **Rollback:** Revert `brain-viewer/server.py`, `brain-viewer/static/{sw.js,index.html,viewer.css,viewer.js}`, and restore `?v=14`.
+
 ## [2026-12-24] ADR-016: Composer paste button and insert-only Golden Phrases
 
 - **Context:** The composer already turned native pastes of 4 KB or more into chips, but operators still had to focus the textarea and use the browser paste shortcut. Approval literals such as `Approved for closure` must never be submitted by a convenience control.

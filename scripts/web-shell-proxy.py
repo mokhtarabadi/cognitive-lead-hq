@@ -67,6 +67,45 @@ WINDOW_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 CLIENT_ID_RE = re.compile(r"^cl_[0-9a-f]{16,32}$")
 CMD_CLEAN_RE = re.compile(r"[^A-Za-z0-9._+-]")
 
+# Zero-cache service worker: install/activate only, plus notification click focus.
+# No fetch listener, so the worker never caches offline responses.
+WEB_SHELL_SW_JS = b"""\
+"use strict";
+self.addEventListener("install", function () {
+  self.skipWaiting();
+});
+self.addEventListener("activate", function (event) {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener("notificationclick", function (event) {
+  var data = (event.notification && event.notification.data) || {};
+  if (event.notification && typeof event.notification.close === "function") {
+    event.notification.close();
+  }
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if (typeof client.focus === "function") {
+          client.focus();
+        }
+        if (data.session && typeof client.postMessage === "function") {
+          client.postMessage({
+            type: "clws-focus-target",
+            session: String(data.session),
+            window: data.window ? String(data.window) : "",
+          });
+        }
+        return;
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow("/");
+      }
+    })
+  );
+});
+"""
+
 # File-read API bounds and secret denylist. The 1 MiB cap matches the OSC 52 clipboard cap.
 MAX_FILE_READ_BYTES = 1024 * 1024
 MAX_FILE_PATH_CHARS = 4096
@@ -277,7 +316,11 @@ async def _ensure_session_ergonomics(session: str) -> None:
 
 
 async def _build_tree(client_id: str | None) -> dict[str, Any]:
-    """Query tmux and return the normalized ``sessions -> windows -> panes`` tree."""
+    """Query tmux and return the normalized ``sessions -> windows -> panes`` tree.
+
+    Each session carries ``has_bell`` and each window carries ``bell``. Missing
+    trailing tmux columns stay backwards-compatible and default both flags false.
+    """
     live_clients = await _list_live_clients()
     resolved_tty = await _resolve_client_tty(client_id, live_clients)
     active_session = ""
@@ -293,7 +336,7 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
     rc_s, out_s, _ = await _tmux_exec(
         "list-sessions",
         "-F",
-        "#{session_id}\t#{session_name}\t#{session_attached}",
+        "#{session_id}\t#{session_name}\t#{session_attached}\t#{session_alerts}",
     )
     sessions_map: dict[str, dict[str, Any]] = {}
     if rc_s == 0:
@@ -302,6 +345,8 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
             if len(parts) < 3:
                 continue
             sid, sname, attached = parts[0], parts[1], parts[2]
+            # Older tmux mocks omit session_alerts; treat a missing column as no bell.
+            alerts = parts[3] if len(parts) >= 4 else ""
             if not SESSION_RE.match(sname):
                 continue
             if len(sessions_map) >= MAX_SESSIONS:
@@ -310,6 +355,7 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
                 "id": sid,
                 "name": sname,
                 "attached": attached not in ("0", ""),
+                "has_bell": "#" in alerts,
                 "windows": [],
             }
 
@@ -318,7 +364,7 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
         "list-windows",
         "-a",
         "-F",
-        "#{session_name}\t#{window_id}\t#{window_index}\t#{window_name}\t#{window_active}",
+        "#{session_name}\t#{window_id}\t#{window_index}\t#{window_name}\t#{window_active}\t#{window_bell_flag}",
     )
     if rc_w == 0:
         for line in out_w.splitlines():
@@ -326,6 +372,8 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
             if len(parts) < 5:
                 continue
             sname, wid, widx_s, wname, wactive = parts[:5]
+            # Older tmux mocks omit window_bell_flag; default the flag to clear.
+            wbell = parts[5] if len(parts) >= 6 else "0"
             sess_obj = sessions_map.get(sname)
             if sess_obj is None or not WINDOW_ID_RE.match(wid):
                 continue
@@ -335,13 +383,18 @@ async def _build_tree(client_id: str | None) -> dict[str, Any]:
                 widx = int(widx_s)
             except ValueError:
                 widx = 0
+            bell = wbell == "1"
             win_obj: dict[str, Any] = {
                 "id": wid,
                 "index": widx,
                 "name": wname[:64],
                 "active": wactive == "1",
+                "bell": bell,
                 "panes": [],
             }
+            # A ringing window also marks its parent session, even if alerts were empty.
+            if bell:
+                sess_obj["has_bell"] = True
             sess_obj["windows"].append(win_obj)
             windows_map[(sname, wid)] = win_obj
 
@@ -1529,6 +1582,25 @@ class WebShellProxy:
                 return
 
             parsed_url = urllib.parse.urlsplit(target)
+            if parsed_url.path == "/sw.js":
+                # Service worker is same-origin only and must not be cached by the browser.
+                if method != "GET":
+                    await self._send_and_close(
+                        writer, _json_response(405, {"error": "method not allowed"})
+                    )
+                    return
+                await self._send_and_close(
+                    writer,
+                    _http_response_bytes(
+                        200,
+                        WEB_SHELL_SW_JS,
+                        content_type="application/javascript; charset=utf-8",
+                        extra_headers=[("Service-Worker-Allowed", "/")],
+                        cache_control="no-cache",
+                    ),
+                )
+                return
+
             if parsed_url.path.startswith("/api/tmux/"):
                 await self._handle_api(
                     method, parsed_url, lower_headers, reader, rest, writer

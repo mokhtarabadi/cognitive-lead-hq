@@ -983,10 +983,19 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=14" in index_html
-    assert "/composer/theme.css?v=14" in index_html
-    assert "/static/viewer.css?v=14" in index_html
-    assert "/static/viewer.js?v=14" in index_html
+    assert "?v=15" in index_html
+    assert "/composer/theme.css?v=15" in index_html
+    assert "/static/viewer.css?v=15" in index_html
+    assert "/static/viewer.js?v=15" in index_html
+    assert 'id="btn-notify-settings"' in index_html
+    assert 'id="notify-popover"' in index_html
+    notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
+    assert 'aria-haspopup="dialog"' in notify_btn
+    status_tag = index_html.split('id="notify-permission-status"', 1)[1].split(">", 1)[0]
+    assert 'role="status"' in status_tag
+    assert 'aria-live="polite"' in status_tag
+    popover_css = viewer_css.split(".notify-popover {", 1)[1].split("}", 1)[0]
+    assert "position: fixed" in popover_css
     assert "width: 196px" in viewer_css
     assert "width: 260px" in viewer_css
     assert "padding-top: 4.25rem" in viewer_css
@@ -5282,7 +5291,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=14" in index_html
+    assert "?v=15" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -5725,3 +5734,397 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     )
     assert res.returncode == 0, res.stderr + res.stdout
     assert "VIEWER_PASTE_PHRASES_VM_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_sw_js_route_and_csp_worker_src(tmp_path):
+    """Brain Chat serves a zero-cache /sw.js and allows same-origin workers."""
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        resp = client.get("/sw.js")
+        assert resp.status_code == 200
+        assert "javascript" in resp.headers.get("content-type", "")
+        assert resp.headers.get("cache-control") == "no-cache"
+        assert resp.headers.get("service-worker-allowed") == "/"
+        body = resp.text
+        assert "notificationclick" in body
+        assert "addEventListener(\"fetch\"" not in body
+        assert "addEventListener('fetch'" not in body
+        csp = resp.headers.get("content-security-policy", "")
+        assert "worker-src 'self'" in csp
+
+
+def test_node_viewer_js_notifications_and_session_scroll_settle() -> None:
+    """Notification popover, SSE alerts, and content-visibility scroll settle matrix."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+    process.on("unhandledRejection", (e) => { throw e; });
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const attrs = {};
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        _text: "",
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        scrollTop: 0,
+        scrollHeight: 0,
+        clientHeight: 600,
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        appendChild(c) { c.parentNode = el; el.children.push(c); return c; },
+        replaceChildren(...nodes) { el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        removeChild(c) { el.children = el.children.filter(x => x !== c); return c; },
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return attrs[k] == null ? null : attrs[k]; },
+        removeAttribute(k) { delete attrs[k]; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        contains() { return false; },
+        closest() { return null; },
+        focus() {},
+        click() { (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, target: el })); },
+        dispatch(ev, extra) { (listeners[ev] || []).forEach(fn => fn(Object.assign({ preventDefault() {}, stopPropagation() {}, target: el }, extra || {}))); },
+        scrollIntoView() {},
+      };
+      Object.defineProperty(el, "textContent", {
+        get() { return el._text; },
+        set(v) { el._text = String(v == null ? "" : v); },
+      });
+      Object.defineProperty(el, "innerHTML", {
+        get() { return ""; },
+        set() { el.innerHTMLWrites = (el.innerHTMLWrites || 0) + 1; },
+      });
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
+      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
+      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
+      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
+      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
+      "btn-notify-test"
+    ].forEach(id => { elements[id] = makeEl("div", id); });
+    elements["notify-popover"].hidden = true;
+    elements["jump-latest"].hidden = true;
+    elements["phrases-menu"].hidden = true;
+    elements["slash-menu"].hidden = true;
+    elements["btn-notify-settings"].setAttribute("aria-expanded", "false");
+    elements["toggle-notify-enabled"].checked = false;
+    elements["toggle-notify-unfocused"].checked = true;
+    elements["toggle-notify-preview"].checked = false;
+    elements["toggle-notify-sound"].checked = false;
+
+    const feed = elements["feed-viewport"];
+    let height = 1800;
+    Object.defineProperty(feed, "scrollHeight", { get() { return height; }, configurable: true });
+    feed.clientHeight = 600;
+
+    const storage = {};
+    const fetches = [];
+    const notes = [];
+    const permissionCalls = [];
+    const rafQueue = [];
+    const observers = [];
+    const timed = [];
+    let fontsResolve = null;
+    const fontsReady = new Promise(resolve => { fontsResolve = resolve; });
+    const esInstances = [];
+    let notifyReg = null;
+
+    function Notification(title, opts) { notes.push({ title, body: opts && opts.body }); }
+    Notification.permission = "granted";
+    Notification.requestPermission = function () {
+      permissionCalls.push(1);
+      Notification.permission = "granted";
+      return Promise.resolve("granted");
+    };
+
+    const sessions = [
+      { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-24T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false },
+      { session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-24T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false },
+    ];
+
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      TextEncoder, isFinite, encodeURIComponent,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      EventSource: class {
+        constructor() { this.readyState = 1; this.listeners = {}; esInstances.push(this); }
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+        close() {}
+      },
+      setTimeout: (fn, ms) => {
+        if (typeof fn === "function" && Number(ms) >= 800) {
+          timed.push({ fn, ms: Number(ms) });
+          return timed.length;
+        }
+        if (typeof fn === "function") fn();
+        return 1;
+      },
+      clearTimeout(id) {
+        if (timed[id - 1]) timed[id - 1].fn = null;
+      },
+      setInterval: () => 1,
+      clearInterval() {},
+      requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+      cancelAnimationFrame() {},
+      ResizeObserver: class {
+        constructor(cb) { this.cb = cb; observers.push(this); }
+        observe() {}
+        disconnect() { this.dead = true; }
+      },
+      Notification,
+      localStorage: {
+        getItem: k => (k in storage ? storage[k] : null),
+        setItem: (k, v) => { storage[k] = String(v); },
+        removeItem: k => { delete storage[k]; },
+      },
+      addEventListener() {},
+      navigator: { serviceWorker: { register() { notifyReg = { showNotification(title, opts) { notes.push({ title, body: opts && opts.body, via: "sw" }); return Promise.resolve(); } }; return Promise.resolve(notifyReg); } } },
+      document: {
+        hidden: true,
+        visibilityState: "hidden",
+        title: "Brain ACP Chat",
+        fonts: { ready: fontsReady },
+        documentElement: { setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } },
+        body: makeEl("body"),
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: t => ({ textContent: t, appendData() {} }),
+        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+        querySelector() { return null; },
+        hasFocus() { return !this.hidden; },
+      },
+      BrainViewerMarkdown: require("./brain-viewer/static/safe-markdown.js"),
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      fetch(url, opts) {
+        fetches.push(String(url));
+        const method = (opts && opts.method) || "GET";
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
+        if (url === "/api/logout") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (String(url).startsWith("/api/sessions/")) {
+          const sid = String(url).split("/")[3].split("?")[0];
+          const session = sessions.find(s => s.session_id === sid) || sessions[0];
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({
+            session, messages: [{ message_id: "m1", role: "assistant", content: "hello", seq: 21 }],
+            commands: [], has_more: true, oldest_seq: 21, total_messages: 40
+          })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    const docListeners = {};
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.window.localStorage = sandbox.localStorage;
+    sandbox.window.Notification = Notification;
+    sandbox.window.addEventListener = function (type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); };
+    const winListeners = {};
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox, { filename: "viewer.js" });
+
+    const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+    function drainRaf() {
+      const q = rafQueue.splice(0);
+      q.forEach(fn => fn());
+    }
+    function emitSse(name, data) {
+      const es = esInstances[esInstances.length - 1];
+      assert(es, "sse missing");
+      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
+    }
+
+    (async () => {
+      await flush();
+      await flush();
+      assert.strictEqual(permissionCalls.length, 0, "permission must not be requested on load");
+
+      const btn = elements["btn-notify-settings"];
+      const pop = elements["notify-popover"];
+      btn.click();
+      assert.strictEqual(pop.hidden, false);
+      assert.strictEqual(btn.getAttribute("aria-expanded"), "true");
+      elements["btn-notify-permission"].click();
+      await flush();
+      assert.strictEqual(permissionCalls.length, 1);
+
+      elements["toggle-notify-enabled"].checked = true;
+      elements["toggle-notify-enabled"].dispatch("change");
+      elements["toggle-notify-unfocused"].checked = true;
+      sandbox.document.hidden = true;
+
+      const before = notes.length;
+      emitSse("done", { session_id: "s1", stop_reason: "end", message: { message_id: "m2", role: "assistant", content: "A".repeat(200), seq: 22 } });
+      await flush();
+      assert.ok(notes.length > before, "hidden done should notify");
+      assert.strictEqual(notes[notes.length - 1].body, "Reply ready");
+      assert.ok(String(sandbox.document.title).indexOf("(1)") === 0);
+      assert.ok(String(sandbox.document.title).indexOf("Brain ACP Chat") !== -1);
+
+      storage["bv_notify_preview"] = "1";
+      elements["toggle-notify-preview"].checked = true;
+      elements["toggle-notify-preview"].dispatch("change");
+      emitSse("done", { session_id: "s1", stop_reason: "end", message: { message_id: "m3", role: "assistant", content: "snippet body", seq: 23 } });
+      await flush();
+      assert.ok(notes[notes.length - 1].body.length <= 120);
+      assert.ok(notes[notes.length - 1].body.indexOf("snippet") !== -1);
+
+      const cancelledBefore = notes.length;
+      emitSse("done", { session_id: "s1", stop_reason: "cancelled", message: { message_id: "m4", role: "assistant", content: "nope", seq: 24 } });
+      await flush();
+      assert.strictEqual(notes.length, cancelledBefore);
+
+      sandbox.document.hidden = false;
+      sandbox.document.visibilityState = "visible";
+      const focusedBefore = notes.length;
+      emitSse("done", { session_id: "s1", stop_reason: "end", message: { message_id: "m5", role: "assistant", content: "focused", seq: 25 } });
+      await flush();
+      assert.strictEqual(notes.length, focusedBefore);
+
+      (winListeners.focus || []).forEach(fn => fn());
+      (docListeners.visibilitychange || []).forEach(fn => fn());
+      assert.strictEqual(sandbox.document.title, "Brain ACP Chat");
+
+      sandbox.document.hidden = true;
+      height = 4000;
+      feed.scrollTop = 3400;
+      emitSse("turn_error", { session_id: "s1", error: "boom" });
+      await flush();
+      assert.ok(notes.some(n => /error|failed|boom/i.test(String(n.title) + String(n.body))));
+      assert.strictEqual(feed.scrollTop, 4000);
+
+      elements["phrases-menu"].hidden = false;
+      pop.hidden = false;
+      (docListeners.keydown || []).forEach(fn => fn({ key: "Escape", preventDefault() {}, stopPropagation() {}, target: elements["chat-input"] }));
+      assert.strictEqual(pop.hidden, true, "Escape closes notify popover first");
+      assert.strictEqual(elements["phrases-menu"].hidden, false);
+
+      pop.hidden = false;
+      sandbox.document.title = "(2) Brain ACP Chat";
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(pop.hidden, true);
+      assert.strictEqual(sandbox.document.title, "Brain ACP Chat");
+      assert.strictEqual(pop.innerHTMLWrites || 0, 0);
+
+      // Logout clears the inbox, so sign back in and select a session before settle.
+      elements["login-username"].value = "admin";
+      elements["login-password"].value = "secret";
+      elements["login-form"].dispatch("submit");
+      await flush();
+      await flush();
+      height = 1800;
+      feed.scrollTop = 0;
+      const tab = elements["session-tabs"].children[0];
+      const rowBtn = tab && tab.children && tab.children[0] && tab.children[0].children
+        ? tab.children[0].children[0]
+        : tab;
+      assert(rowBtn && rowBtn.click, "session row missing after re-login");
+      rowBtn.click();
+      await flush();
+      await flush();
+      height = 3600;
+      observers.filter(o => !o.dead).forEach(o => o.cb());
+      drainRaf();
+      height = 5400;
+      observers.filter(o => !o.dead).forEach(o => o.cb());
+      drainRaf();
+      await flush();
+      assert.strictEqual(feed.scrollTop, 5400, "settle must reach the true bottom, not the estimate");
+      assert.strictEqual(elements["jump-latest"].hidden, true);
+      assert.ok(!fetches.some(u => u.indexOf("before_seq=") !== -1), "settle must not load older messages");
+
+      height = 5600;
+      fontsResolve();
+      await flush();
+      observers.filter(o => !o.dead).forEach(o => o.cb());
+      drainRaf();
+      assert.strictEqual(feed.scrollTop, 5600);
+
+      // User intent cancels settle.
+      feed.dispatch("wheel");
+      const held = feed.scrollTop;
+      height = 7000;
+      observers.filter(o => !o.dead).forEach(o => o.cb());
+      drainRaf();
+      assert.notStrictEqual(feed.scrollTop, 7000);
+
+      height = 1800;
+      feed.scrollTop = 0;
+      rowBtn.click();
+      await flush();
+      await flush();
+      for (let i = 0; i < 6; i++) drainRaf();
+      assert.strictEqual(rafQueue.length, 0, "stable frames must stop rAF");
+      const liveObs = observers.filter(o => !o.dead).slice(-1)[0];
+      assert.ok(liveObs, "session observer must stay alive after rAF stops");
+      height = 5400;
+      liveObs.cb();
+      assert.strictEqual(feed.scrollTop, 5400, "late ResizeObserver growth must still re-pin");
+      assert.strictEqual(elements["jump-latest"].hidden, true);
+
+      pop.hidden = false;
+      const staleObs = liveObs;
+      const tabs = elements["session-tabs"].children;
+      const second = tabs[1] && tabs[1].children && tabs[1].children[0] && tabs[1].children[0].children
+        ? tabs[1].children[0].children[0]
+        : tabs[1];
+      assert(second && second.click, "second session row missing");
+      second.click();
+      await flush();
+      await flush();
+      assert.strictEqual(pop.hidden, true, "selectSession closes notify popover");
+      assert.strictEqual(staleObs.dead, true, "previous session observer must be dead");
+      const s2Top = feed.scrollTop;
+      height = 9000;
+      staleObs.cb();
+      assert.strictEqual(feed.scrollTop, s2Top, "stale observer must not move the new session");
+
+      const swCallsBeforeDenied = notes.filter(n => n.via === "sw").length;
+      Notification.permission = "denied";
+      sandbox.document.hidden = true;
+      emitSse("done", { session_id: "s2", stop_reason: "end", message: { message_id: "m9", role: "assistant", content: "denied", seq: 30 } });
+      await flush();
+      elements["btn-notify-test"].click();
+      await flush();
+      assert.strictEqual(notes.filter(n => n.via === "sw").length, swCallsBeforeDenied, "denied permission must not call showNotification");
+      assert.strictEqual(elements["notify-permission-status"].textContent, "Grant browser permission first");
+
+      Notification.permission = "granted";
+      assert.ok(notifyReg, "service worker registration missing");
+      notifyReg.showNotification = function () { return Promise.reject(new Error("sw rejected")); };
+      elements["btn-notify-test"].click();
+      await flush();
+      await flush();
+
+      console.log("VIEWER_NOTIFY_SCROLL_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "VIEWER_NOTIFY_SCROLL_OK" in res.stdout, res.stderr + res.stdout

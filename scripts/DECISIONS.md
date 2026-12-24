@@ -136,6 +136,13 @@
 - **Consequences:** Operators can copy or preview workspace files from the TUI without leaving the browser, while nested system directories, secret files, FIFOs, binaries, and path escapes fail closed. When `WEB_SHELL_SIDEBAR=0`, the proxy is absent and the client shows a proxy-required notice instead of throwing.
 - **Rollback:** Remove `scripts/web-shell-filelinks.js`, revert the launcher, proxy, and OSC 52 hook, and restart `web-shell.service`.
 
+## [2026-12-24] ADR-021: Browser Notifications via OSC/BEL Stream, Tmux Bell Flags, and Zero-Cache Service Worker
+
+- **Context:** Agent turns in background tmux panes and unfocused browser tabs finished with no operator signal. Android and desktop browsers also need a notification click target. A caching service worker or a permission prompt on page load would be unsafe for this authenticated shell.
+- **Decision:** Parse active-pane `OSC 9` (not `9;4` progress), `OSC 777`, `OSC 99`, and standalone `BEL` in `scripts/web-shell-notify.js`, including one tmux DCS unwrap and a drop state for OSC payloads over 4 KiB. Expose `window.bell` and `session.has_bell` from tmux flags, badge alerting sidebar rows, and notify once on the rising edge. Serve authenticated zero-cache `GET /sw.js` with no fetch handler. Keep alerts off until the operator enables them, and request permission only from the `Alerts` popover.
+- **Consequences:** Desktop and Android tabs can alert on finished agent turns without reading other panes' terminal streams or caching shell responses. Denied notification APIs degrade to badges and title state. `WEB_SHELL_SIDEBAR=0` skips proxy registration.
+- **Rollback:** Remove `scripts/web-shell-notify.js`, revert the proxy, sidebar, launcher, tests, and docs, then restart `web-shell.service` after approval.
+
 ## [2026-12-24] ADR-020: Capture-Phase File-Link Interception & TUI Box-Wrap Stitching
 
 - **Context:** Live Grok TUI panes run with `mouse_any=1`. A plain click on a blue path reaches the PTY, and the agent then tries to open the file with no display. Leading `~/` paths, hard-wrapped box rows, and a 5-second terminal poll also left those clicks unhandled.

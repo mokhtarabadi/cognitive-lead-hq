@@ -16,8 +16,8 @@
       integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=14" />
-    <link rel="stylesheet" href="/static/viewer.css?v=14" />
+    <link rel="stylesheet" href="/composer/theme.css?v=15" />
+    <link rel="stylesheet" href="/static/viewer.css?v=15" />
   </head>
   <body>
     <main class="app-root">
@@ -246,6 +246,17 @@
               </button>
               <button
                 type="button"
+                id="btn-notify-settings"
+                class="btn btn-sm header-btn"
+                aria-label="Notification settings"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-controls="notify-popover"
+              >
+                Alerts
+              </button>
+              <button
+                type="button"
                 id="btn-theme-toggle"
                 class="btn btn-sm header-btn"
                 aria-label="Switch color theme"
@@ -262,6 +273,45 @@
               </button>
             </div>
           </header>
+          <div
+            id="notify-popover"
+            class="notify-popover"
+            role="dialog"
+            aria-label="Notification settings"
+            hidden
+          >
+            <p id="notify-permission-status" class="notify-permission-status" role="status" aria-live="polite"></p>
+            <button
+              type="button"
+              id="btn-notify-permission"
+              class="btn btn-sm header-btn"
+            >
+              Enable permission
+            </button>
+            <label class="notify-toggle">
+              <input type="checkbox" id="toggle-notify-enabled" />
+              <span>Enable notifications</span>
+            </label>
+            <label class="notify-toggle">
+              <input type="checkbox" id="toggle-notify-unfocused" checked />
+              <span>Only when tab is unfocused</span>
+            </label>
+            <label class="notify-toggle">
+              <input type="checkbox" id="toggle-notify-sound" />
+              <span>Play subtle chime</span>
+            </label>
+            <label class="notify-toggle">
+              <input type="checkbox" id="toggle-notify-preview" />
+              <span>Show reply preview</span>
+            </label>
+            <button
+              type="button"
+              id="btn-notify-test"
+              class="btn btn-sm header-btn"
+            >
+              Send test notification
+            </button>
+          </div>
           <div
             id="acp-meta-bar"
             class="acp-meta-bar"
@@ -488,14 +538,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=14"></script>
-    <script src="/static/safe-markdown.js?v=14"></script>
-    <script src="/static/segmenter.js?v=14"></script>
+    <script src="/composer/openui-preview.js?v=15"></script>
+    <script src="/static/safe-markdown.js?v=15"></script>
+    <script src="/static/segmenter.js?v=15"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=14"></script>
+    <script src="/static/viewer.js?v=15"></script>
   </body>
 </html>

@@ -939,12 +939,13 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
     sidebar_pos = html.index('<script id="web-shell-sidebar">')
     mobile_pos = html.index('<script id="web-shell-mobile">')
     filelinks_pos = html.index('<script id="web-shell-filelinks">')
+    notify_pos = html.index('<script id="web-shell-notify">')
     head_end = html.index("</head>")
-    assert theme_pos < osc52_pos < sidebar_pos < mobile_pos < filelinks_pos < head_end
+    assert theme_pos < osc52_pos < sidebar_pos < mobile_pos < filelinks_pos < notify_pos < head_end
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
-        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}"
+        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}\\n{notify_src}"
         in launcher
     )
     assert 're.search(r"</?script", pwa_head' in launcher
@@ -5995,4 +5996,688 @@ const okFetch = async () => ({
     )
     assert res.returncode == 0, f"filelinks capture matrix failed: {res.stdout}\n{res.stderr}"
     assert "FILELINKS_CAPTURE_MATRIX_OK" in res.stdout
+
+
+def test_proxy_tree_exposes_window_bell_and_session_has_bell() -> None:
+    """_build_tree exposes window.bell and session.has_bell, and stays compatible without trailing columns."""
+    module = _load_web_shell_proxy()
+
+    def _session(tree: dict, name: str) -> dict:
+        match = next((item for item in tree["sessions"] if item["name"] == name), None)
+        assert match is not None, tree
+        return match
+
+    async def _run(mock_lines: dict[str, str]) -> dict:
+        async def fake_tmux(*args: str) -> tuple[int, str, str]:
+            cmd = args[0] if args else ""
+            if cmd in mock_lines:
+                return 0, mock_lines[cmd], ""
+            # Unknown tmux probes (clients, client tty) stay empty so the tree still builds.
+            return 0, "", ""
+
+        module._tmux_exec = fake_tmux  # type: ignore[method-assign]
+        return await module._build_tree(None)
+
+    flagged = asyncio.run(
+        _run(
+            {
+                "list-sessions": "$1\tweb\t1\t#\n$2\tquiet\t0\t\n$3\twbell\t0\t\n",
+                "list-windows": (
+                    "web\t@1\t0\tmain\t1\t0\n"
+                    "quiet\t@2\t0\tmain\t1\t0\n"
+                    "wbell\t@3\t0\tmain\t1\t1\n"
+                ),
+                "list-panes": (
+                    "web\t@1\t%1\t0\tbash\t1\t0\n"
+                    "quiet\t@2\t%2\t0\tbash\t1\t0\n"
+                    "wbell\t@3\t%3\t0\tbash\t1\t0\n"
+                ),
+            }
+        )
+    )
+    web = _session(flagged, "web")
+    quiet = _session(flagged, "quiet")
+    wbell = _session(flagged, "wbell")
+    assert web["has_bell"] is True
+    assert web["windows"][0]["bell"] is False
+    assert quiet["has_bell"] is False
+    assert quiet["windows"][0]["bell"] is False
+    assert wbell["has_bell"] is True
+    assert wbell["windows"][0]["bell"] is True
+
+    legacy = asyncio.run(
+        _run(
+            {
+                "list-sessions": "$1\tweb\t1\n",
+                "list-windows": "web\t@1\t0\tmain\t1\n",
+                "list-panes": "web\t@1\t%1\t0\tbash\t1\t0\n",
+            }
+        )
+    )
+    legacy_web = _session(legacy, "web")
+    assert legacy_web["has_bell"] is False
+    assert legacy_web["windows"][0]["bell"] is False
+    assert legacy_web["windows"][0]["id"] == "@1"
+
+
+def test_proxy_serves_zero_cache_service_worker(tmp_path: pathlib.Path) -> None:
+    """Authenticated GET /sw.js is a zero-cache worker; unauthenticated GET is 401 and POST is 405."""
+    assert PROXY_PY.is_file(), "scripts/web-shell-proxy.py missing"
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    upstream_port, stop_ev, upstream_thread, _captured = _start_fake_upstream_ws_http()
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        _tmux(env, "new-session", "-d", "-s", "web")
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+                "--upstream-port",
+                str(upstream_port),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        auth = _basic_auth(cred)
+
+        code, hdrs, body = _http_raw(
+            proxy_port, "GET", "/sw.js", headers={"Authorization": auth}
+        )
+        assert code == 200, (code, body)
+        assert hdrs.get("content-type") == "application/javascript; charset=utf-8"
+        assert hdrs.get("cache-control") == "no-cache"
+        assert hdrs.get("service-worker-allowed") == "/"
+        assert hdrs.get("x-content-type-options") == "nosniff"
+        text = body.decode("utf-8")
+        assert "notificationclick" in text
+        assert "clws-focus-target" in text
+        assert 'addEventListener("fetch"' not in text
+        assert "addEventListener('fetch'" not in text
+
+        code, hdrs, _body = _http_raw(proxy_port, "GET", "/sw.js")
+        assert code == 401
+        assert "www-authenticate" in hdrs
+
+        code, _hdrs, _body = _http_raw(
+            proxy_port, "POST", "/sw.js", headers={"Authorization": auth}
+        )
+        assert code == 405
+    finally:
+        if proxy_proc is not None:
+            proxy_proc.terminate()
+            try:
+                proxy_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proxy_proc.kill()
+                proxy_proc.wait(timeout=3)
+        stop_ev.set()
+        upstream_thread.join(timeout=3)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+
+
+NOTIFY_JS = REPO_ROOT / "scripts" / "web-shell-notify.js"
+SIDEBAR_JS = REPO_ROOT / "scripts" / "web-shell-sidebar.js"
+
+
+def test_web_shell_notify_static_safety_and_injection(tmp_path: pathlib.Path) -> None:
+    """Notify script is injected after file links, hashed into the cache key, and stays DOM-safe."""
+    assert NOTIFY_JS.is_file(), "scripts/web-shell-notify.js missing"
+    src = NOTIFY_JS.read_text(encoding="utf-8")
+    assert "</script" not in src.lower()
+    for banned in (".innerHTML", "insertAdjacentHTML", "outerHTML", "document.write"):
+        assert banned not in src
+    _argv, html, _res = _launch_with_stub(tmp_path)
+    filelinks_pos = html.index('<script id="web-shell-filelinks">')
+    notify_pos = html.index('<script id="web-shell-notify">')
+    assert filelinks_pos < notify_pos
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+    assert "{notify_src}" in launcher
+    assert "NOTIFY_JS=" in launcher
+
+
+def test_web_shell_notify_parser_and_delivery_matrix() -> None:
+    """OSC/BEL parser and delivery matrix: happy, negative, boundary, and permission races."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    assert NOTIFY_JS.is_file(), "scripts/web-shell-notify.js missing"
+    node_script = r"""
+const assert = require("assert");
+const api = require(process.argv[1]);
+
+function feedAll(parser, chunks) {
+  for (const chunk of chunks) parser.feed(Buffer.from(chunk, "utf8"));
+}
+
+process.on("unhandledRejection", (err) => { throw err; });
+
+function collect(chunks, opts) {
+  const got = [];
+  const parser = api.createNotifyParser(Object.assign({
+    onNotify: (n) => got.push(n),
+    maxBytes: 4096,
+  }, opts || {}));
+  feedAll(parser, chunks);
+  return got;
+}
+
+function assertClean(note) {
+  assert.ok(note.title.length <= 80, note.title);
+  assert.ok(note.body.length <= 180, note.body);
+  assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note.title + note.body));
+}
+
+// Happy: OSC 9, 777, 99 single and two-part base64, BEL, tmux DCS, split chunks.
+{
+  const osc9 = collect(["\x1b]9;Build finished\x07"]);
+  assert.strictEqual(osc9.length, 1);
+  assert.ok(osc9[0].body.includes("Build finished") || osc9[0].title.includes("Build finished"));
+  assertClean(osc9[0]);
+
+  const osc777 = collect(["\x1b]777;notify;Grok;Turn done\x1b\\"]);
+  assert.strictEqual(osc777.length, 1);
+  assert.ok((osc777[0].title + osc777[0].body).includes("Grok"));
+  assert.ok((osc777[0].title + osc777[0].body).includes("Turn done"));
+  assertClean(osc777[0]);
+
+  const titleB64 = Buffer.from("Cursor", "utf8").toString("base64");
+  const bodyB64 = Buffer.from("Turn done", "utf8").toString("base64");
+  const osc99 = collect([
+    "\x1b]99;i=cursor:d=0:p=title:e=1;" + titleB64 + "\x1b\\",
+    "\x1b]99;i=cursor:d=1:p=body:e=1;" + bodyB64 + "\x1b\\",
+  ]);
+  assert.strictEqual(osc99.length, 1);
+  assert.ok(osc99[0].title.includes("Cursor"));
+  assert.ok(osc99[0].body.includes("Turn done"));
+  assertClean(osc99[0]);
+
+  const single99 = collect(["\x1b]99;i=solo:d=1:p=title;" + "Hi\x1b\\"]);
+  assert.strictEqual(single99.length, 1);
+  assertClean(single99[0]);
+
+  const bel = collect(["\x07"]);
+  assert.strictEqual(bel.length, 1);
+  assertClean(bel[0]);
+
+  const dcs = "\x1bPtmux;\x1b\x1b]777;notify;Gemini;Ready\x07\x1b\\";
+  const split = collect([dcs.slice(0, 7), dcs.slice(7, 18), dcs.slice(18)]);
+  assert.strictEqual(split.length, 1);
+  assert.ok((split[0].title + split[0].body).includes("Gemini"));
+  assertClean(split[0]);
+
+  const afterEmpty = collect(["\x1bP\x1b\\", "\x1b]9;After empty DCS\x07"]);
+  assert.strictEqual(afterEmpty.length, 1);
+  assert.ok((afterEmpty[0].title + afterEmpty[0].body).includes("After empty DCS"));
+
+  const stDcs = collect(["\x1bPtmux;\x1b\x1b]777;notify;Gemini;ST done\x1b\x1b\\\x1b\\"]);
+  assert.strictEqual(stDcs.length, 1);
+  assert.ok((stDcs[0].title + stDcs[0].body).includes("ST done"));
+
+  const truncated = collect([
+    "\x1bPtmux;\x1b\x1b]9;half\x1b\\",
+    "\x1bPtmux;\x1b\x1b]9;Clean\x07\x1b\\",
+  ]);
+  assert.strictEqual(truncated.length, 1);
+  assert.ok((truncated[0].title + truncated[0].body).includes("Clean"));
+  assert.ok(!(truncated[0].title + truncated[0].body).includes("half"));
+
+  // V7: An oversized (>4.3 KiB) tmux DCS payload must not wedge depth=1 for later DCS alerts.
+  const afterBigDcs = collect([
+    "\x1bPtmux;\x1b\x1b]52;c;" + "A".repeat(5000) + "\x07\x1b\\",
+    "\x1bPtmux;\x1b\x1b]777;notify;Gemini;After big DCS\x07\x1b\\",
+  ]);
+  assert.strictEqual(afterBigDcs.length, 1);
+  assert.ok((afterBigDcs[0].title + afterBigDcs[0].body).includes("After big DCS"));
+
+  const longTitle = "T".repeat(120);
+  const longBody = "B".repeat(240);
+  const capped = collect(["\x1b]777;notify;" + longTitle + ";" + longBody + "\x07"]);
+  assert.strictEqual(capped.length, 1);
+  assert.ok(capped[0].title.length <= 80);
+  assert.ok(capped[0].body.length <= 180);
+}
+
+// Negative: progress, probes, window title, oversize OSC 52, unknown OSC.
+{
+  assert.strictEqual(collect(["\x1b]9;4;1;50\x07"]).length, 0);
+  assert.strictEqual(collect(["\x1b]99;i=opentui-notifications;?\x1b\\"]).length, 0);
+  assert.strictEqual(collect(["\x1b]0;window title\x07"]).length, 0);
+  const big = "A".repeat(8192);
+  assert.strictEqual(collect(["\x1b]52;c;" + big + "\x07"]).length, 0);
+  assert.strictEqual(collect(["\x1b]9999;nope\x07"]).length, 0);
+  // A BEL after an ignored OSC must not leak as its own notification.
+  assert.strictEqual(collect(["\x1b]0;window title\x07", "x"]).length, 0);
+}
+
+// Boundary / race: cooldown, focus suppression, permission UI, SW preference, title badge.
+{
+  let now = 1000;
+  const shown = [];
+  const permissionCalls = [];
+  function makeEl(tag) {
+    const el = {
+      tagName: tag, children: [], attrs: {}, style: {}, hidden: false,
+      textContent: "", className: "", id: "",
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") this.id = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      appendChild(c) { this.children.push(c); c.parent = this; return c; },
+      addEventListener(type, fn) { (this._l = this._l || {})[type] = (this._l[type] || []).concat(fn); },
+      dispatch(type, ev) { ((this._l || {})[type] || []).forEach((fn) => fn(ev || {})); },
+      querySelector() { return null; },
+    };
+    return el;
+  }
+  const nodes = {};
+  const document = {
+    hidden: true,
+    visibilityState: "hidden",
+    title: "Web Shell",
+    body: makeEl("body"),
+    head: makeEl("head"),
+    createElement: (tag) => makeEl(tag),
+    getElementById(id) { return nodes[id] || null; },
+    addEventListener(type, fn) { (this._l = this._l || {})[type] = (this._l[type] || []).concat(fn); },
+    dispatch(type, ev) { ((this._l || {})[type] || []).forEach((fn) => fn(ev || {})); },
+    hasFocus() { return !this.hidden; },
+  };
+  const origCreate = document.createElement;
+  document.createElement = function (tag) {
+    const el = origCreate(tag);
+    const setId = el.setAttribute;
+    el.setAttribute = function (k, v) {
+      setId.call(el, k, v);
+      if (k === "id") nodes[v] = el;
+    };
+    Object.defineProperty(el, "id", {
+      get() { return this._id || ""; },
+      set(v) { this._id = v; nodes[v] = el; },
+    });
+    return el;
+  };
+  document.body.appendChild = function (c) { this.children.push(c); if (c.id) nodes[c.id] = c; return c; };
+
+  let permissionState = "default";
+  function Notification(title, opts) { shown.push({ title, body: opts && opts.body, via: "ctor" }); }
+  Notification.permission = "default";
+  Notification.requestPermission = function () {
+    permissionCalls.push("request");
+    permissionState = "granted";
+    Notification.permission = "granted";
+    return Promise.resolve("granted");
+  };
+
+  const swShown = [];
+  let swRegObj = null;
+  const storage = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = String(v); } };
+  const windowObj = {
+    Notification,
+    document,
+    localStorage: storage,
+    navigator: {
+      serviceWorker: {
+        register() {
+          swRegObj = {
+            showNotification(title, opts) { swShown.push({ title, opts }); return Promise.resolve(); },
+          };
+          return Promise.resolve(swRegObj);
+        },
+        addEventListener() {},
+      },
+    },
+    addEventListener() {},
+    matchMedia() { return { matches: false }; },
+  };
+  windowObj.window = windowObj;
+
+  const ctrl = api.installWebShellNotify({
+    window: windowObj,
+    document,
+    navigator: windowObj.navigator,
+    localStorage: storage,
+    now: () => now,
+  });
+  assert.strictEqual(permissionCalls.length, 0, "permission must not be requested on load");
+  ctrl.setSettings({ enabled: true, unfocusedOnly: true, includeBel: true, sound: false });
+
+  Promise.resolve().then(() => Promise.resolve()).then(() => {
+  Notification.permission = "granted";
+  ctrl.handleBytes(Buffer.from("\x07"));
+  assert.strictEqual(swShown.length + shown.length, 1, "hidden tab should notify");
+  ctrl.handleBytes(Buffer.from("\x07"));
+  assert.strictEqual(swShown.length + shown.length, 1, "cooldown suppresses duplicate BEL");
+  now += 3000;
+  document.hidden = false;
+  document.visibilityState = "visible";
+  ctrl.handleBytes(Buffer.from("\x07"));
+  assert.strictEqual(swShown.length + shown.length, 1, "focused tab suppresses when unfocusedOnly");
+
+  document.hidden = true;
+  document.visibilityState = "visible";
+  // title badge
+  assert.ok(String(document.title).startsWith("(1)") || String(document.title).includes("(1)"));
+
+  const style = document.getElementById("clws-notify-style");
+  assert.ok(style, "ensureStyle must append clws-notify-style");
+  const styleText = String(style.textContent || "");
+  assert.ok(styleText.indexOf("--gd-") !== -1);
+  assert.ok(styleText.indexOf("position:fixed") !== -1);
+  assert.ok(styleText.indexOf("z-index") !== -1);
+  assert.ok(styleText.indexOf("44px") !== -1);
+
+  const triggerBtn = document.createElement("button");
+  triggerBtn.setAttribute("aria-expanded", "false");
+  ctrl.togglePopover(triggerBtn);
+  const pop = document.getElementById("clws-notify-popover");
+  assert.ok(pop, "popover missing");
+  assert.strictEqual(triggerBtn.getAttribute("aria-expanded"), "true");
+  const status = document.getElementById("clws-notify-permission-status") || pop;
+  assert.strictEqual(status.getAttribute("role"), "status");
+  assert.strictEqual(status.getAttribute("aria-live"), "polite");
+  const statusText = status.textContent || "";
+  assert.ok(/default|granted|denied|unsupported|not requested|permission/i.test(statusText) || pop.children.length > 0);
+  document.dispatch("click", { target: document.body });
+  assert.strictEqual(pop.hidden, true, "outside click closes popover");
+  assert.strictEqual(triggerBtn.getAttribute("aria-expanded"), "false");
+
+  for (const state of ["default", "granted", "denied", "unsupported"]) {
+    if (state === "unsupported") {
+      windowObj.Notification = undefined;
+    } else {
+      windowObj.Notification = Notification;
+      Notification.permission = state;
+    }
+    if (typeof ctrl.renderPermissionState === "function") ctrl.renderPermissionState();
+    const text = (document.getElementById("clws-notify-permission-status") || {}).textContent || "";
+    if (text) assert.ok(text.toLowerCase().includes(state) || text.length > 0);
+  }
+
+  windowObj.Notification = Notification;
+  Notification.permission = "default";
+  const permBtn = document.getElementById("clws-notify-permission-btn") || document.getElementById("btn-notify-permission");
+  if (permBtn && permBtn.dispatch) {
+    permBtn.dispatch("click", { preventDefault() {} });
+    assert.strictEqual(permissionCalls.length, 1);
+  } else {
+    // Controller must expose an explicit permission action used only by the button.
+    assert.strictEqual(typeof ctrl.requestPermission, "function");
+  }
+
+  // No service worker: fall back to Notification constructor.
+  const shown2 = [];
+  function Notification2(title, opts) { shown2.push({ title, body: opts && opts.body }); }
+  Notification2.permission = "granted";
+  Notification2.requestPermission = () => Promise.resolve("granted");
+  const doc2 = {
+    hidden: true, visibilityState: "hidden", title: "Web Shell",
+    body: { appendChild() {} },
+    createElement: () => makeEl("div"),
+    getElementById() { return null; },
+    addEventListener() {},
+    hasFocus() { return false; },
+  };
+  const ctrl2 = api.installWebShellNotify({
+    window: { Notification: Notification2, document: doc2, addEventListener() {} },
+    document: doc2,
+    navigator: {},
+    localStorage: { getItem() { return null; }, setItem() {} },
+    now: () => 5000,
+  });
+  ctrl2.setSettings({ enabled: true, unfocusedOnly: true, includeBel: true, sound: false });
+  ctrl2.handleBytes(Buffer.from("\x07"));
+  assert.strictEqual(shown2.length, 1, "fallback Notification constructor");
+
+  document.hidden = false;
+  document.visibilityState = "visible";
+  ctrl.setSettings({ enabled: false, unfocusedOnly: true, includeBel: true, sound: false });
+  Notification.permission = "granted";
+  windowObj.Notification = Notification;
+  const beforeTest = swShown.length + shown.length;
+  ctrl.testNotification();
+  assert.ok(swShown.length + shown.length > beforeTest, "test notification delivers on a focused tab even when alerts are disabled");
+
+  Notification.permission = "denied";
+  const deniedBefore = swShown.length;
+  ctrl.testNotification();
+  assert.strictEqual(swShown.length, deniedBefore, "denied permission must not call showNotification");
+  assert.strictEqual(
+    (document.getElementById("clws-notify-permission-status") || {}).textContent,
+    "Grant browser permission first"
+  );
+
+  Notification.permission = "default";
+  const defaultBefore = swShown.length;
+  ctrl.testNotification();
+  assert.strictEqual(swShown.length, defaultBefore, "default permission must not call showNotification");
+
+  Notification.permission = "granted";
+  assert.ok(swRegObj, "service worker registration missing");
+  swRegObj.showNotification = function () { return Promise.reject(new Error("sw rejected")); };
+  ctrl.testNotification();
+
+  if (typeof ctrl.onFocus === "function") ctrl.onFocus();
+  assert.ok(!String(document.title).startsWith("("));
+  return Promise.resolve().then(() => Promise.resolve()).then(() => {
+    console.log("NOTIFY_MATRIX_OK");
+  });
+  }).catch((err) => { console.error(err); process.exit(1); });
+}
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(NOTIFY_JS)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"notify matrix failed: {res.stdout}\n{res.stderr}"
+    assert "NOTIFY_MATRIX_OK" in res.stdout
+
+
+def test_sidebar_bell_badges_rising_edge_and_hidden_poll() -> None:
+    """Sidebar carries bell flags, badges rising edges once, and polls hidden tabs only when alerts want it."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    node_script = r"""
+const assert = require("assert");
+const api = require(process.argv[1]);
+
+const normalized = api.normalizeTreePayload({
+  active_session: "web",
+  active_window: "@1",
+  active_pane: "%1",
+  sessions: [{
+    id: "$1", name: "web", attached: true, has_bell: true,
+    windows: [{ id: "@1", index: 0, name: "main", active: true, bell: true, panes: [
+      { id: "%1", index: 0, cmd: "bash", active: true, mode: false },
+    ]}],
+  }],
+});
+assert.strictEqual(normalized.sessions[0].has_bell, true);
+assert.strictEqual(normalized.sessions[0].windows[0].bell, true);
+
+function makeClassList() {
+  const set = new Set();
+  return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c), toggle() {} };
+}
+function makeEl(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(), children: [], attrs: {}, style: {}, dataset: {},
+    className: "", textContent: "", id: "", hidden: false, disabled: false,
+    classList: makeClassList(),
+    setAttribute(k, v) { this.attrs[k] = String(v); if (k === "id") this.id = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+    appendChild(c) { this.children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { this.children = this.children.filter((x) => x !== c); return c; },
+    addEventListener(type, fn) { this._l = this._l || {}; (this._l[type] = this._l[type] || []).push(fn); },
+    dispatch(type, ev) { ((this._l || {})[type] || []).forEach((fn) => fn(ev || { preventDefault() {}, stopPropagation() {} })); },
+    querySelectorAll() { return []; },
+    focus() {},
+  };
+  Object.defineProperty(el, "firstChild", { get() { return this.children[0] || null; } });
+  return el;
+}
+function walk(node, pred, out) {
+  if (!node) return out;
+  if (pred(node)) out.push(node);
+  (node.children || []).forEach((c) => walk(c, pred, out));
+  return out;
+}
+
+const byId = {};
+const doc = {
+  visibilityState: "visible",
+  title: "",
+  body: makeEl("body"),
+  head: makeEl("head"),
+  readyState: "complete",
+  createElement: (tag) => makeEl(tag),
+  getElementById(id) { return byId[id] || walk(this.body, (e) => e.id === id, [])[0] || null; },
+  addEventListener() {},
+};
+const origCreate = doc.createElement;
+doc.createElement = function (tag) {
+  const el = origCreate(tag);
+  const rawSet = el.setAttribute.bind(el);
+  el.setAttribute = function (k, v) { rawSet(k, v); if (k === "id") byId[v] = el; };
+  return el;
+};
+doc.body.appendChild = function (c) { this.children.push(c); return c; };
+
+let tree = {
+  active_session: "web", active_window: "@1", active_pane: "%1",
+  sessions: [{ id: "$1", name: "web", attached: true, has_bell: true, windows: [
+    { id: "@1", index: 0, name: "main", active: true, bell: true, panes: [{ id: "%1", index: 0, cmd: "bash", active: true }] },
+  ]}],
+};
+const fetches = [];
+async function fakeFetch(url, opts) {
+  fetches.push({ url, method: (opts && opts.method) || "GET", body: opts && opts.body });
+  if (String(url).indexOf("/api/tmux/switch") === 0) {
+    return { ok: true, status: 200, json: async () => tree };
+  }
+  return { ok: true, status: 200, json: async () => tree };
+}
+
+const bells = [];
+let wantPoll = false;
+const swListeners = [];
+const intervals = [];
+const win = {
+  term: { focus() {} },
+  fetch: fakeFetch,
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  location: { reload() {} },
+  addEventListener() {},
+  setInterval(fn, ms) { intervals.push({ fn, ms }); return intervals.length; },
+  __webShellNotify: {
+    notifyTmuxBell(info) { bells.push(info); },
+    togglePopover() {},
+    isBackgroundPollWanted() { return wantPoll; },
+  },
+};
+const nav = {
+  serviceWorker: {
+    addEventListener(type, fn) { if (type === "message") swListeners.push(fn); },
+  },
+};
+const storage = { getItem() { return null; }, setItem() {} };
+let fakeNow = 0;
+const ctrl = api.installSidebarLayer({
+  document: doc, window: win, navigator: nav, localStorage: storage,
+  fetch: fakeFetch, clientId: "cl_0123456789abcdef", setInterval: win.setInterval,
+  now: () => fakeNow,
+});
+assert(ctrl);
+
+(async () => {
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  ctrl.applyTree(tree);
+  const dots = walk(ctrl.list, (e) => String(e.className).indexOf("clws-bell-dot") !== -1, []);
+  assert.ok(dots.length >= 1, "alerting rows must render a bell dot");
+  assert.strictEqual(bells.length, 0, "initial load must not notify for a pre-existing bell");
+
+  tree = JSON.parse(JSON.stringify(tree));
+  tree.sessions[0].has_bell = false;
+  tree.sessions[0].windows[0].bell = false;
+  ctrl.applyTree(tree);
+  tree = JSON.parse(JSON.stringify(tree));
+  tree.sessions[0].has_bell = true;
+  tree.sessions[0].windows[0].bell = true;
+  ctrl.applyTree(tree);
+  assert.strictEqual(bells.length, 1, "rising edge fires once");
+  ctrl.applyTree(tree);
+  assert.strictEqual(bells.length, 1, "repeat poll must not re-fire");
+
+  const alertsBtn = doc.getElementById("clws-notify-btn");
+  assert.ok(alertsBtn, "Alerts button missing");
+  assert.strictEqual(alertsBtn.textContent, "Alerts");
+
+  assert.ok(swListeners.length >= 1, "service worker message listener missing");
+  fetches.length = 0;
+  swListeners[0]({ data: { type: "clws-focus-target", session: "web", window: "@1" } });
+  await new Promise((r) => setImmediate(r));
+  const switched = fetches.find((f) => String(f.url).indexOf("/api/tmux/switch") === 0);
+  assert.ok(switched, "focus target must switch");
+  const switchBody = JSON.parse(switched.body);
+  assert.strictEqual(switchBody.window_id, "@1");
+  assert.strictEqual(switchBody.window, undefined);
+
+  assert.strictEqual(intervals.length, 1, "hidden poll timer must register");
+  function treeFetches() {
+    return fetches.filter((f) => String(f.url).indexOf("/api/tmux/tree") === 0).length;
+  }
+  doc.visibilityState = "hidden";
+  wantPoll = false;
+  fetches.length = 0;
+  intervals[0].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(treeFetches(), 0, "hidden poll stays off when alerts are not wanted");
+
+  wantPoll = true;
+  fakeNow = 10000;
+  intervals[0].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(treeFetches(), 1, "hidden poll fetches once at 10000ms");
+
+  fakeNow = 15000;
+  intervals[0].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(treeFetches(), 1, "hidden poll waits for the 10s gate");
+
+  fakeNow = 20000;
+  intervals[0].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(treeFetches(), 2, "hidden poll fetches again at 20000ms");
+
+  console.log("SIDEBAR_BELL_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(SIDEBAR_JS)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"sidebar bell test failed: {res.stdout}\n{res.stderr}"
+    assert "SIDEBAR_BELL_OK" in res.stdout
 

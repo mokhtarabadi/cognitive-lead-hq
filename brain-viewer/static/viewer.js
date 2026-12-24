@@ -18,6 +18,13 @@
   var SIDEBAR_COLLAPSED_KEY = "bv_sidebar_collapsed";
   var DRAFT_PREFIX = "bv_draft:";
   var REVIEW_COMMENTS_PREFIX = "bv_review_comments:";
+  var NOTIFY_ENABLED_KEY = "bv_notify_enabled";
+  var NOTIFY_UNFOCUSED_KEY = "bv_notify_unfocused_only";
+  var NOTIFY_SOUND_KEY = "bv_notify_sound";
+  var NOTIFY_PREVIEW_KEY = "bv_notify_preview";
+  var NOTIFY_TITLE_BASE = "Brain ACP Chat";
+  var NOTIFY_PREVIEW_CHARS = 120;
+  var SESSION_PIN_CEILING_MS = 800;
   var MAX_REVIEW_COMMENTS_BYTES = 64 * 1024;
   var MAX_COMMENT_QUOTE_CHARS = 1200;
   var MAX_COMMENT_PREVIEW_CHARS = 160;
@@ -63,6 +70,15 @@
   var btnClearReviewCommentsEl = document.getElementById("btn-clear-review-comments");
   var reviewCommentsListEl = document.getElementById("review-comments-list");
   var btnThemeToggleEl = document.getElementById("btn-theme-toggle");
+  var btnNotifySettingsEl = document.getElementById("btn-notify-settings");
+  var notifyPopoverEl = document.getElementById("notify-popover");
+  var notifyPermissionStatusEl = document.getElementById("notify-permission-status");
+  var btnNotifyPermissionEl = document.getElementById("btn-notify-permission");
+  var toggleNotifyEnabledEl = document.getElementById("toggle-notify-enabled");
+  var toggleNotifyUnfocusedEl = document.getElementById("toggle-notify-unfocused");
+  var toggleNotifySoundEl = document.getElementById("toggle-notify-sound");
+  var toggleNotifyPreviewEl = document.getElementById("toggle-notify-preview");
+  var btnNotifyTestEl = document.getElementById("btn-notify-test");
   var btnLogoutEl = document.getElementById("btn-logout");
   var acpMetaBarEl = document.getElementById("acp-meta-bar");
 
@@ -178,6 +194,21 @@
   var loadingOlder = false;
   var olderLoadError = "";
   var lastScrollTop = 0;
+  var sessionPinActive = false;
+  var sessionPinSeq = 0;
+  var sessionPinObserver = null;
+  var sessionPinRaf = 0;
+  var sessionPinStable = 0;
+  var sessionPinLastHeight = 0;
+  var sessionPinStartedAt = 0;
+  var sessionPinFrames = 0;
+  var sessionPinTimer = null;
+  var notifySwReg = null;
+  var notifyUnread = 0;
+  var notifyEnabled = false;
+  var notifyUnfocusedOnly = true;
+  var notifySound = false;
+  var notifyPreview = false;
   var voiceState = "idle";
   var voiceCaptureToken = 0;
   var activeVoiceStream = null;
@@ -370,6 +401,393 @@
       if (jumpLatestEl) jumpLatestEl.hidden = true;
     } else if (jumpLatestEl) {
       jumpLatestEl.hidden = false;
+    }
+  }
+
+  /**
+   * Stop the session-switch bottom pin without changing the user's scroll intent flag
+   * unless the caller is leaving the chat surface.
+   */
+  function cancelSessionPin() {
+    sessionPinActive = false;
+    sessionPinStable = 0;
+    if (sessionPinTimer && typeof clearTimeout === "function") {
+      clearTimeout(sessionPinTimer);
+    }
+    sessionPinTimer = null;
+    if (sessionPinObserver) {
+      try {
+        sessionPinObserver.disconnect();
+      } catch (_err) {
+        /* Observer teardown must never throw into the chat UI. */
+      }
+      sessionPinObserver = null;
+    }
+    if (sessionPinRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(sessionPinRaf);
+    }
+    sessionPinRaf = 0;
+  }
+
+  /**
+   * Snap the feed viewport to the current scrollHeight and keep the jump control hidden.
+   */
+  function pinFeedToBottom() {
+    if (!feedViewportEl) return;
+    feedViewportEl.scrollTop = feedViewportEl.scrollHeight;
+    userPinnedToBottom = true;
+    if (jumpLatestEl) jumpLatestEl.hidden = true;
+    lastScrollTop = feedViewportEl.scrollTop || 0;
+  }
+
+  /**
+   * Release the settle hold after the layout clock stops, leaving the user pinned.
+   */
+  function releaseSessionPinHold() {
+    sessionPinActive = false;
+    sessionPinStable = 0;
+    if (sessionPinTimer && typeof clearTimeout === "function") {
+      clearTimeout(sessionPinTimer);
+    }
+    sessionPinTimer = null;
+    if (sessionPinObserver) {
+      try {
+        sessionPinObserver.disconnect();
+      } catch (_err) {
+        /* Ignore disconnect failures from partial DOM mocks. */
+      }
+      sessionPinObserver = null;
+    }
+    sessionPinRaf = 0;
+  }
+
+  /**
+   * One settle frame: re-pin while content-visibility grows the feed.
+   * Two stable frames or 30 frames stop rAF, but the observer stays until the 800ms ceiling.
+   */
+  function onSessionPinFrame() {
+    if (!sessionPinActive || sessionPinSeq !== selectSeq || !userPinnedToBottom) {
+      releaseSessionPinHold();
+      return;
+    }
+    var height = feedViewportEl ? feedViewportEl.scrollHeight : 0;
+    pinFeedToBottom();
+    sessionPinFrames += 1;
+    if (height === sessionPinLastHeight) {
+      sessionPinStable += 1;
+    } else {
+      sessionPinStable = 0;
+      sessionPinLastHeight = height;
+    }
+    // Stop the animation clock once layout is stable, but keep the late-growth observer.
+    if (sessionPinStable >= 2 || sessionPinFrames >= 30) {
+      sessionPinRaf = 0;
+      return;
+    }
+    scheduleSessionPinFrame();
+  }
+
+  /**
+   * Queue the next settle frame. A synchronous animation clock is allowed to
+   * finish the bounded loop, but a re-entry guard prevents runaway recursion.
+   */
+  function scheduleSessionPinFrame() {
+    if (typeof requestAnimationFrame !== "function") {
+      releaseSessionPinHold();
+      return;
+    }
+    var busy = false;
+    sessionPinRaf = requestAnimationFrame(function () {
+      if (busy) return;
+      busy = true;
+      try {
+        onSessionPinFrame();
+      } finally {
+        busy = false;
+      }
+    });
+  }
+
+  /**
+   * Pin a newly rendered session to the true bottom while estimated card heights settle.
+   * @param {number} reqSeq selectSeq captured when the session load started.
+   */
+  function pinToBottomOnSessionLoad(reqSeq) {
+    cancelSessionPin();
+    if (reqSeq !== selectSeq || !feedViewportEl) return;
+    userPinnedToBottom = true;
+    sessionPinActive = true;
+    sessionPinSeq = reqSeq;
+    sessionPinStable = 0;
+    sessionPinFrames = 0;
+    sessionPinStartedAt = Date.now();
+    pinFeedToBottom();
+    sessionPinLastHeight = feedViewportEl.scrollHeight;
+    if (feedEl && typeof ResizeObserver === "function") {
+      var pinObserver = new ResizeObserver(function () {
+        // A disconnected observer from a previous session must not move the new feed.
+        if (sessionPinObserver !== pinObserver) return;
+        if (!sessionPinActive || sessionPinSeq !== reqSeq || selectSeq !== reqSeq || !userPinnedToBottom) return;
+        pinFeedToBottom();
+      });
+      sessionPinObserver = pinObserver;
+      try {
+        sessionPinObserver.observe(feedEl);
+      } catch (_err) {
+        sessionPinObserver = null;
+      }
+    }
+    scheduleSessionPinFrame();
+    if (typeof setTimeout === "function") {
+      sessionPinTimer = setTimeout(function () {
+        if (sessionPinSeq === reqSeq) releaseSessionPinHold();
+      }, SESSION_PIN_CEILING_MS);
+    }
+    if (typeof document !== "undefined" && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(function () {
+        // Late font metrics can grow scrollHeight after the settle loop ends.
+        if (reqSeq === selectSeq && userPinnedToBottom) pinFeedToBottom();
+      }).catch(function () {});
+    }
+  }
+
+  /**
+   * User scroll intent cancels the settle hold so later height growth cannot yank the feed.
+   */
+  function onSessionPinUserIntent() {
+    if (sessionPinActive) cancelSessionPin();
+  }
+
+  /** Read a persisted notify flag, falling back when storage is empty. */
+  function readNotifyFlag(key, fallback) {
+    var raw = safeGet(key);
+    if (raw === null || raw === undefined || raw === "") return fallback;
+    return raw === "1" || raw === "true";
+  }
+
+  /** Persist one notify flag as 1/0. */
+  function writeNotifyFlag(key, value) {
+    safeSet(key, value ? "1" : "0");
+  }
+
+  /** True when the chat tab is hidden or unfocused. */
+  function isNotifyTabUnfocused() {
+    if (typeof document !== "undefined" && document.hidden) return true;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return true;
+    if (typeof document !== "undefined" && typeof document.hasFocus === "function" && !document.hasFocus()) return true;
+    return false;
+  }
+
+  /** Render the four Notification permission states with text only. */
+  function renderNotifyPermissionState() {
+    if (!notifyPermissionStatusEl) return;
+    var state = "unsupported";
+    if (typeof Notification !== "undefined" && Notification && typeof Notification.permission === "string") {
+      state = Notification.permission;
+    }
+    if (state === "granted") notifyPermissionStatusEl.textContent = "Notifications allowed";
+    else if (state === "denied") notifyPermissionStatusEl.textContent = "Notifications blocked";
+    else if (state === "default") notifyPermissionStatusEl.textContent = "Permission not requested";
+    else notifyPermissionStatusEl.textContent = "Notifications unsupported";
+  }
+
+  /** Close the alerts popover and sync the header button. */
+  function closeNotifyPopover() {
+    if (notifyPopoverEl) notifyPopoverEl.hidden = true;
+    if (btnNotifySettingsEl) btnNotifySettingsEl.setAttribute("aria-expanded", "false");
+  }
+
+  /** Toggle the alerts popover from the header button. */
+  function toggleNotifyPopover() {
+    if (!notifyPopoverEl) return;
+    var opening = notifyPopoverEl.hidden !== false;
+    notifyPopoverEl.hidden = !opening;
+    if (btnNotifySettingsEl) btnNotifySettingsEl.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) renderNotifyPermissionState();
+  }
+
+  /** Restore the base document title and clear the unread badge. */
+  function clearNotifyTitle() {
+    notifyUnread = 0;
+    if (typeof document !== "undefined") document.title = NOTIFY_TITLE_BASE;
+  }
+
+  /** Prefix the document title with the unread notification count. */
+  function bumpNotifyTitle() {
+    notifyUnread += 1;
+    if (typeof document !== "undefined") {
+      document.title = "(" + notifyUnread + ") " + NOTIFY_TITLE_BASE;
+    }
+  }
+
+  /** Strip control characters and cap a preview snippet. */
+  function sanitizeNotifyPreview(text) {
+    var cleaned = String(text || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (cleaned.length > NOTIFY_PREVIEW_CHARS) cleaned = cleaned.slice(0, NOTIFY_PREVIEW_CHARS);
+    return cleaned;
+  }
+
+  /** Optional short chime. Missing or blocked AudioContext is ignored. */
+  function playNotifyChime() {
+    if (!notifySound) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.frequency.value = 660;
+      gain.gain.value = 0.03;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    } catch (_err) {
+      /* Audio is optional and must not break notification delivery. */
+    }
+  }
+
+  /**
+   * Show one notification through the service worker, then the Notification constructor.
+   * Denied or missing APIs return without throwing.
+   */
+  function showBrainNotification(title, body, sessionId) {
+    var payload = { body: body, tag: "bv-turn", data: { session_id: sessionId || "" } };
+    var granted = typeof Notification !== "undefined" && Notification && Notification.permission === "granted";
+    if (!granted) return;
+    try {
+      if (notifySwReg && typeof notifySwReg.showNotification === "function") {
+        Promise.resolve(notifySwReg.showNotification(title, payload)).catch(function () {});
+        playNotifyChime();
+        return;
+      }
+    } catch (_swErr) {
+      /* Fall through to the page Notification constructor. */
+    }
+    try {
+      if (typeof Notification === "function") {
+        new Notification(title, { body: body, tag: "bv-turn" });
+        playNotifyChime();
+      }
+    } catch (_noteErr) {
+      /* Unsupported constructors degrade to the title badge only. */
+    }
+  }
+
+  /**
+   * Deliver a turn notification when settings allow it.
+   * Cancelled turns are ignored. Preview stays off unless the operator enabled it.
+   */
+  function deliverTurnNotification(kind, data) {
+    if (!notifyEnabled) return;
+    if (kind === "done" && data && data.stop_reason === "cancelled") return;
+    if (notifyUnfocusedOnly && !isNotifyTabUnfocused()) return;
+    var body = "Reply ready";
+    var title = NOTIFY_TITLE_BASE;
+    if (kind === "turn_error") {
+      title = "Brain ACP Chat error";
+      body = "Turn failed";
+    } else if (notifyPreview && data && data.message && data.message.content) {
+      body = sanitizeNotifyPreview(data.message.content) || "Reply ready";
+    }
+    showBrainNotification(title, body, data && data.session_id);
+    bumpNotifyTitle();
+  }
+
+  /** Register the zero-cache worker. Missing serviceWorker support is ignored. */
+  function registerBrainNotifyWorker() {
+    if (!navigator.serviceWorker || typeof navigator.serviceWorker.register !== "function") return;
+    try {
+      navigator.serviceWorker.register("/sw.js").then(function (reg) {
+        notifySwReg = reg || null;
+      }).catch(function () {
+        notifySwReg = null;
+      });
+    } catch (_err) {
+      notifySwReg = null;
+    }
+  }
+
+  /** Apply checkbox state from storage defaults. */
+  function syncNotifyControlsFromState() {
+    if (toggleNotifyEnabledEl) toggleNotifyEnabledEl.checked = notifyEnabled;
+    if (toggleNotifyUnfocusedEl) toggleNotifyUnfocusedEl.checked = notifyUnfocusedOnly;
+    if (toggleNotifySoundEl) toggleNotifySoundEl.checked = notifySound;
+    if (toggleNotifyPreviewEl) toggleNotifyPreviewEl.checked = notifyPreview;
+  }
+
+  /** Bind alerts UI, permission click, and service-worker focus messages. */
+  function installBrainNotifications() {
+    notifyEnabled = readNotifyFlag(NOTIFY_ENABLED_KEY, false);
+    notifyUnfocusedOnly = readNotifyFlag(NOTIFY_UNFOCUSED_KEY, true);
+    notifySound = readNotifyFlag(NOTIFY_SOUND_KEY, false);
+    notifyPreview = readNotifyFlag(NOTIFY_PREVIEW_KEY, false);
+    syncNotifyControlsFromState();
+    renderNotifyPermissionState();
+    closeNotifyPopover();
+    registerBrainNotifyWorker();
+
+    if (btnNotifySettingsEl) {
+      btnNotifySettingsEl.addEventListener("click", function (evt) {
+        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+        toggleNotifyPopover();
+      });
+    }
+    if (btnNotifyPermissionEl) {
+      btnNotifyPermissionEl.addEventListener("click", function () {
+        // Permission is requested only from this explicit click, never on page load.
+        if (typeof Notification === "undefined" || typeof Notification.requestPermission !== "function") {
+          renderNotifyPermissionState();
+          return;
+        }
+        try {
+          Promise.resolve(Notification.requestPermission()).then(function () {
+            renderNotifyPermissionState();
+          }).catch(function () {
+            renderNotifyPermissionState();
+          });
+        } catch (_err) {
+          renderNotifyPermissionState();
+        }
+      });
+    }
+    function bindToggle(el, key, setter) {
+      if (!el) return;
+      el.addEventListener("change", function () {
+        setter(Boolean(el.checked));
+        writeNotifyFlag(key, Boolean(el.checked));
+      });
+    }
+    bindToggle(toggleNotifyEnabledEl, NOTIFY_ENABLED_KEY, function (v) { notifyEnabled = v; });
+    bindToggle(toggleNotifyUnfocusedEl, NOTIFY_UNFOCUSED_KEY, function (v) { notifyUnfocusedOnly = v; });
+    bindToggle(toggleNotifySoundEl, NOTIFY_SOUND_KEY, function (v) { notifySound = v; });
+    bindToggle(toggleNotifyPreviewEl, NOTIFY_PREVIEW_KEY, function (v) { notifyPreview = v; });
+    if (btnNotifyTestEl) {
+      btnNotifyTestEl.addEventListener("click", function () {
+        if (typeof Notification === "undefined" || !Notification || Notification.permission !== "granted") {
+          if (notifyPermissionStatusEl) notifyPermissionStatusEl.textContent = "Grant browser permission first";
+          playNotifyChime();
+          return;
+        }
+        showBrainNotification(NOTIFY_TITLE_BASE, "Test notification", activeSessionId || "");
+      });
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("click", function (evt) {
+        if (!notifyPopoverEl || notifyPopoverEl.hidden !== false) return;
+        var target = evt && evt.target;
+        if (notifyPopoverEl.contains && target && notifyPopoverEl.contains(target)) return;
+        if (btnNotifySettingsEl && target === btnNotifySettingsEl) return;
+        if (btnNotifySettingsEl && btnNotifySettingsEl.contains && target && btnNotifySettingsEl.contains(target)) return;
+        closeNotifyPopover();
+      });
+    }
+    if (navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === "function") {
+      navigator.serviceWorker.addEventListener("message", function (evt) {
+        var data = evt && evt.data;
+        if (!data || data.type !== "bv-focus-session" || !data.session_id) return;
+        if (authenticated) selectSession(String(data.session_id));
+      });
     }
   }
 
@@ -609,6 +1027,9 @@
       commentJumpTimer = null;
     }
     pendingComments = [];
+    cancelSessionPin();
+    closeNotifyPopover();
+    clearNotifyTitle();
     renderReviewCommentsTray();
     swipeGesture = null;
     suppressNextTabClick = false;
@@ -2085,7 +2506,7 @@
     } else {
       setBusy(false);
     }
-    maybeScrollToBottom(true);
+    pinToBottomOnSessionLoad(selectSeq);
     if (feedViewportEl) lastScrollTop = feedViewportEl.scrollTop || 0;
   }
 
@@ -2411,6 +2832,7 @@
       var nextMeta = data.meta || (data.session && data.session.meta);
       if (nextMeta) renderSessionMeta(nextMeta);
       maybeScrollToBottom(wasNear);
+      deliverTurnNotification("done", data);
     });
     es.addEventListener("turn_error", function (evt) {
       var data = safeJsonParse(evt.data);
@@ -2429,6 +2851,8 @@
         feedErrorTextEl.textContent = msg;
       }
       resetStreamingState();
+      deliverTurnNotification("turn_error", data);
+      if (userPinnedToBottom) maybeScrollToBottom(true);
     });
     es.onerror = function () {
       if (sse === es) {
@@ -2446,10 +2870,13 @@
       clearVoiceState();
     }
     var reqSeq = ++selectSeq;
+    cancelSessionPin();
+    userPinnedToBottom = true;
     activeSessionId = sessionId;
     safeSet(ACTIVE_SESSION_KEY, sessionId);
     hideSlashMenu();
     hidePhrasesMenu();
+    closeNotifyPopover();
     clearStreamTimer();
     stopReconnectPoll();
     resetStreamingState();
@@ -4201,9 +4628,13 @@
       }
     }
     if (evt.key !== "Escape") return;
-    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> phrases menu -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> notify popover -> phrases menu -> slash menu -> row actions -> mobile drawer -> Focus Mode.
     if (selectionPopoverOpen) {
       closeSelectionPopover();
+      return;
+    }
+    if (notifyPopoverEl && notifyPopoverEl.hidden === false) {
+      closeNotifyPopover();
       return;
     }
     if (phrasesMenuEl && !phrasesMenuEl.hidden) {
@@ -4236,6 +4667,13 @@
   if (feedViewportEl) {
     feedViewportEl.addEventListener("scroll", function () {
       var curTop = feedViewportEl.scrollTop || 0;
+      if (sessionPinActive) {
+        // Settle pins must not look like an upward scroll that loads older history.
+        userPinnedToBottom = true;
+        if (jumpLatestEl) jumpLatestEl.hidden = true;
+        lastScrollTop = curTop;
+        return;
+      }
       userPinnedToBottom = isNearBottom();
       if (userPinnedToBottom && jumpLatestEl) {
         jumpLatestEl.hidden = true;
@@ -4245,6 +4683,15 @@
       }
       lastScrollTop = curTop;
     }, { passive: true });
+    feedViewportEl.addEventListener("wheel", onSessionPinUserIntent, { passive: true });
+    feedViewportEl.addEventListener("touchstart", onSessionPinUserIntent, { passive: true });
+    feedViewportEl.addEventListener("pointerdown", onSessionPinUserIntent, { passive: true });
+    feedViewportEl.addEventListener("keydown", function (evt) {
+      if (!evt) return;
+      if (evt.key === "ArrowUp" || evt.key === "PageUp" || evt.key === "Home") {
+        onSessionPinUserIntent();
+      }
+    });
   }
 
   if (jumpLatestEl) {
@@ -4268,10 +4715,15 @@
   });
 
   document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) clearNotifyTitle();
     if (!document.hidden && authenticated && activeSessionId) {
       reconcileActiveSession(activeSessionId);
       if (!sse || sse.readyState === EventSource.CLOSED) connectSse(activeSessionId);
     }
+  });
+
+  window.addEventListener("focus", function () {
+    clearNotifyTitle();
   });
 
   toggleThoughtsEl.addEventListener("change", function () {
@@ -4320,6 +4772,7 @@
 
   showThoughts = safeGet(THOUGHT_STORAGE_KEY) === "1";
   toggleThoughtsEl.checked = showThoughts;
+  installBrainNotifications();
 
   fetchWithTimeout("/api/session", { credentials: "same-origin" })
     .then(function (resp) {

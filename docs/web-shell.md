@@ -229,6 +229,14 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 - Secret names and directories are denied, including `.env`, `.env.local`, private keys, `*.pem`, `planner-users.json`, and `.git/config`. `.env.example`, `.env.sample`, and `.env.template` remain readable. Traversal, symlink escapes, directories, FIFOs, binaries, and non-UTF-8 files fail closed. Files larger than 1 MiB return `413`.
 - `WEB_SHELL_SIDEBAR=0` skips the proxy. A file-link click then shows a proxy-required notice and does not throw.
 
+## Agent notifications
+
+- `scripts/web-shell-notify.js` watches the active pane stream for `OSC 9` (skipping `OSC 9;4` progress), `OSC 777;notify`, `OSC 99` including two-part base64 payloads, and a standalone `BEL`. tmux `ESC P tmux;` passthrough is unwrapped once. `OSC 99` capability probes, window-title OSC sequences, and OSC payloads larger than 4 KiB are ignored, and an oversized sequence never leaks its trailing `BEL` as a new alert.
+- Background panes are covered by tmux `window_bell_flag` and `session_alerts` on the sidebar tree. Alerting rows show a bell dot. A notification fires once on the rising edge, not on every poll and not for bells that were already set on first load. While the tab is hidden, the sidebar refreshes every 10 seconds only when alerts are enabled.
+- The authenticated proxy serves a zero-cache `/sw.js` for desktop and Android. The worker handles install, activate, and notification click only. It does not cache responses. A click focuses the shell and asks the sidebar to switch to the alerting session.
+- The sidebar `Alerts` button opens a settings popover. Permission is requested only when the operator clicks `Enable permission`. Defaults keep alerts off, suppress them while the tab is focused, include terminal BEL, and leave the chime off.
+- Optional agent config, when the operator wants those CLIs to emit desktop notifications: OpenCode `"attention": {"notifications": true}`; Gemini CLI `"general": {"enableNotifications": true}`.
+
 ## File transfer and images
 
 Zmodem, trzsz, and Sixel are enabled only when the host has the
