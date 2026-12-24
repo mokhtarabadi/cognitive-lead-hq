@@ -1,3 +1,14 @@
+## Split manual courier closure from the automatic review-approval relay
+
+Date: 2026-12-24
+Status: accepted
+Context: The executor section labeled `Review-approval relay (manual mode)` required a question-tool relay, a pre-existing `PO_REVIEW_PENDING` line in `tasks/qa/<task>.md`, and a `brain_turn` call for closure XML. Manual mode locks `brain_turn`, and the external Brain cannot write the task file, so downstream manual closure halted even after the Manager approved the work.
+Decision: Keep the automatic relay unchanged under `### Review-approval relay (automatic mode)`. Add `### Review-approval & closure (manual courier mode)` that applies whenever the resolved cognitive mode is `manual` (`COGNITIVE_MODE` overrides the config file; default is `manual`), forbids `brain_turn`, requires a standalone Hands-chat approval literal outside the closure XML, lets closure XML Step 1 record relayed `QA_PASSED` and `PO_REVIEW_PENDING` verdicts plus the approval timestamp, and requires any downstream full-suite closure test gate to pass with exit code 0 before move and `custom_context_commit_and_clean_task`. Manual Step 8 emits closure XML after Brain-chat approval, then requires the same literal in the Hands chat outside the XML. Capability Preflight relays through interactive automatic mode, and the unavailable-question pause is scoped to automatic mode and autopilot.
+Consequences: Manual closure no longer deadlocks on missing bridge writes, a Hands-first XML emission order, or a Brain-chat-only approval. A literal quoted only inside closure XML does not authorize closing. Zero-Autonomous-Commit and the exact closure literals stay enforced. Harness executor copies must be regenerated from `agents/cognitive-executor.md`.
+Rollback: Restore the single manual-labeled relay section and the previous manual Step 8 text, then regenerate prompts and harnesses.
+
+<!-- provenance: tasks/in-progress/500-manual-closure-po-review-relay.md -->
+
 ## Unify Architecture to 100% Brain Turn and Permanently Eliminate Manual Mode
 
 Date: 2026-11-08

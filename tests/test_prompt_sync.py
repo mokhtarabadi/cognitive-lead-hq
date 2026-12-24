@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.104.0"
+    assert shipped == "9.104.1"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -318,9 +318,9 @@ def test_executor_capability_preflight_matches_closure_answer_contract():
 def test_executor_review_relay_accepts_closure_answer_envelope():
     """Keep the operational review relay aligned with closure approval rules."""
     executor = _read(EXECUTOR)
-    review_relay = executor.split("### Review-approval relay (manual mode)", 1)[
+    review_relay = executor.split("### Review-approval relay (automatic mode)", 1)[
         1
-    ].split("### Autopilot mode", 1)[0]
+    ].split("### Review-approval & closure (manual courier mode)", 1)[0]
 
     assert (
         'Accept ONLY the exact standalone Manager answers "Approved for closure" or "Close task"'
@@ -346,6 +346,118 @@ def test_executor_review_relay_accepts_closure_answer_envelope():
         'The existing bare "approved" exception remains limited to the Manager\'s direct answer'
         in review_relay
     )
+
+
+def test_executor_review_relay_is_split_by_cognitive_mode():
+    """Manual courier closure must not reuse the automatic brain_turn relay."""
+    executor = _read(EXECUTOR)
+    assert "### Review-approval relay (manual mode)" not in executor
+    assert "### Review-approval relay (automatic mode)" in executor
+    assert "### Review-approval & closure (manual courier mode)" in executor
+
+
+def test_executor_automatic_review_relay_keeps_brain_turn_closure():
+    """Automatic mode keeps the question-tool relay and Senior Programmer closure XML."""
+    executor = _read(EXECUTOR)
+    automatic = executor.split("### Review-approval relay (automatic mode)", 1)[1].split(
+        "### Review-approval & closure (manual courier mode)", 1
+    )[0]
+    assert "via the question tool" in automatic
+    assert "call\n`brain_turn` once as Senior Programmer for the final closure XML" in automatic
+    assert "the log still records `PO_REVIEW_PENDING`" in automatic
+
+
+def test_executor_manual_courier_closure_allows_relayed_verdict_log():
+    """Manual courier closure enforces resolved mode, outside-XML literal, gate run, and ZAC."""
+    executor = _read(EXECUTOR)
+    manual = executor.split(
+        "### Review-approval & closure (manual courier mode)", 1
+    )[1].split("### Autopilot mode", 1)[0]
+    assert ".opencode/cognitive-mode.json` or `COGNITIVE_MODE` selects `manual`" not in manual
+    assert "resolved cognitive mode is `manual`" in manual
+    assert "`COGNITIVE_MODE` overrides `.opencode/cognitive-mode.json`" in manual
+    assert "default is `manual`" in manual
+    assert "Never call `brain_turn`" in manual
+    assert "do not halt solely because that file does not already record `PO_REVIEW_PENDING`" in manual
+    assert (
+        'standalone Manager "Approved for closure" or "Close task" literal'
+        in manual
+    )
+    assert "outside the fenced or XML closure block" in manual
+    assert 'Bare "approved" and blanket acknowledgements never count' in manual
+    assert "halt without modifying files or calling `custom_context_commit_and_clean_task`" in manual
+    assert "Closure XML Step 1" in manual
+    assert "`QA_PASSED`" in manual
+    assert "`PO_REVIEW_PENDING`" in manual
+    assert "approval timestamp" in manual
+    assert "the log still records `PO_REVIEW_PENDING`" not in manual
+    assert "AGENTS.md" in manual
+    assert "docs/conventions.md" in manual
+    assert "full-suite closure test gate" in manual
+    assert "passes with exit code 0 before moving" in manual
+    assert "custom_context_commit_and_clean_task" in manual
+    assert "Zero-Autonomous-Commit still forbids `git commit`" in manual
+
+
+def test_executor_preflight_and_manual_protocol_match_courier_closure():
+    """Capability Preflight and Manual Mode Protocol must not contradict courier closure."""
+    executor = _read(EXECUTOR)
+    preflight = executor.split("## Capability Preflight (session start)", 1)[1].split(
+        "## Subagent Delegation for Context Discovery", 1
+    )[0]
+    assert "manual mode relays it" not in preflight
+    assert "interactive automatic mode relays it" in preflight
+    courier_idx = preflight.index("In manual courier mode, closure approval")
+    unavail_idx = preflight.index("If question is UNAVAILABLE_REQUIRED")
+    assert courier_idx > unavail_idx
+
+    manual_proto = executor.split("[Code Reviewer], please perform the final review.", 1)[1].split(
+        "## Planning Gate", 1
+    )[0]
+    assert "Review-approval & closure (manual courier mode)" in manual_proto
+    assert "full-suite closure test gate" in manual_proto
+    assert "`**File:**`" in manual_proto
+
+
+def test_manual_step8_requires_hands_literal_verdict_log_and_closure_suite():
+    """Manual Step 8 must avoid Hands-first deadlock and require literal, verdicts, and suite gate."""
+    fragment = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
+    manual_prompt = _read(REPO / "system-prompt.manual.md")
+    for text in (fragment, manual_prompt):
+        scoped = text.split("<!--MODE:manual-->")[-1] if "<!--MODE:manual-->" in text else text
+        step8 = scoped.split(
+            "8. **Step 8: Final PO Acceptance & Atomic Commit (Manager + Hands)**", 1
+        )[1].split("9. **Step 9:", 1)[0]
+        assert "After that Hands-chat literal" not in step8
+        assert "After explicit Manager approval in the external Brain chat" in step8
+        assert "Approved for closure" in step8
+        assert "Close task" in step8
+        assert "Hands chat" in step8
+        assert "outside the closure XML" in step8
+        assert "Approval given only in the external Brain chat does not authorize the Hands to close" in step8
+        assert "`QA_PASSED`" in step8
+        assert "`PO_REVIEW_PENDING`" in step8
+        assert "AGENTS.md" in step8
+        assert "docs/conventions.md" in step8
+        assert "full-suite" in step8
+
+
+def test_automatic_step8_does_not_leak_manual_courier_rules():
+    """Automatic-mode Step 8 must stay free of manual courier paste instructions."""
+    shipped = _read(SHIPPED)
+    step8 = shipped.split(
+        "8. **Step 8: Final PO Acceptance & Atomic Commit", 1
+    )[1].split("9. **Step 9:", 1)[0]
+    assert "manual courier mode" not in step8
+    assert "external Brain chat" not in step8
+
+
+def test_manual_code_reviewer_requires_hands_chat_paste():
+    """Manual Code Reviewer must remind the Manager to paste the literal in Hands chat."""
+    fragment = _read(REPO / "prompts" / "fragments" / "personas" / "code-reviewer.md")
+    manual_prompt = _read(REPO / "system-prompt.manual.md")
+    for text in (fragment, manual_prompt):
+        assert "pasted in the Hands chat directly above the closure XML" in text
 
 
 def test_executor_contains_full_dto_mandate():
@@ -379,9 +491,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_104_0():
+def test_shipped_prompt_version_is_9_104_1():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.104.0" in prompt
+    assert "9.104.1" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -736,7 +848,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.104.0</system_version>" in manual
+    assert "<system_version>9.104.1</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual

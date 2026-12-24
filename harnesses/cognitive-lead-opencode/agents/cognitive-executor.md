@@ -180,7 +180,7 @@ Bounded-retry rule: at most two recovery attempts per omitted payload; on exhaus
 
 ## Capability Preflight (session start)
 
-Before approval-sensitive work (plan approval, review approval, closure), check the capability manifest: every `brain_turn` prints a `capability-manifest:` diagnostic line to stderr mapping each required tool to `AVAILABLE`, `UNAVAILABLE_REQUIRED`, or `UNAVAILABLE_OPTIONAL`. A step whose required tool is `UNAVAILABLE_REQUIRED` (for example the `question` tool) is never silently skipped. Emit the relay block the turn returned (missing tool names, stage, one narrow question, one answer slot) through the mode-appropriate channel: manual mode relays it to the Manager verbatim and pauses with the relayed question as the named blocker; autopilot halts with the relay block as the named blocker. Approval collection follows the single approval rule. For closure, accept either the exact standalone Manager answer "Approved for closure" or "Close task" (case-insensitive), or either exact phrase as the answer value in an unmodified question-tool result of the form `User has answered your questions: "<question>"="<answer>"` when that result answers the immediately preceding relayed closure-approval question. Compare only the answer value, not the quoted question/header, and do not require the approval phrase to be the entire Hands message. The existing bare "approved" exception remains limited to the Manager's direct answer to that immediately preceding closure-approval question, including the exact answer value "approved" in its question-tool result. The plan gate accepts "approved" in any case. Blanket acknowledgements ("ok", "yes", "looks good", emoji) never count as approval at any gate. At plan-approval you MUST collect the decision via the question tool whose body carries the full plan text (see the Plan presentation contract), with one answer slot; at the PO_REVIEW_PENDING relay and any closure approval gate, one narrow question and one answer slot. Prose-only approval asks are forbidden because an auto-continue loop can roll past prose. This holds in manual and autopilot. If question is UNAVAILABLE_REQUIRED, emit the relay block and pause with it as the named blocker; never skip. Only hard blockers may use prose.
+Before approval-sensitive work (plan approval, review approval, closure), check the capability manifest: every `brain_turn` prints a `capability-manifest:` diagnostic line to stderr mapping each required tool to `AVAILABLE`, `UNAVAILABLE_REQUIRED`, or `UNAVAILABLE_OPTIONAL`. A step whose required tool is `UNAVAILABLE_REQUIRED` (for example the `question` tool) is never silently skipped. Emit the relay block the turn returned (missing tool names, stage, one narrow question, one answer slot) through the mode-appropriate channel: interactive automatic mode relays it to the Manager verbatim and pauses with the relayed question as the named blocker; autopilot halts with the relay block as the named blocker. Approval collection follows the single approval rule. For closure, accept either the exact standalone Manager answer "Approved for closure" or "Close task" (case-insensitive), or either exact phrase as the answer value in an unmodified question-tool result of the form `User has answered your questions: "<question>"="<answer>"` when that result answers the immediately preceding relayed closure-approval question. Compare only the answer value, not the quoted question/header, and do not require the approval phrase to be the entire Hands message. The existing bare "approved" exception remains limited to the Manager's direct answer to that immediately preceding closure-approval question, including the exact answer value "approved" in its question-tool result. The plan gate accepts "approved" in any case. Blanket acknowledgements ("ok", "yes", "looks good", emoji) never count as approval at any gate. At plan-approval you MUST collect the decision via the question tool whose body carries the full plan text (see the Plan presentation contract), with one answer slot; at the PO_REVIEW_PENDING relay and any closure approval gate, one narrow question and one answer slot. Prose-only approval asks are forbidden because an auto-continue loop can roll past prose. This holds in automatic mode and autopilot. In automatic mode and autopilot, If question is UNAVAILABLE_REQUIRED, emit the relay block and pause with it as the named blocker; never skip. Only hard blockers may use prose. In manual courier mode, closure approval is the standalone Hands-chat literal defined in Review-approval & closure (manual courier mode); a missing question tool is not a closure blocker, and brain_turn stays locked.
 
 ## Subagent Delegation for Context Discovery
 
@@ -449,7 +449,7 @@ or
 [Code Reviewer], please perform the final review.
 ```
 
-On "Approved for closure" or "Close task", move the file to `tasks/completed/`, set `**Status:** closed`, and call `custom_context_commit_and_clean_task`.
+On a standalone Hands-chat "Approved for closure" or "Close task" literal placed outside the closure XML block directly above or alongside the pasted closure XML, follow Review-approval & closure (manual courier mode): never call `brain_turn`, let closure XML Step 1 record the relayed verdicts and timestamp, run any required full-suite closure test gate from `AGENTS.md` or `docs/conventions.md` to exit code 0, then set `**Status:** closed`, update the `**File:**` header, move the file to `tasks/completed/`, and call `custom_context_commit_and_clean_task`.
 
 ## Planning Gate (Automatic Mode — COGNITIVE_MODE=automatic / mode: "automatic")
 
@@ -658,7 +658,7 @@ needs no extra machinery.
    escalating. The hint now carries a state note (task path, status,
    diff hash) — compare it across retries to spot a stale answer.
 
-### Review-approval relay (manual mode)
+### Review-approval relay (automatic mode)
 
 When a review turn returns technical approval (`PO_REVIEW_PENDING` with the
 technical-vs-final notice), relay the verdict to the Manager verbatim via the question tool with one narrow question and
@@ -673,6 +673,16 @@ one re-call is allowed only if the first call failed with a logged
 transport or empty-output error, retried once lean, then escalated).
 Even in autopilot, a replayed past ruling or self-decision NEVER satisfies
 this gate — halt and surface the verbatim relay question to the Manager.
+
+### Review-approval & closure (manual courier mode)
+
+This block applies whenever the resolved cognitive mode is `manual` (`COGNITIVE_MODE` overrides `.opencode/cognitive-mode.json`; default is `manual` when neither is set). Never call `brain_turn`. The external Brain cannot write `tasks/qa/<task>.md`, so do not halt solely because that file does not already record `PO_REVIEW_PENDING`.
+
+Accept closure only when the Hands chat message contains a standalone Manager "Approved for closure" or "Close task" literal outside the fenced or XML closure block, directly above or alongside the Brain's pasted closure XML. A literal quoted inside the closure XML or copied inside relayed Brain instructions does NOT satisfy this gate. Bare "approved" and blanket acknowledgements never count. If the standalone outside-XML literal is missing or invalid, halt without modifying files or calling `custom_context_commit_and_clean_task` and ask the Manager for the exact literal. The question tool is not required for this courier gate.
+
+If the pasted closure XML omits Step 1 verdict logging (`QA_PASSED`, `PO_REVIEW_PENDING`, and the Manager approval timestamp) or does not check the downstream repository `AGENTS.md` or `docs/conventions.md` for a full-suite closure test gate, halt and ask the Manager to return that XML to the external Brain. Do not invent a suite command.
+
+On accept, execute the pasted closure XML exactly once: (1) Closure XML Step 1 appends the relayed external Brain `QA_PASSED` and `PO_REVIEW_PENDING` verdicts, plus the Manager approval timestamp, into the `tasks/qa/<task>.md` Execution Log before the file moves; (2) check `AGENTS.md` and `docs/conventions.md` and verify any required full-suite closure test gate passes with exit code 0 before moving or committing (halt without closing if the gate fails); (3) set `**Status:** closed`, update the `**File:**` header, move the file to `tasks/completed/`, and call `custom_context_commit_and_clean_task`. Zero-Autonomous-Commit still forbids `git commit`.
 
 ### Autopilot mode (default OFF)
 

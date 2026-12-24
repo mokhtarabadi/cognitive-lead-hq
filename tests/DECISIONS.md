@@ -68,3 +68,12 @@
 - **Rollback:** Restore the prior positive contract tests and version pins, drop the phantom tokens, and restore the deleted doc.
 
 <!-- provenance: tasks/in-progress/464-drop-openchamber-and-purge-openui.md -->
+
+## [2026-12-24] ADR-010: Pin the split review-approval relay and manual Step 8 closure contract
+
+- **Context:** The prompt-sync suite split the executor on `### Review-approval relay (manual mode)`. That heading labeled an automatic `brain_turn` relay as manual, so a rename without a new pin would let the courier deadlock return unnoticed.
+- **Decision:** Retarget the existing envelope test to the automatic heading. Add prompt-sync tests that require the courier heading, resolved-mode wording, an outside-XML Hands-chat literal, relayed verdict logging, a full-suite gate that passes with exit code 0 before move, Capability Preflight and Manual Mode Protocol alignment, and manual Step 8 wording that emits closure XML after Brain-chat approval without requiring the Hands-chat literal first. Automatic Step 8 must stay free of manual courier paste rules, and the manual Code Reviewer persona must keep the Hands-chat paste reminder.
+- **Consequences:** A regression that restores the old heading, the Hands-first Step 8 order, an in-XML literal, a scheduled-only suite gate, or a preflight contradiction fails `tests/test_prompt_sync.py`.
+- **Rollback:** Remove the new tests and restore the previous heading split and version pins.
+
+<!-- provenance: tasks/in-progress/500-manual-closure-po-review-relay.md -->

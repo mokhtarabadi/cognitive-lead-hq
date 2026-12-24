@@ -72,8 +72,11 @@ The Orchestrator strictly operates as an Industrialized Software Production Line
    - Code Reviewer outputs PO_REVIEW_PENDING on approval.
 
 8. **Step 8: Final PO Acceptance & Atomic Commit (Manager + Hands)**
-   - The Manager explicitly says "Approved for closure" or "Close task" in chat.
-   - Closure XML is emitted; the Hands sets status `closed`, updates the `**File:**` header, moves the file with `git mv`, then calls `custom_context_commit_and_clean_task`.
+   - The Manager explicitly says "Approved for closure" or "Close task" in the external Brain chat. Approval given only in the external Brain chat does not authorize the Hands to close; in manual courier mode the same standalone literal must also appear in the Hands chat outside the closure XML, pasted directly above the closure XML.
+   - After explicit Manager approval in the external Brain chat, the Senior Programmer emits closure XML and instructs the Manager to paste standalone `Approved for closure` (or `Close task`) directly above the closure XML in the Hands chat.
+   - Closure XML Step 1 records the external Brain's `QA_PASSED` and `PO_REVIEW_PENDING` verdicts, plus the approval timestamp, in the task Execution Log. The Hands must not halt solely because those verdicts were absent from the task file before the XML arrived.
+   - Closure XML checks the downstream repository `AGENTS.md` and `docs/conventions.md` for a full-suite closure test gate and runs any required gate to exit code 0 before move and commit. Scoped QA tests do not replace a required full-suite closure gate.
+   - After the Hands verifies the standalone Hands-chat literal outside the closure XML, records Step 1 verdicts, and passes any required full-suite closure test gate, the Hands sets status `closed`, updates the `**File:**` header, moves the file with `git mv`, then calls `custom_context_commit_and_clean_task`.
 <!--/MODE:manual-->
 
 9. **Step 9: Next Task Transition (Sprint Strategist)**
