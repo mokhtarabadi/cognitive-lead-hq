@@ -25,12 +25,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import errno
 import hmac
 import json
 import os
+import pathlib
 import re
 import signal
 import socket
+import stat
 import sys
 import urllib.parse
 from typing import Any
@@ -63,6 +66,50 @@ PANE_ID_RE = re.compile(r"^%[0-9]{1,8}$")
 WINDOW_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 CLIENT_ID_RE = re.compile(r"^cl_[0-9a-f]{16,32}$")
 CMD_CLEAN_RE = re.compile(r"[^A-Za-z0-9._+-]")
+
+# File-read API bounds and secret denylist. The 1 MiB cap matches the OSC 52 clipboard cap.
+MAX_FILE_READ_BYTES = 1024 * 1024
+MAX_FILE_PATH_CHARS = 4096
+SENSITIVE_DIR_NAMES = frozenset(
+    {".git", ".ssh", ".gnupg", ".aws", ".kube", ".config", ".docker"}
+)
+SENSITIVE_EXACT_NAMES = frozenset(
+    {
+        ".env",
+        "credentials.json",
+        "secrets.json",
+        "planner-users.json",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        "passwd",
+        "shadow",
+        "id_rsa",
+        "id_ed25519",
+        "id_ecdsa",
+        "id_dsa",
+    }
+)
+ALLOWED_ENV_TEMPLATES = frozenset({".env.example", ".env.sample", ".env.template"})
+SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".kdbx")
+SYSTEM_FORBIDDEN_ROOTS = frozenset(
+    {
+        "/",
+        "/root",
+        "/etc",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/var",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/boot",
+        "/run",
+    }
+)
 
 INTERNAL_PORT_SENTINEL = "__PROXY_INTERNAL_PORT__"
 HTTP_REASON_PHRASES = {
@@ -382,6 +429,275 @@ def _json_response(
     return _http_response_bytes(status, body, extra_headers=extra_headers)
 
 
+def _parse_requested_file_path(raw_path: object) -> tuple[str | None, int, str | None]:
+    """Validate and normalize a requested file path or local ``file://`` URI.
+
+    Returns ``(normalized_path, http_status, error_message)``. Rejects non-strings,
+    empty strings, NUL bytes, oversized paths, unsupported schemes, and foreign
+    ``file://`` hosts. Other-user ``~user`` expansion is forbidden.
+    """
+    if not isinstance(raw_path, str):
+        return None, 400, "path must be a string"
+    cleaned = raw_path.strip()
+    if not cleaned:
+        return None, 400, "path is required"
+    if len(cleaned) > MAX_FILE_PATH_CHARS or "\x00" in cleaned:
+        return None, 400, "invalid path"
+    # Reject ``~other`` before any filesystem call; only ``~`` and ``~/`` are local.
+    if cleaned.startswith("~") and not (cleaned == "~" or cleaned.startswith("~/")):
+        return None, 403, "other-user home expansion is forbidden"
+    if "://" in cleaned:
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.scheme.lower() != "file":
+            return None, 403, "unsupported URI scheme"
+        allowed_hosts = {"", "localhost", socket.gethostname().lower()}
+        if (parsed.hostname or "").lower() not in allowed_hosts:
+            return None, 403, "foreign file:// host is forbidden"
+        unquoted = urllib.parse.unquote(parsed.path or "")
+        if not unquoted or "\x00" in unquoted:
+            return None, 400, "invalid file:// path"
+        return unquoted, 200, None
+    return cleaned, 200, None
+
+
+def _is_sensitive_path(path_str: str) -> bool:
+    """Return True if any directory component or basename matches the secret denylist."""
+    parts = pathlib.Path(path_str).parts
+    if not parts:
+        return True
+    for parent_part in parts[:-1]:
+        if parent_part.lower() in SENSITIVE_DIR_NAMES:
+            return True
+    name = parts[-1].lower()
+    if name in SENSITIVE_DIR_NAMES or name in SENSITIVE_EXACT_NAMES:
+        return True
+    # Template env files stay readable; every other ``.env.*`` name is blocked.
+    if name.startswith(".env.") and name not in ALLOWED_ENV_TEMPLATES:
+        return True
+    if name.endswith(SENSITIVE_SUFFIXES):
+        return True
+    if name.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")):
+        return True
+    return False
+
+
+def _is_unsafe_root(real_dir: str) -> bool:
+    """Return True if ``real_dir`` is ``/``, ``$HOME``, a sensitive dir, or inside a forbidden system root.
+
+    Nested paths such as ``/etc/ssh`` or ``$HOME/.ssh`` are rejected even when the
+    requested basename is not itself on the secret denylist. ``/tmp`` and other
+    non-system directories remain eligible workspace roots.
+    """
+    home_real = os.path.realpath(os.path.expanduser("~"))
+    # Exact broad roots stay forbidden, including the process home directory.
+    if real_dir == "/" or real_dir == home_real:
+        return True
+    for forbidden in SYSTEM_FORBIDDEN_ROOTS:
+        if forbidden == "/":
+            continue
+        # Prefix match covers every descendant of a forbidden system root.
+        if real_dir == forbidden or real_dir.startswith(forbidden + os.sep):
+            return True
+    # Sensitive directory components such as .ssh or .config also disqualify a root.
+    if _is_sensitive_path(real_dir):
+        return True
+    return False
+
+
+def _find_git_root(start_dir: str) -> str | None:
+    """Walk upward from ``start_dir`` to locate the enclosing ``.git`` repository root."""
+    cur = os.path.realpath(start_dir)
+    while cur:
+        # Stop before treating a forbidden or sensitive directory as a repository root.
+        if _is_unsafe_root(cur):
+            return None
+        if os.path.exists(os.path.join(cur, ".git")):
+            return cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return None
+
+
+def _compute_allowed_roots(pane_cwd: str | None) -> list[str]:
+    """Compute canonical allowed workspace roots from the active pane CWD and ``WEB_SHELL_FILE_ROOTS``."""
+    roots: list[str] = []
+    # Explicit administrator allowlist (colon-separated), still banning broad system roots.
+    raw_extra = os.environ.get("WEB_SHELL_FILE_ROOTS", "")
+    for entry in raw_extra.split(os.pathsep):
+        trimmed = entry.strip()
+        if not trimmed:
+            continue
+        real_entry = os.path.realpath(os.path.expanduser(trimmed))
+        if os.path.isdir(real_entry) and not _is_unsafe_root(real_entry):
+            if real_entry not in roots:
+                roots.append(real_entry)
+    # Active pane repository root (or pane_cwd if nested below $HOME and not a broad root).
+    if pane_cwd:
+        real_cwd = os.path.realpath(pane_cwd)
+        if os.path.isdir(real_cwd) and not _is_unsafe_root(real_cwd):
+            git_root = _find_git_root(real_cwd)
+            candidate = git_root or real_cwd
+            if not _is_unsafe_root(candidate) and candidate not in roots:
+                roots.append(candidate)
+    return roots
+
+
+def _validate_and_read_workspace_file(
+    raw_path: object,
+    pane_cwd: str | None,
+) -> tuple[int, dict[str, object]]:
+    """Validate path containment, secret denylist, regular-file type, size, and UTF-8 encoding.
+
+    The open uses ``O_NOFOLLOW`` and ``O_NONBLOCK`` so a replaced symlink or a FIFO
+    cannot block the proxy. Reads stop at ``MAX_FILE_READ_BYTES + 1``.
+    """
+    norm_path, status, err = _parse_requested_file_path(raw_path)
+    if err is not None or norm_path is None:
+        return status, {"error": err or "invalid path"}
+
+    expanded = os.path.expanduser(norm_path) if norm_path.startswith("~/") else norm_path
+    if not os.path.isabs(expanded):
+        if not pane_cwd:
+            return 400, {"error": "unable to resolve active pane working directory"}
+        candidate = os.path.join(pane_cwd, expanded)
+    else:
+        candidate = expanded
+
+    allowed_roots = _compute_allowed_roots(pane_cwd)
+    if not allowed_roots:
+        return 403, {"error": "active pane directory is outside allowed workspace roots"}
+
+    # Canonicalize symlinks BEFORE verifying containment so symlink escapes always fail closed.
+    real_target = os.path.realpath(candidate)
+    matched_root: str | None = None
+    for root in allowed_roots:
+        try:
+            if os.path.commonpath([real_target, root]) == root:
+                matched_root = root
+                break
+        except ValueError:
+            continue
+    if matched_root is None:
+        return 403, {"error": "path is outside allowed workspace root"}
+
+    # Check both the lexical candidate and resolved realpath against the secret denylist.
+    if _is_sensitive_path(candidate) or _is_sensitive_path(real_target):
+        return 403, {"error": "access to sensitive files is blocked"}
+
+    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(real_target, open_flags)
+    except FileNotFoundError:
+        return 404, {"error": "file not found"}
+    except IsADirectoryError:
+        return 400, {"error": "path is a directory"}
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.EACCES, errno.EPERM):
+            return 403, {"error": "file access denied"}
+        if exc.errno == errno.EISDIR:
+            return 400, {"error": "path is a directory"}
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return 404, {"error": "file not found"}
+        return 500, {"error": "unable to open file"}
+
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISDIR(st.st_mode):
+            return 400, {"error": "path is a directory"}
+        if not stat.S_ISREG(st.st_mode):
+            return 403, {"error": "only regular files can be read"}
+
+        # Bounded read loop (never trust st_size alone for virtual files).
+        buf = bytearray()
+        while len(buf) <= MAX_FILE_READ_BYTES:
+            chunk = os.read(fd, min(65536, MAX_FILE_READ_BYTES + 1 - len(buf)))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        if len(buf) > MAX_FILE_READ_BYTES:
+            return 413, {
+                "error": "file exceeds 1 MiB limit",
+                "max_bytes": MAX_FILE_READ_BYTES,
+            }
+    finally:
+        os.close(fd)
+
+    if b"\x00" in buf:
+        return 415, {"error": "binary files cannot be copied"}
+    try:
+        text = buf.decode("utf-8")
+    except UnicodeDecodeError:
+        return 415, {"error": "non-UTF-8 files cannot be copied"}
+
+    rel_path = os.path.relpath(real_target, matched_root)
+    line_count = 0 if not text else text.count("\n") + (0 if text.endswith("\n") else 1)
+    return 200, {
+        "path": rel_path,
+        "abs_path": real_target,
+        "size_bytes": len(buf),
+        "line_count": line_count,
+        "content": text,
+    }
+
+
+async def _resolve_active_pane_cwd(
+    client_id: str | None, pane_id: str | None
+) -> str | None:
+    """Resolve the live pane working directory for a browser client or pane id.
+
+    Prefer the registered ``@clws_tty_<client_id>`` client, then an explicit pane,
+    then the first attached active pane. Returns ``None`` when tmux has no pane.
+    """
+    if isinstance(client_id, str) and CLIENT_ID_RE.match(client_id):
+        rc, out, _err = await _tmux_exec(
+            "show-option", "-gqv", f"@clws_tty_{client_id}"
+        )
+        tty = out.strip() if rc == 0 else ""
+        if tty:
+            rc_c, out_c, _ = await _tmux_exec(
+                "list-clients",
+                "-F",
+                "#{client_tty}\t#{pane_current_path}",
+            )
+            if rc_c == 0:
+                for line in out_c.splitlines():
+                    parts = line.split("\t", 1)
+                    if len(parts) == 2 and parts[0] == tty and parts[1]:
+                        return parts[1]
+    if isinstance(pane_id, str) and PANE_ID_RE.match(pane_id):
+        rc_p, out_p, _ = await _tmux_exec(
+            "display-message",
+            "-p",
+            "-t",
+            pane_id,
+            "#{pane_current_path}",
+        )
+        cwd = out_p.strip() if rc_p == 0 else ""
+        if cwd:
+            return cwd
+    rc_l, out_l, _ = await _tmux_exec(
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_attached}\t#{window_active}\t#{pane_active}\t#{pane_current_path}",
+    )
+    if rc_l != 0:
+        return None
+    fallback: str | None = None
+    for line in out_l.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4 or not parts[3]:
+            continue
+        attached, window_active, pane_active, cwd = parts
+        if attached == "1" and window_active == "1" and pane_active == "1":
+            return cwd
+        if fallback is None and pane_active == "1":
+            fallback = cwd
+    return fallback
+
+
 class WebShellProxy:
     """Loopback HTTP/WebSocket reverse proxy with tmux control endpoints."""
 
@@ -577,6 +893,10 @@ class WebShellProxy:
             await self._send_and_close(writer, _json_response(200, tree))
             return
 
+        if path == "/api/tmux/file":
+            await self._handle_file_read(method, headers, reader, rest, writer)
+            return
+
         if path not in (
             "/api/tmux/switch",
             "/api/tmux/new-session",
@@ -629,6 +949,62 @@ class WebShellProxy:
             await self._handle_new_window(payload, cid, writer)
         elif path == "/api/tmux/kill-session":
             await self._handle_kill_session(payload, cid, writer)
+
+    async def _handle_file_read(
+        self,
+        method: str,
+        headers: dict[str, str],
+        reader: asyncio.StreamReader,
+        rest: bytes,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        """Serve one authenticated, CSRF-checked UTF-8 workspace file read."""
+        if method != "POST":
+            await self._send_and_close(
+                writer, _json_response(405, {"error": "method not allowed"})
+            )
+            return
+        if not self._check_csrf(headers):
+            await self._send_and_close(
+                writer, _json_response(403, {"error": "cross-origin request rejected"})
+            )
+            return
+        body_status, payload = await self._read_json_body(reader, headers, rest)
+        if body_status != 200 or payload is None:
+            await self._send_and_close(
+                writer,
+                _json_response(
+                    body_status, {"error": HTTP_REASON_PHRASES[body_status]}
+                ),
+            )
+            return
+
+        raw_cid = payload.get("client_id")
+        if raw_cid is not None and (
+            not isinstance(raw_cid, str) or not CLIENT_ID_RE.match(raw_cid)
+        ):
+            await self._send_and_close(
+                writer, _json_response(400, {"error": "invalid client_id"})
+            )
+            return
+        raw_pane = payload.get("pane_id")
+        if raw_pane is not None and (
+            not isinstance(raw_pane, str) or not PANE_ID_RE.match(raw_pane)
+        ):
+            await self._send_and_close(
+                writer, _json_response(400, {"error": "invalid pane_id"})
+            )
+            return
+
+        pane_cwd = await _resolve_active_pane_cwd(
+            raw_cid if isinstance(raw_cid, str) else None,
+            raw_pane if isinstance(raw_pane, str) else None,
+        )
+        # File IO is blocking; keep the event loop free for concurrent tree reads.
+        status, file_payload = await asyncio.to_thread(
+            _validate_and_read_workspace_file, payload.get("path"), pane_cwd
+        )
+        await self._send_and_close(writer, _json_response(status, file_payload))
 
     async def _handle_switch(
         self,

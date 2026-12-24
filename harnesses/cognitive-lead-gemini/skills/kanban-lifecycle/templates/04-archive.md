@@ -16,7 +16,7 @@ ls tasks/completed/*.md
 
 2. **Read each file** and extract:
    - Task number and title
-   - Type (bug/improvement/feature)
+   - Type (`bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis`; never `feat` or `fix`)
    - Source (from the `**Source:**` metadata line)
    - Execution Log & Reasoning (architectural reasoning)
    - Key files modified
@@ -57,7 +57,7 @@ ls tasks/completed/*.md
 
    ### Task XX: Title
 
-   - **Type:** bug|improvement|feature
+   - **Type:** bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis
    - **Source:** [orchestrator|telegram|manager]
    - **Reasoning:** [condensed execution log]
    ```

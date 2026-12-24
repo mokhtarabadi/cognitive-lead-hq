@@ -129,6 +129,13 @@
 - **Consequences:** Both surfaces share CDN-first typography and token parity; Persian/Arabic text survives tmux; browser responses carry baseline hardening headers; theme/focus state is per-browser local storage; no A1 auth or tmux lifecycle behavior changes.
 - **Rollback:** Revert the CDN/CSS/JS changes, restart `web-shell.service` (and brain-viewer if running), and clear cached `~/.cache/web-shell/index-*.html` by relaunch.
 
+## [2026-12-24] ADR-019: Hybrid TUI file links with hardened active-pane file reads
+
+- **Context:** Fullscreen TUIs print repository paths, but the web shell could not open or copy those files. A preview-only flow added an extra click, and an unrestricted file API would escape the workspace or expose secrets. tmux mouse mode also swallows ordinary clicks unless the link handler accepts `Shift+Click`.
+- **Decision:** Enable idempotent `xterm*:hyperlinks` beside the existing clipboard and extkeys features. Inject `scripts/web-shell-filelinks.js` after the mobile layer. A plain click or `Shift+Click` copies UTF-8 content from CSRF-protected `POST /api/tmux/file`, forwarding the sidebar `client_id` when present; `Alt+Click` or the toast `Preview` action opens an optional Graphite Desk drawer. The proxy resolves the active pane working directory, allows only the pane git root or an explicit `WEB_SHELL_FILE_ROOTS` entry, rejects `$HOME`, `/`, every nested forbidden system root, and sensitive directories, canonicalizes symlinks before containment checks, denies secret names and sensitive directories, opens with `O_NOFOLLOW` and `O_NONBLOCK`, and caps reads at 1 MiB of UTF-8. JSON file errors stay visible with `Dismiss`. Success toasts auto-dismiss after 5 seconds. `Escape` closes the drawer only while it is open.
+- **Consequences:** Operators can copy or preview workspace files from the TUI without leaving the browser, while nested system directories, secret files, FIFOs, binaries, and path escapes fail closed. When `WEB_SHELL_SIDEBAR=0`, the proxy is absent and the client shows a proxy-required notice instead of throwing.
+- **Rollback:** Remove `scripts/web-shell-filelinks.js`, revert the launcher, proxy, and OSC 52 hook, and restart `web-shell.service`.
+
 ## [2026-12-20] ADR-018: Serialized in-place session close endpoint and two-click sidebar confirmation
 
 - **Context:** Users could create and switch tmux sessions in the web shell sidebar, but had no way to close old sessions without typing `tmux kill-session` inside the terminal. Closing a session while browser tabs were attached risked disconnecting sibling tabs or destroying the last remaining tmux session under concurrent clicks.

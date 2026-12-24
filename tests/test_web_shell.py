@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import importlib.util
 import json
 import os
 import pathlib
@@ -339,7 +341,9 @@ def test_launcher_injects_mobile_layer_with_combined_cache_key() -> None:
     assert "{mobile_src}" in text
     assert 'id="web-shell-osc52"' in text
     assert 'id="web-shell-mobile"' in text
+    assert 'id="web-shell-filelinks"' in text
     assert text.index('id="web-shell-osc52"') < text.index('id="web-shell-mobile"')
+    assert text.index('id="web-shell-mobile"') < text.index('id="web-shell-filelinks"')
 
 
 def test_mobile_browser_runtime_isolation_and_behaviors() -> None:
@@ -934,12 +938,13 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
     osc52_pos = html.index('<script id="web-shell-osc52">')
     sidebar_pos = html.index('<script id="web-shell-sidebar">')
     mobile_pos = html.index('<script id="web-shell-mobile">')
+    filelinks_pos = html.index('<script id="web-shell-filelinks">')
     head_end = html.index("</head>")
-    assert theme_pos < osc52_pos < sidebar_pos < mobile_pos < head_end
+    assert theme_pos < osc52_pos < sidebar_pos < mobile_pos < filelinks_pos < head_end
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
-        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}"
+        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}"
         in launcher
     )
     assert 're.search(r"</?script", pwa_head' in launcher
@@ -4634,3 +4639,755 @@ def test_proxy_concurrent_kill_session_preserves_last_surviving_session(
             timeout=10,
             check=False,
         )
+
+
+# Task 501: TUI file links (tmux hyperlinks, POST /api/tmux/file, frontend link handler)
+# ---------------------------------------------------------------------------
+
+
+def _load_web_shell_proxy():
+    """Load scripts/web-shell-proxy.py as a module for direct helper calls."""
+    spec = importlib.util.spec_from_file_location("web_shell_proxy_file_api", PROXY_PY)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_tmux_hyperlinks_feature_idempotent(tmp_path: pathlib.Path) -> None:
+    """terminal-features contains xterm*:hyperlinks exactly once across repeated attaches."""
+    env = _isolated_tmux_env(tmp_path)
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    try:
+        first, first_master = _spawn_attach(env, "hyperlinks")
+        procs.append(first)
+        masters.append(first_master)
+        time.sleep(1.5)
+        features = _tmux(env, "show-options", "-s", "-v", "terminal-features").stdout
+        assert features.count("xterm*:hyperlinks") == 1, features
+
+        second, second_master = _spawn_attach(env, "hyperlinks")
+        procs.append(second)
+        masters.append(second_master)
+        time.sleep(1.0)
+        features = _tmux(env, "show-options", "-s", "-v", "terminal-features").stdout
+        assert features.count("xterm*:hyperlinks") == 1, features
+        assert features.count("xterm*:clipboard") == 1, features
+        assert features.count("xterm*:extkeys") == 1, features
+    finally:
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+def test_proxy_file_read_api_security_and_matrix(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /api/tmux/file enforces auth, CSRF, containment, denylist, size, and UTF-8."""
+    proxy = _load_web_shell_proxy()
+    env = _isolated_tmux_env(tmp_path)
+    cred = "user:strongpass1"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    repo = tmp_path / "repo"
+    reports = repo / "context-reports"
+    reports.mkdir(parents=True)
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    sample = reports / "sample.md"
+    sample.write_text("hello sample\nsecond\n", encoding="utf-8")
+    (repo / ".env.example").write_text("SAFE=1\n", encoding="utf-8")
+    (repo / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (repo / ".env.local").write_text("SECRET=2\n", encoding="utf-8")
+    certs = repo / "certs"
+    certs.mkdir()
+    (certs / "server.pem").write_text("pem\n", encoding="utf-8")
+    (repo / "id_ed25519").write_text("key\n", encoding="utf-8")
+    (repo / "planner-users.json").write_text("{}\n", encoding="utf-8")
+    assert (repo / ".git" / "config").is_file()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    (repo / "link-out").symlink_to("/etc/passwd")
+    (repo / "exact-1mib.txt").write_bytes(b"a" * 1048576)
+    (repo / "over-1mib.txt").write_bytes(b"b" * 1048577)
+    (repo / "empty.txt").write_bytes(b"")
+    os.mkfifo(repo / "pipe.fifo")
+    (repo / "nul.bin").write_bytes(b"abc\x00def")
+    (repo / "bad-utf8.txt").write_bytes(b"\xff\xfe")
+    extra_root = tmp_path / "extra-root"
+    extra_root.mkdir()
+    (extra_root / "note.txt").write_text("extra root\n", encoding="utf-8")
+    home_file = pathlib.Path(env["HOME"]) / "home-note.txt"
+    home_file.write_text("home secret\n", encoding="utf-8")
+
+    parsed, parse_status, parse_err = proxy._parse_requested_file_path(
+        "file://evil.com/etc/passwd"
+    )
+    assert parsed is None and parse_status == 403 and parse_err
+    status, payload = proxy._validate_and_read_workspace_file(
+        "context-reports/sample.md", str(repo)
+    )
+    assert status == 200, payload
+    assert payload["content"] == "hello sample\nsecond\n"
+    assert payload["size_bytes"] == len("hello sample\nsecond\n".encode("utf-8"))
+    assert payload["line_count"] == 2
+
+    # Nested system and sensitive pane directories must fail closed even for notes.txt.
+    monkeypatch.setenv("HOME", env["HOME"])
+    nested_home_ssh = pathlib.Path(env["HOME"]) / ".ssh"
+    nested_home_config = pathlib.Path(env["HOME"]) / ".config" / "web-shell"
+    nested_home_ssh.mkdir(parents=True, exist_ok=True)
+    nested_home_config.mkdir(parents=True, exist_ok=True)
+    (nested_home_ssh / "notes.txt").write_text("ssh notes\n", encoding="utf-8")
+    (nested_home_config / "notes.txt").write_text("config notes\n", encoding="utf-8")
+    unsafe_cwds = [
+        "/etc/ssh",
+        "/proc/self",
+        "/var/log",
+        str(nested_home_ssh),
+        str(nested_home_config),
+    ]
+    for unsafe_cwd in unsafe_cwds:
+        assert pathlib.Path(unsafe_cwd).is_dir(), unsafe_cwd
+        assert proxy._is_unsafe_root(os.path.realpath(unsafe_cwd)), unsafe_cwd
+        nested_status, nested_payload = proxy._validate_and_read_workspace_file(
+            "notes.txt", unsafe_cwd
+        )
+        assert nested_status == 403, (unsafe_cwd, nested_status, nested_payload)
+    assert proxy._find_git_root("/etc/ssh") is None
+    assert not proxy._is_unsafe_root(os.path.realpath(repo))
+    allowed_status, allowed_payload = proxy._validate_and_read_workspace_file(
+        "context-reports/sample.md", str(repo)
+    )
+    assert allowed_status == 200, allowed_payload
+
+    proxy_port = _free_loopback_port()
+    upstream_port, stop_ev, upstream_thread, _captured = _start_fake_upstream_ws_http()
+    proxy_proc: subprocess.Popen[str] | None = None
+    procs: list[subprocess.Popen[bytes]] = []
+    masters: list[int] = []
+    try:
+        assert (
+            _tmux(env, "new-session", "-d", "-s", "web", "-c", str(repo)).returncode == 0
+        )
+        pane_id = _tmux(
+            env, "display-message", "-p", "-t", "=web:", "#{pane_id}"
+        ).stdout.strip()
+        assert pane_id.startswith("%")
+        attach, master = _spawn_attach(env, "web")
+        procs.append(attach)
+        masters.append(master)
+        time.sleep(1.2)
+        tty = (
+            _tmux(env, "list-clients", "-F", "#{client_tty}")
+            .stdout.strip()
+            .splitlines()[0]
+        )
+        client_id = "cl_" + ("ab" * 8)
+        assert (
+            _tmux(env, "set-option", "-g", f"@clws_tty_{client_id}", tty).returncode == 0
+        )
+
+        def _start_proxy(proxy_env: dict[str, str]) -> subprocess.Popen[str]:
+            proc = subprocess.Popen(
+                [
+                    "python3",
+                    str(PROXY_PY),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(proxy_port),
+                    "--check-origin",
+                    "1",
+                    "--no-child",
+                    "--upstream-port",
+                    str(upstream_port),
+                ],
+                env=proxy_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            _wait_for_tcp(proxy_port)
+            return proc
+
+        proxy_proc = _start_proxy(env)
+        auth = _basic_auth(cred)
+        origin = f"http://127.0.0.1:{proxy_port}"
+
+        def _post(
+            body: dict, headers: dict[str, str] | None = None
+        ) -> tuple[int, dict[str, str], bytes]:
+            hdrs = {
+                "Authorization": auth,
+                "Content-Type": "application/json",
+                "Origin": origin,
+            }
+            if headers:
+                hdrs.update(headers)
+            return _http_raw(
+                proxy_port,
+                "POST",
+                "/api/tmux/file",
+                headers=hdrs,
+                body=json.dumps(body).encode("utf-8"),
+            )
+
+        def _assert_ok(
+            code: int, hdrs: dict[str, str], raw: bytes, expected: str
+        ) -> dict:
+            assert code == 200, raw
+            assert hdrs.get("cache-control") == "no-store"
+            assert hdrs.get("x-content-type-options") == "nosniff"
+            data = json.loads(raw.decode("utf-8"))
+            assert data["content"] == expected
+            assert data["size_bytes"] == len(expected.encode("utf-8"))
+            assert "path" in data and "abs_path" in data and "line_count" in data
+            return data
+
+        _assert_ok(
+            *_post({"path": "context-reports/sample.md", "pane_id": pane_id}),
+            "hello sample\nsecond\n",
+        )
+        _assert_ok(
+            *_post({"path": str(sample), "client_id": client_id}),
+            "hello sample\nsecond\n",
+        )
+        _assert_ok(
+            *_post({"path": sample.resolve().as_uri(), "pane_id": pane_id}),
+            "hello sample\nsecond\n",
+        )
+
+        exact_ok = _post({"path": "exact-1mib.txt", "pane_id": pane_id})
+        assert exact_ok[0] == 200
+        assert json.loads(exact_ok[2].decode("utf-8"))["size_bytes"] == 1048576
+        assert _post({"path": "over-1mib.txt", "pane_id": pane_id})[0] == 413
+        empty_data = _assert_ok(*_post({"path": "empty.txt", "pane_id": pane_id}), "")
+        assert empty_data["size_bytes"] == 0 and empty_data["line_count"] == 0
+        _assert_ok(*_post({"path": ".env.example", "pane_id": pane_id}), "SAFE=1\n")
+
+        proxy_proc.terminate()
+        proxy_proc.wait(timeout=5)
+        env_roots = dict(env)
+        env_roots["WEB_SHELL_FILE_ROOTS"] = str(extra_root)
+        monkeypatch.setenv("WEB_SHELL_FILE_ROOTS", str(extra_root))
+        status, payload = proxy._validate_and_read_workspace_file(
+            str(extra_root / "note.txt"), str(repo)
+        )
+        assert status == 200 and payload["content"] == "extra root\n"
+        proxy_proc = _start_proxy(env_roots)
+        _assert_ok(
+            *_post({"path": str(extra_root / "note.txt"), "pane_id": pane_id}),
+            "extra root\n",
+        )
+
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/file",
+            headers={"Content-Type": "application/json", "Origin": origin},
+            body=json.dumps({"path": "context-reports/sample.md"}).encode("utf-8"),
+        )
+        assert code == 401
+        code, _, _ = _post(
+            {"path": "context-reports/sample.md"},
+            headers={"Origin": "https://evil.example"},
+        )
+        assert code == 403
+        code, _, _ = _http_raw(
+            proxy_port,
+            "POST",
+            "/api/tmux/file",
+            headers={"Authorization": auth, "Content-Type": "application/json"},
+            body=json.dumps({"path": "context-reports/sample.md"}).encode("utf-8"),
+        )
+        assert code == 403
+        code, _, _ = _http_raw(
+            proxy_port,
+            "GET",
+            "/api/tmux/file",
+            headers={"Authorization": auth},
+        )
+        assert code == 405
+
+        negatives = [
+            ("../outside.txt", 403),
+            ("link-out", 403),
+            (".env", 403),
+            (".env.local", 403),
+            ("certs/server.pem", 403),
+            ("id_ed25519", 403),
+            ("planner-users.json", 403),
+            (".git/config", 403),
+            ("context-reports", 400),
+            ("missing-file.md", 404),
+            ("pipe.fifo", 403),
+            ("nul.bin", 415),
+            ("bad-utf8.txt", 415),
+            ("file://evil.com/etc/passwd", 403),
+            ("bad\x00name", 400),
+        ]
+        for path_value, expected in negatives:
+            started = time.monotonic()
+            code, _, raw = _post({"path": path_value, "pane_id": pane_id})
+            assert time.monotonic() - started < 3.0, path_value
+            assert code == expected, (path_value, code, raw)
+
+        assert (
+            _tmux(env, "new-session", "-d", "-s", "homecwd", "-c", env["HOME"]).returncode
+            == 0
+        )
+        home_pane = _tmux(
+            env, "display-message", "-p", "-t", "=homecwd:", "#{pane_id}"
+        ).stdout.strip()
+        code, _, raw = _post({"path": str(home_file), "pane_id": home_pane})
+        assert code == 403, raw
+
+        async def _race() -> None:
+            async def _one() -> tuple[int, bytes]:
+                code, _hdrs, raw = await asyncio.to_thread(
+                    _post, {"path": "context-reports/sample.md", "pane_id": pane_id}
+                )
+                return code, raw
+
+            async def _tree() -> int:
+                code, _hdrs, _raw = await asyncio.to_thread(
+                    _http_raw,
+                    proxy_port,
+                    "GET",
+                    "/api/tmux/tree",
+                    {"Authorization": auth},
+                )
+                return code
+
+            results = await asyncio.gather(*[_one() for _ in range(8)], _tree())
+            for code, raw in results[:8]:
+                assert code == 200
+                assert (
+                    json.loads(raw.decode("utf-8"))["content"]
+                    == "hello sample\nsecond\n"
+                )
+            assert results[8] == 200
+
+        asyncio.run(_race())
+    finally:
+        stop_ev.set()
+        upstream_thread.join(timeout=2)
+        if proxy_proc and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            proxy_proc.wait(timeout=5)
+        subprocess.run(
+            ["tmux", "kill-server"],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        _terminate(procs, masters)
+
+
+FILELINKS_JS = REPO_ROOT / "scripts" / "web-shell-filelinks.js"
+
+
+def test_filelinks_js_no_closing_script_and_bans_innerhtml() -> None:
+    """Inlining the file-link layer must never close the script tag or write HTML."""
+    assert FILELINKS_JS.is_file(), "scripts/web-shell-filelinks.js missing"
+    src = FILELINKS_JS.read_text(encoding="utf-8")
+    assert "</script" not in src.lower()
+    for banned in (".innerHTML", "insertAdjacentHTML", "outerHTML", "document.write"):
+        assert banned not in src, banned
+
+
+def test_filelinks_node_matrix() -> None:
+    """Parse, wrap, and browser click matrix for the web-shell file-link layer."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    assert FILELINKS_JS.is_file(), "scripts/web-shell-filelinks.js missing"
+    node_script = r"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const api = require(process.argv[1]);
+
+const uriHash = api.parseFileUri("file:///home/u/repo/a.md#L10-L20");
+assert.ok(uriHash);
+assert.strictEqual(uriHash.path, "/home/u/repo/a.md");
+assert.strictEqual(uriHash.line, 10);
+assert.strictEqual(uriHash.endLine, 20);
+
+const uriLoc = api.parseFileUri("file://localhost/tmp/a%20b.md:42:5");
+assert.ok(uriLoc);
+assert.strictEqual(uriLoc.path, "/tmp/a b.md");
+assert.strictEqual(uriLoc.line, 42);
+assert.strictEqual(uriLoc.column, 5);
+
+assert.strictEqual(api.parseFileUri("file://evil.com/etc/passwd"), null);
+assert.strictEqual(api.parseFileUri("javascript:alert(1)"), null);
+
+function pathsOf(line) {
+  return api.extractFileLinksFromLine(line).map((item) => item.path);
+}
+assert.deepStrictEqual(pathsOf("see context-reports/foo.md please"), ["context-reports/foo.md"]);
+assert.deepStrictEqual(pathsOf("tasks/qa/500-foo.md:42:10"), ["tasks/qa/500-foo.md"]);
+assert.deepStrictEqual(pathsOf("./scripts/web-shell.sh#L284-L303"), ["./scripts/web-shell.sh"]);
+assert.deepStrictEqual(pathsOf("/home/u/repo/AGENTS.md"), ["/home/u/repo/AGENTS.md"]);
+assert.deepStrictEqual(pathsOf("read AGENTS.md and DESIGN.md"), ["AGENTS.md", "DESIGN.md"]);
+assert.deepStrictEqual(pathsOf('open "context-reports/foo.md".'), ["context-reports/foo.md"]);
+assert.deepStrictEqual(pathsOf("see `tasks/qa/500-foo.md`"), ["tasks/qa/500-foo.md"]);
+assert.deepStrictEqual(pathsOf("(./scripts/web-shell.sh)"), ["./scripts/web-shell.sh"]);
+assert.deepStrictEqual(pathsOf("https://example.com/a/b.md"), []);
+assert.deepStrictEqual(pathsOf("on 2026/12/24 and 3/5"), []);
+assert.deepStrictEqual(pathsOf("file://evil.com/a/b.txt and ssh://host/dir/a.md"), []);
+assert.deepStrictEqual(pathsOf("check DECISIONS.md"), ["DECISIONS.md"]);
+
+const rows = [
+  { text: "tasks/completed/500-manual-closure-", isWrapped: false },
+  { text: "po-review-relay.md", isWrapped: true },
+];
+const buffer = {
+  length: rows.length,
+  getLine(index) {
+    const row = rows[index];
+    if (!row) return undefined;
+    return {
+      isWrapped: row.isWrapped,
+      translateToString() { return row.text; },
+    };
+  },
+};
+const joined = api.joinWrappedBufferLines(buffer, 1);
+assert.strictEqual(joined.text, "tasks/completed/500-manual-closure-po-review-relay.md");
+const links = api.extractFileLinksFromLine(joined.text);
+assert.strictEqual(links.length, 1);
+const start = api.mapOffsetToBufferPoint(joined, links[0].start);
+const end = api.mapOffsetToBufferPoint(joined, links[0].end - 1);
+assert.deepStrictEqual(start, { x: 0, y: 0 });
+assert.strictEqual(end.y, 1);
+assert.ok(end.x >= 0);
+
+function makeEl(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    id: "",
+    className: "",
+    hidden: false,
+    textContent: "",
+    children: [],
+    attributes: {},
+    style: {},
+    listeners: {},
+    parentNode: null,
+    setAttribute(k, v) { this.attributes[k] = String(v); if (k === "id") this.id = String(v); },
+    getAttribute(k) { return this.attributes[k] == null ? null : this.attributes[k]; },
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+    removeChild(child) { this.children = this.children.filter((c) => c !== child); child.parentNode = null; },
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        (node.children || []).forEach((child) => {
+          if (sel.charAt(0) === "#" && child.id === sel.slice(1)) out.push(child);
+          if (sel.charAt(0) === "." && String(child.className).split(/\s+/).includes(sel.slice(1))) out.push(child);
+          if (sel === String(child.tagName).toLowerCase()) out.push(child);
+          walk(child);
+        });
+      };
+      walk(this);
+      return out;
+    },
+    click() { (this.listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {} })); },
+  };
+  return el;
+}
+
+async function runBrowser(options) {
+  const body = makeEl("body");
+  const docListeners = {};
+  const document = {
+    body,
+    createElement: (tag) => makeEl(tag),
+    getElementById(id) {
+      if (body.id === id) return body;
+      return body.querySelector("#" + id);
+    },
+    addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+  };
+  const fetches = [];
+  let focusCount = 0;
+  const providers = [];
+  const term = {
+    options: {},
+    buffer: { active: buffer },
+    registerLinkProvider(provider) { providers.push(provider); return { dispose() {} }; },
+    focus() { focusCount += 1; },
+  };
+  const writes = [];
+  const win = {
+    term,
+    location: { origin: "http://127.0.0.1:7681" },
+    setTimeout,
+    clearTimeout,
+    __webShellClipboard: {
+      write(text) {
+        if (options.swallowClipboard) {
+          return Promise.resolve();
+        }
+        if (options.clipboardError) {
+          const err = new Error("denied");
+          err.name = "NotAllowedError";
+          return Promise.reject(err);
+        }
+        writes.push(text);
+        return Promise.resolve();
+      },
+      notify() {},
+    },
+  };
+  vm.runInNewContext; // keep lint quiet if unused
+  const sandbox = {
+    window: win,
+    document,
+    navigator: {
+      clipboard: {
+        writeText(text) {
+          if (options.clipboardError || options.swallowClipboard) {
+            const err = new Error("denied");
+            err.name = "NotAllowedError";
+            return Promise.reject(err);
+          }
+          writes.push(text);
+          return Promise.resolve();
+        },
+      },
+    },
+    fetch(url, init) {
+      fetches.push({ url, init });
+      return options.fetchImpl(url, init, fetches.length);
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    URL,
+    module: undefined,
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window.term = term;
+  sandbox.window.document = document;
+  sandbox.window.fetch = sandbox.fetch;
+  sandbox.window.navigator = sandbox.navigator;
+  sandbox.window.location = win.location;
+  sandbox.window.__webShellClipboard = win.__webShellClipboard;
+  sandbox.window.__webShellSidebarController = { clientId: "cl_0123456789abcdef" };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox, { filename: "web-shell-filelinks.js" });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(providers.length >= 1, "link provider registered");
+  assert.ok(term.options.linkHandler, "linkHandler installed");
+
+  const found = [];
+  // xterm.js link providers receive a 1-based buffer line number.
+  providers[0].provideLinks(1, (items) => found.push(...(items || [])));
+  assert.ok(found.length >= 1, "wrapped file link provided");
+  const foundRow2 = [];
+  providers[0].provideLinks(2, (items) => foundRow2.push(...(items || [])));
+  assert.ok(foundRow2.length >= 1, "wrapped continuation row must expose the same link");
+  assert.strictEqual(foundRow2[0].range.start.x, 1);
+  assert.strictEqual(foundRow2[0].range.start.y, 1);
+  assert.strictEqual(foundRow2[0].range.end.x, 18);
+  assert.strictEqual(foundRow2[0].range.end.y, 2);
+
+  function activate(extra) {
+    found[0].activate(Object.assign({ preventDefault() {}, shiftKey: false, altKey: false }, extra || {}), found[0].text);
+  }
+
+  if (options.mode === "copy") {
+    activate({});
+    await new Promise((r) => setTimeout(r, 20));
+    activate({ shiftKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(fetches.length >= 2);
+    assert.ok(String(fetches[0].url).includes("/api/tmux/file"));
+    assert.strictEqual(JSON.parse(fetches[0].init.body).client_id, "cl_0123456789abcdef");
+    assert.ok(writes.length >= 1);
+    const toast = document.getElementById("clws-filelinks-toast");
+    assert.ok(toast, "toast missing");
+    const preview = toast.querySelectorAll("button").find((b) => b.textContent === "Preview");
+    assert.ok(preview, "Preview button missing");
+    preview.click();
+    const drawer = document.getElementById("clws-filelinks-drawer");
+    assert.ok(drawer);
+    assert.strictEqual(drawer.getAttribute("role"), "dialog");
+    assert.notStrictEqual(drawer.hidden, true);
+    const pre = drawer.querySelector("pre");
+    assert.ok(pre && pre.textContent.includes("relay body"));
+    const buttons = drawer.querySelectorAll("button");
+    assert.ok(buttons.find((b) => b.textContent === "Copy content"));
+    assert.ok(buttons.find((b) => b.textContent === "Copy path"));
+    buttons.find((b) => b.textContent === "Copy content").click();
+    buttons.find((b) => b.textContent === "Copy path").click();
+    await new Promise((r) => setTimeout(r, 10));
+    let prevented = false;
+    (docListeners.keydown || []).forEach((fn) => fn({ key: "Escape", preventDefault() { prevented = true; } }));
+    assert.strictEqual(drawer.hidden, true);
+    assert.ok(focusCount >= 1);
+    assert.strictEqual(prevented, true);
+    prevented = false;
+    (docListeners.keydown || []).forEach((fn) => fn({ key: "Escape", preventDefault() { prevented = true; } }));
+    assert.strictEqual(prevented, false, "closed drawer must not steal Escape");
+  }
+
+  if (options.mode === "alt") {
+    activate({ altKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    const drawer = document.getElementById("clws-filelinks-drawer");
+    assert.ok(drawer && drawer.hidden === false);
+  }
+
+  if (options.mode === "denied") {
+    activate({});
+    await new Promise((r) => setTimeout(r, 20));
+    const toast = document.getElementById("clws-filelinks-toast");
+    const tap = toast.querySelectorAll("button").find((b) => b.textContent === "Tap to Copy");
+    assert.ok(tap, "Tap to Copy missing");
+    const dismiss = toast.querySelectorAll("button").find((b) => b.textContent === "Dismiss");
+    assert.ok(dismiss, "Dismiss missing on clipboard fallback");
+    tap.click();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  if (options.mode === "json-error") {
+    activate({});
+    await new Promise((r) => setTimeout(r, 20));
+    const toast = document.getElementById("clws-filelinks-toast");
+    assert.ok(toast, "error toast missing");
+    assert.ok(String(toast.textContent).includes("access to sensitive files is blocked"), toast.textContent);
+    assert.ok(!/proxy/i.test(String(toast.textContent)), toast.textContent);
+    const dismiss = toast.querySelectorAll("button").find((b) => b.textContent === "Dismiss");
+    assert.ok(dismiss, "Dismiss missing on JSON error");
+  }
+
+  if (options.mode === "empty-file") {
+    activate({ altKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    const drawer = document.getElementById("clws-filelinks-drawer");
+    assert.ok(drawer && drawer.hidden === false);
+    const pre = drawer.querySelector("pre");
+    assert.ok(pre && String(pre.textContent).includes("Empty file (0 B)"), pre && pre.textContent);
+  }
+
+  if (options.mode === "missing-proxy") {
+    activate({});
+    await new Promise((r) => setTimeout(r, 20));
+    const toast = document.getElementById("clws-filelinks-toast");
+    const blob = toast ? (toast.textContent + " " + toast.querySelectorAll("*").map((n) => n.textContent).join(" ")) : "";
+    assert.ok(/proxy/i.test(blob), blob);
+  }
+
+  if (options.mode === "race") {
+    activate({});
+    activate({});
+    await new Promise((r) => setTimeout(r, 90));
+    assert.deepStrictEqual(writes, ["second"]);
+  }
+}
+
+(async () => {
+  const okFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => "application/json" },
+    json: async () => ({
+      path: "tasks/completed/500-manual-closure-po-review-relay.md",
+      abs_path: "/repo/tasks/completed/500-manual-closure-po-review-relay.md",
+      size_bytes: 10,
+      line_count: 1,
+      content: "relay body",
+    }),
+    text: async () => "",
+  });
+  await runBrowser({ mode: "copy", fetchImpl: okFetch });
+  await runBrowser({ mode: "alt", fetchImpl: okFetch });
+  await runBrowser({ mode: "denied", clipboardError: true, fetchImpl: okFetch });
+  await runBrowser({
+    mode: "denied",
+    clipboardError: false,
+    swallowClipboard: true,
+    fetchImpl: okFetch,
+  });
+  for (const status of [403, 404, 413, 415]) {
+    await runBrowser({
+      mode: "json-error",
+      fetchImpl: async () => ({
+        ok: false,
+        status,
+        headers: { get: () => "application/json" },
+        json: async () => ({ error: "access to sensitive files is blocked" }),
+        text: async () => "",
+      }),
+    });
+  }
+  await runBrowser({
+    mode: "empty-file",
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ({
+        path: "empty.txt",
+        abs_path: "/repo/empty.txt",
+        size_bytes: 0,
+        line_count: 0,
+        content: "",
+      }),
+      text: async () => "",
+    }),
+  });
+  await runBrowser({
+    mode: "missing-proxy",
+    fetchImpl: async () => ({
+      ok: false,
+      status: 404,
+      headers: { get: () => "text/html" },
+      json: async () => { throw new Error("not json"); },
+      text: async () => "not found",
+    }),
+  });
+  let call = 0;
+  await runBrowser({
+    mode: "race",
+    fetchImpl: async () => {
+      call += 1;
+      const mine = call;
+      await new Promise((r) => setTimeout(r, mine === 1 ? 50 : 5));
+      const content = mine === 1 ? "first" : "second";
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        json: async () => ({ path: "a.md", abs_path: "/repo/a.md", size_bytes: content.length, line_count: 1, content }),
+        text: async () => "",
+      };
+    },
+  });
+  console.log("FILELINKS_NODE_MATRIX_OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(FILELINKS_JS)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert res.returncode == 0, f"filelinks matrix failed: {res.stdout}\n{res.stderr}"
+    assert "FILELINKS_NODE_MATRIX_OK" in res.stdout
+

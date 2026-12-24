@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.104.1"
+    assert shipped == "9.104.2"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -491,9 +491,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_104_1():
+def test_shipped_prompt_version_is_9_104_2():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.104.1" in prompt
+    assert "9.104.2" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -848,7 +848,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.104.1</system_version>" in manual
+    assert "<system_version>9.104.2</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1527,3 +1527,37 @@ def test_task_475_amendment_role_agent_skill_contracts():
         REPO / "skill-templates" / "testing-verification" / "SKILL.md"
     )
     assert "4-Category Test Matrix" in testing_verif
+
+
+def test_task_type_enum_synced_across_linter_docs_skills_prompts_and_agents():
+    """VALID_TASK_TYPES_STR must appear on every canonical and generated surface."""
+    import importlib
+
+    server_path = REPO / "mcp-lint-server" / "server.py"
+    spec = importlib.util.spec_from_file_location("lint_server_type_sync", server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    enum = mod.VALID_TASK_TYPES_STR
+
+    canonical = [
+        REPO / "docs" / "data_model.md",
+        REPO / "skill-templates" / "kanban-lifecycle" / "SKILL.md",
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md",
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "02-lint.md",
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "04-archive.md",
+        REPO / "prompts" / "fragments" / "13-constraints.md",
+        REPO / "system-prompt.md",
+        REPO / "system-prompt.manual.md",
+        REPO / "agents" / "cognitive-executor.md",
+    ]
+    for path in canonical:
+        assert enum in _read(path), f"{path.relative_to(REPO)} missing {enum}"
+
+    executor_copies = sorted((REPO / "harnesses").glob("**/cognitive-executor.md"))
+    skill_copies = sorted(
+        (REPO / "harnesses").glob("**/kanban-lifecycle/SKILL.md")
+    )
+    assert executor_copies, "expected generated harness cognitive-executor.md copies"
+    assert skill_copies, "expected generated harness kanban-lifecycle SKILL.md copies"
+    for path in executor_copies + skill_copies:
+        assert enum in _read(path), f"{path.relative_to(REPO)} missing {enum}"

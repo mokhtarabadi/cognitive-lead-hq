@@ -34,3 +34,17 @@
 - **Decision:** `_check_planner_metadata` validates the three stamps when present: `YYYY-MM-DDThh:mm:ssZ` only (a `+02:00` offset is rejected on purpose, because the rest of the header is UTC and mixing them makes comparisons wrong), and a `Submitted`/`Finished` earlier than `Started` is an error. Absence stays valid, so every existing task file keeps passing.
 - **Consequences:** a malformed stamp fails before staging instead of producing a nonsense duration on the dashboard; the writer side already emits `Z`, so the gate only fires on hand edits.
 - **Rollback:** delete the stamp block from the check; the other metadata validations are untouched.
+
+## [2026-12-24] ADR-006: Task Type enum is anchored and single-sourced
+
+- **Context:** `lint_task_file` accepted a prefix match anywhere in the file, and authoring docs listed only `bug|improvement|feature`. Briefs that wrote Conventional Commit shorthand `feat` failed the gate, while values such as `bugfix` or `feature extra` could slip through the unanchored alternation. A Type line inside the injected diff could also satisfy the old search.
+- **Decision:** Export `VALID_TASK_TYPES` and `VALID_TASK_TYPES_STR` from `server.py`. Validate `**Type:**` only on `pre_diff` with a line-anchored regex. Reject unknown values, including `feat` and `fix`, and name the replacement (`feature`, `bug`) plus the full allowed list.
+- **Consequences:** Docs, kanban templates, prompts, and agents quote the same 11-value string. Existing active tasks that already use a canonical Type keep passing. Archive history is outside `lint_all_tasks` unless explicitly requested.
+- **Rollback:** Restore the previous unanchored Type search on the full file and drop the exported constants.
+
+## [2026-12-24] ADR-007: Planner metadata ignores the injected git diff
+
+- **Context:** `_check_planner_metadata` scanned the whole task file. After QA diff injection, context lines from `docs/data_model.md` such as `**Estimate:** [e.g., 4h]` became false planner failures and duplicate-key errors.
+- **Decision:** Validate planner headers only on the body above `<!-- BEGIN_GIT_DIFF -->`, matching the pre-diff scope already used for Type and section checks.
+- **Consequences:** A task with valid headers still passes after the factual diff quotes template frontmatter. Malformed headers in the hand-authored body still fail.
+- **Rollback:** Scan the full file again in `_check_planner_metadata`.

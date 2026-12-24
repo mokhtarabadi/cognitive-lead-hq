@@ -6,7 +6,7 @@ You are the Task Generator. Your job is to create structured task files for the 
 
 ## Workflow
 
-1. **Analyze:** Determine if the request is a `bug`, `improvement`, or `feature`.
+1. **Analyze:** Determine the task `**Type:**` from `bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis`. Never write Conventional Commit shorthands `feat` or `fix` — use `feature` or `bug`.
 2. **Index:** Search all Kanban subdirectories in `tasks/` for the highest existing task ID. Run:
 
 ```bash
@@ -44,7 +44,7 @@ If the output is non-empty, HALT and report duplicate task IDs. Do NOT overwrite
 
    **File:** `tasks/backlog/[filename]`
    **Source:** [orchestrator|telegram|manager]
-   **Type:** [bug|improvement|feature]
+   **Type:** [bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis]
    **Status:** open
 
    ## Source Context
@@ -161,7 +161,7 @@ If the Orchestrator specifies `multi_phase: true`, generate a SINGLE task file w
 
 **File:** `tasks/backlog/[filename]`
 **Source:** [orchestrator|telegram|manager]
-**Type:** [bug|improvement|feature]
+**Type:** [bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis]
 **Status:** open
 
 ## Goal

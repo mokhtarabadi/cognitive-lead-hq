@@ -175,6 +175,21 @@ def test_lint_allows_absent_metadata():
     assert issues == [], "legacy task files without metadata must keep passing"
 
 
+def test_lint_ignores_planner_lines_inside_injected_diff():
+    content = (
+        "# Task 1: x\n\n"
+        "**Estimate:** 4h\n"
+        "**Deadline:** 2026-12-25\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n"
+        " **Estimate:** [e.g., 4h]\n"
+        " **Deadline:** [YYYY-MM-DD]\n"
+        " **Finished:** [ISO-8601 UTC]\n"
+        "<!-- END_GIT_DIFF -->\n"
+    )
+    issues = lint._check_planner_metadata(content, "x.md")
+    assert issues == [], f"diff-quoted template headers must not fail lint: {issues}"
+
+
 def test_lint_rejects_duplicate_keys():
     content = "# Task 1: x\n\n**Estimate:** 3h\n**Estimate:** 4h\n"
     issues = lint._check_planner_metadata(content, "x.md")

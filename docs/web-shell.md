@@ -49,6 +49,7 @@ Options via env (validated at startup; a malformed value exits 2):
 | `WEB_SHELL_SCROLLBACK`    | `10000`    | xterm scrollback lines, 100..100000                                                                        |
 | `WEB_SHELL_RENDERER`      | `webgl`    | `webgl`, `canvas`, or `dom`                                                                                |
 | `WEB_SHELL_SIDEBAR`       | `1`        | Mouse-clickable sessions sidebar (`0` disables)                                                            |
+| `WEB_SHELL_FILE_ROOTS`    | unset      | Colon-separated extra file-read roots for `POST /api/tmux/file`. Broad roots such as `$HOME` and `/` stay forbidden. |
 | `WEB_SHELL_LOG_DIR`       | unset      | Opt-in session transcript directory (see Session logging)                                                  |
 | `WEB_SHELL_LOG_MAX_BYTES` | `10485760` | Rotate a log file at this size, 1024..1073741824                                                           |
 | `WEB_SHELL_LOG_KEEP`      | `5`        | Newest rotated log files kept, 1..100                                                                      |
@@ -211,6 +212,7 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 
 - `extended-keys on` with `extended-keys-format csi-u` is set on the tmux
   server, and `terminal-features` carries one `xterm*:extkeys` entry.
+- `terminal-features` also carries one `xterm*:hyperlinks` entry so OSC 8 file links stay clickable.
 - `history-limit` is 50000 for long agent output.
 - `rightClickSelectsWord=false`, so right-click pastes instead of
   selecting a word.
@@ -218,6 +220,14 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
   sending SIGINT, `Ctrl+Shift+V` pastes, and `Cmd+C`/`Cmd+V` work on Mac.
 - `Shift+Enter` sends CSI u (`ESC [ 13 ; 2 u`) so TUIs can distinguish
   it from plain `Enter`.
+
+## Clickable file links
+
+- `scripts/web-shell-filelinks.js` turns OSC 8 `file://` links and wrapped plain paths into clickable ranges. Any `scheme://` URI is masked so foreign hosts and web links stay unowned here. A wrapped path stays clickable on every continuation row.
+- A plain click copies the UTF-8 file through `POST /api/tmux/file`, including the sidebar `client_id` when present. With tmux `mouse on`, hold `Shift` and click to use the same copy path. `Alt+Click`, or the toast `Preview` button, opens the preview drawer. JSON errors show the server message and a `Dismiss` button. Success toasts auto-dismiss after 5 seconds. `Escape` closes the drawer and returns focus to the terminal only while the drawer is open.
+- The proxy resolves the active pane directory from `client_id` or `pane_id`. Relative paths resolve against that directory. Allowed roots are the pane git root and any safe directory listed in `WEB_SHELL_FILE_ROOTS`. `$HOME`, `/`, nested system directories such as `/etc/ssh`, and sensitive directories such as `$HOME/.ssh` are rejected unless an explicit safe extra root matches.
+- Secret names and directories are denied, including `.env`, `.env.local`, private keys, `*.pem`, `planner-users.json`, and `.git/config`. `.env.example`, `.env.sample`, and `.env.template` remain readable. Traversal, symlink escapes, directories, FIFOs, binaries, and non-UTF-8 files fail closed. Files larger than 1 MiB return `413`.
+- `WEB_SHELL_SIDEBAR=0` skips the proxy. A file-link click then shows a proxy-required notice and does not throw.
 
 ## File transfer and images
 

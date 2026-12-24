@@ -112,6 +112,137 @@ Test
     assert len(issues) == 0, f"Expected no issues, got: {issues}"
 
 
+def _type_enum_task_body(type_line: str, evidence_heading: str, evidence_body: str) -> str:
+    """Build a structurally valid task fixture with a caller-supplied Type line."""
+    return f"""# Task 99: Test
+
+**File:** `tasks/backlog/99-test.md`
+**Source:** orchestrator
+{type_line}
+**Status:** open
+
+## Goal
+
+Test
+
+## Local TODOs
+
+- [x] Test
+
+## Acceptance Criteria
+
+- [x] Test
+
+{evidence_heading}
+
+{evidence_body}
+
+## Risk & Rollback
+
+Test
+
+## Execution Log & Reasoning
+
+Test
+
+## Factual Git Diff
+
+<!-- BEGIN_GIT_DIFF -->
+<!-- END_GIT_DIFF -->
+"""
+
+
+def test_lint_task_file_type_enum_and_shorthand_rejection():
+    """Canonical Type values pass; commit shorthands and junk Type lines fail."""
+    import importlib
+
+    server_path = Path(__file__).parent.parent / "mcp-lint-server" / "server.py"
+    spec = importlib.util.spec_from_file_location("lint_server_type_enum", server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    assert mod.VALID_TASK_TYPES == (
+        "bug",
+        "improvement",
+        "feature",
+        "chore",
+        "docs",
+        "refactor",
+        "security",
+        "research",
+        "infra",
+        "meta",
+        "analysis",
+    )
+    assert mod.VALID_TASK_TYPES_STR == "|".join(mod.VALID_TASK_TYPES)
+
+    verify_body = "Test command exits 0."
+    report_body = (
+        "Report: context-reports/analysis-99.md\n\n"
+        "Result: the type enum is synchronized."
+    )
+    for task_type in mod.VALID_TASK_TYPES:
+        if task_type == "analysis":
+            body = _type_enum_task_body(
+                f"**Type:** {task_type}",
+                "## Report Evidence",
+                report_body,
+            )
+        else:
+            body = _type_enum_task_body(
+                f"**Type:** {task_type}",
+                "## Verification Evidence",
+                verify_body,
+            )
+        issues = mod._check_task_file_structure(body, "tasks/backlog/99-test.md")
+        assert issues == [], f"{task_type} should pass, got: {issues}"
+
+    backtick_body = _type_enum_task_body(
+        "**Type:** `feature`",
+        "## Verification Evidence",
+        verify_body,
+    )
+    backtick_issues = mod._check_task_file_structure(
+        backtick_body, "tasks/backlog/99-test.md"
+    )
+    assert backtick_issues == [], backtick_issues
+
+    def _issues_for(type_line: str) -> list[str]:
+        body = _type_enum_task_body(
+            type_line, "## Verification Evidence", verify_body
+        )
+        return mod._check_task_file_structure(body, "tasks/backlog/99-test.md")
+
+    feat_issues = " ".join(_issues_for("**Type:** feat"))
+    assert "Missing or invalid `**Type:**` metadata field" in feat_issues
+    assert "use `feature`" in feat_issues
+    assert mod.VALID_TASK_TYPES_STR in feat_issues
+
+    fix_issues = " ".join(_issues_for("**Type:** fix"))
+    assert "use `bug`" in fix_issues
+    assert mod.VALID_TASK_TYPES_STR in fix_issues
+
+    bugfix_issues = " ".join(_issues_for("**Type:** bugfix"))
+    assert "Missing or invalid `**Type:**` metadata field" in bugfix_issues
+
+    trailing_issues = " ".join(_issues_for("**Type:** feature extra"))
+    assert "Missing or invalid `**Type:**` metadata field" in trailing_issues
+
+    diff_only = _type_enum_task_body(
+        "**Type:** feature",
+        "## Verification Evidence",
+        verify_body,
+    ).replace("**Type:** feature\n", "", 1).replace(
+        "<!-- BEGIN_GIT_DIFF -->\n<!-- END_GIT_DIFF -->",
+        "<!-- BEGIN_GIT_DIFF -->\n**Type:** feature\n<!-- END_GIT_DIFF -->",
+    )
+    assert "**Type:**" not in diff_only.split("<!-- BEGIN_GIT_DIFF -->", 1)[0]
+    diff_issues = " ".join(
+        mod._check_task_file_structure(diff_only, "tasks/backlog/99-test.md")
+    )
+    assert "Missing or invalid `**Type:**` metadata field" in diff_issues
+
+
 def test_lint_task_file_path_mismatch():
     """Verify the lint server flags a **File:** header that drifts from the actual path.
 

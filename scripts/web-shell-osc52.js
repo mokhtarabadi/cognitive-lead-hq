@@ -674,6 +674,14 @@
     }
 
     attachKeysWhenReady();
+
+    // File-link layer reuses the same clipboard write and toast helpers.
+    if (typeof window !== "undefined") {
+      window.__webShellClipboard = Object.freeze({
+        write: writeClipboard,
+        notify: showCopiedNotice,
+      });
+    }
   }
 
   if (typeof module !== "undefined" && module.exports) {

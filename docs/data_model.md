@@ -15,7 +15,7 @@ Task files are Markdown files stored in `tasks/{backlog,in-progress,qa,completed
 
 **File:** `tasks/<lane>/<filename>.md`
 **Source:** [orchestrator|telegram|manager]
-**Type:** [bug|improvement|feature]
+**Type:** [bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis]
 **Status:** [backlog|in-progress|qa|completed|closed|superseded]
 **Estimate:** [e.g., 4h]
 **Deadline:** [YYYY-MM-DD]
@@ -25,6 +25,8 @@ Task files are Markdown files stored in `tasks/{backlog,in-progress,qa,completed
 **Submitted:** [ISO-8601 UTC]
 **Finished:** [ISO-8601 UTC]
 ```
+
+`**Type:**` follows `mcp-lint-server/server.py` `VALID_TASK_TYPES` and never uses Conventional Commit shorthands (`feat` -> `feature`, `fix` -> `bug`).
 
 ### Body Sections
 

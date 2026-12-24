@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=13" in index_html
-    assert "/composer/theme.css?v=13" in index_html
-    assert "/static/viewer.css?v=13" in index_html
-    assert "/static/viewer.js?v=13" in index_html
+    assert "?v=14" in index_html
+    assert "/composer/theme.css?v=14" in index_html
+    assert "/static/viewer.css?v=14" in index_html
+    assert "/static/viewer.js?v=14" in index_html
     assert "width: 196px" in viewer_css
     assert "width: 260px" in viewer_css
     assert "padding-top: 4.25rem" in viewer_css
@@ -5275,3 +5275,453 @@ def test_node_viewer_message_actions_sidebar_shortcuts_and_copy_failure():
     )
     assert res.returncode == 0, res.stderr + res.stdout
     assert "VIEWER_ACTIONS_RTL_VM_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
+    """Paste button and insert-only Golden Phrases menu matrix for the composer."""
+    node = shutil.which("node")
+    assert node, "node required"
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "?v=14" in index_html
+    assert 'id="btn-paste-clipboard"' in index_html
+    assert 'id="btn-quick-phrases"' in index_html
+    assert 'id="phrases-menu"' in index_html
+
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(tag, id) {
+      const classes = new Set();
+      const listeners = {};
+      const attrs = {};
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        value: "",
+        _text: "",
+        innerHTML: "",
+        innerHTMLWrites: 0,
+        dir: "auto",
+        scrollHeight: 48,
+        selectionStart: 0,
+        selectionEnd: 0,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        focused: false,
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+        appendChild(c) { c.parentNode = el; el.children.push(c); return c; },
+        replaceChildren(...nodes) { el._text = ""; el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        removeChild(c) { el.children = el.children.filter(x => x !== c); c.parentNode = null; return c; },
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute(k, v) {
+          attrs[k] = String(v);
+          if (k === "dir") el.dir = String(v);
+          if (k === "aria-expanded") el.ariaExpanded = String(v);
+        },
+        getAttribute(k) { return attrs[k] == null ? null : attrs[k]; },
+        removeAttribute(k) { delete attrs[k]; },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = (node) => {
+            (node.children || []).forEach(child => {
+              if (sel.charAt(0) === "." && String(child.className).split(/\s+/).includes(sel.slice(1))) out.push(child);
+              if (sel === String(child.tagName || "").toLowerCase()) out.push(child);
+              walk(child);
+            });
+          };
+          walk(el);
+          return out;
+        },
+        contains(node) {
+          if (node === el) return true;
+          return (el.children || []).some(child => child === node || (child.contains && child.contains(node)));
+        },
+        closest() { return null; },
+        focus() { el.focused = true; },
+        click() { (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, target: el })); },
+        scrollIntoView() {},
+      };
+      Object.defineProperty(el, "innerHTML", {
+        get() { return el._innerHTML || ""; },
+        set(v) { el.innerHTMLWrites += 1; el._innerHTML = String(v); },
+      });
+      Object.defineProperty(el, "textContent", {
+        get() {
+          const childText = (el.children || []).map(child => String(child.textContent || "")).join("");
+          if (el.children && el.children.length) return String(el._text || "") + childText;
+          return String(el._text || "");
+        },
+        set(v) {
+          el._text = String(v == null ? "" : v);
+          el.children = [];
+        },
+      });
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
+      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
+      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover"
+    ].forEach(id => { elements[id] = makeEl("div", id); });
+    elements["paste-chips"].hidden = true;
+    elements["slash-menu"].hidden = true;
+    elements["phrases-menu"].hidden = true;
+    elements["feed-error"].hidden = true;
+    elements["btn-quick-phrases"].setAttribute("aria-expanded", "false");
+
+    const storage = {};
+    const promptPosts = [];
+    const docListeners = {};
+    let clipboardMode = "ok";
+    let clipboardText = "";
+    const sessions = [
+      { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-24T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false },
+      { session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-24T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false },
+    ];
+
+    const sandbox = {
+      console, URL, Map, Set, Array, Number, String, JSON, Math, Error, Promise, Object, Date,
+      TextEncoder, isFinite, encodeURIComponent,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      EventSource: class { constructor() { this.readyState = 1; this.listeners = {}; } addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); } close() {} },
+      setTimeout: () => 1,
+      clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+      requestAnimationFrame: (fn) => { fn(); return 1; },
+      localStorage: {
+        getItem: k => (k in storage ? storage[k] : null),
+        setItem: (k, v) => { storage[k] = String(v); },
+        removeItem: k => { delete storage[k]; },
+      },
+      addEventListener() {},
+      navigator: {
+        clipboard: {
+          readText() {
+            if (clipboardMode === "denied") {
+              const err = new Error("denied");
+              err.name = "NotAllowedError";
+              return Promise.reject(err);
+            }
+            if (clipboardMode === "missing") return undefined;
+            return Promise.resolve(clipboardText);
+          },
+          writeText() { return Promise.resolve(); },
+        },
+      },
+      document: {
+        hidden: false,
+        documentElement: { setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } },
+        body: makeEl("body"),
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: t => ({ textContent: t, appendData() {} }),
+        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+        querySelector() { return null; },
+      },
+      BrainViewerMarkdown: require("./brain-viewer/static/safe-markdown.js"),
+      BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+      fetch(url, opts) {
+        const method = (opts && opts.method) || "GET";
+        if (String(url).includes("/prompt") && method === "POST") {
+          promptPosts.push({ url, body: opts && opts.body });
+          return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ user_message: { message_id: "u1" }, session: sessions[0] })) });
+        }
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
+        if (url === "/api/logout") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        if (String(url).startsWith("/api/sessions/")) {
+          const sid = String(url).split("/")[3];
+          const session = sessions.find(s => s.session_id === sid) || sessions[0];
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session, messages: [], commands: [{ name: "usage", description: "Quota", input_hint: "" }], has_more: false, oldest_seq: null, total_messages: 0 })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.window.localStorage = sandbox.localStorage;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    sandbox.window.addEventListener = sandbox.addEventListener;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox, { filename: "viewer.js" });
+
+    const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+    const input = elements["chat-input"];
+    const pasteBtn = elements["btn-paste-clipboard"];
+    const phrasesBtn = elements["btn-quick-phrases"];
+    const menu = elements["phrases-menu"];
+    const slash = elements["slash-menu"];
+
+    function fireKey(key, target) {
+      const evt = { key, preventDefault() { evt.prevented = true; }, stopPropagation() {}, target: target || input, shiftKey: false };
+      if (key === "Escape") {
+        (docListeners.keydown || []).forEach(fn => fn(evt));
+        return evt;
+      }
+      (input.listeners.keydown || []).forEach(fn => fn(evt));
+      return evt;
+    }
+
+    (async () => {
+      await flush();
+      await flush();
+      for (let i = 0; i < 20 && !elements["session-tabs"].children.length; i++) await flush();
+
+      // Happy: short paste inserts at the cursor and preserves surrounding text.
+      input.value = "AA BB";
+      input.selectionStart = 3;
+      input.selectionEnd = 3;
+      clipboardMode = "ok";
+      clipboardText = "Hello world";
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value, "AA Hello worldBB");
+      assert.strictEqual(input.dir, "ltr");
+      assert.ok(storage["bv_draft:s1"], "draft saved after paste");
+      assert.ok(input.focused, "composer focused after paste");
+      assert.ok(String(pasteBtn.textContent).includes("Pasted"), pasteBtn.textContent);
+
+      clipboardText = "سلام دنیا";
+      input.value = "";
+      input.selectionStart = 0;
+      input.selectionEnd = 0;
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value, "سلام دنیا");
+      assert.strictEqual(input.dir, "rtl");
+
+      clipboardText = "A".repeat(4096);
+      input.value = "keep";
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value, "keep");
+      assert.strictEqual(elements["paste-chips"].hidden, false);
+      assert.ok(elements["paste-chips"].children.some(c => String(c.textContent).includes("Pasted file")));
+      assert.ok(storage["bv_draft:s1"].includes("Pasted file") || JSON.parse(storage["bv_draft:s1"]).pastes.length === 1);
+      assert.ok(String(pasteBtn.textContent).includes("Attached"), pasteBtn.textContent);
+
+      phrasesBtn.click();
+      assert.strictEqual(menu.hidden, false);
+      assert.strictEqual(phrasesBtn.getAttribute("aria-expanded"), "true");
+      assert.strictEqual(menu.innerHTMLWrites, 0);
+      menu.querySelectorAll(".phrase-item").forEach(button => {
+        assert.strictEqual(button.children.length, 2, "phrase button must contain only head and preview");
+        const literal = String(button.dataset.text || "");
+        const preview = button.children[1];
+        assert.strictEqual(String(preview.textContent), literal);
+        const seen = String(button.textContent).split(literal).length - 1;
+        const labelText = String(button.children[0].textContent || "");
+        const allowed = (labelText.includes(literal) ? 1 : 0) + 1;
+        assert.strictEqual(seen, allowed, "phrase literal must not be duplicated as raw button text: " + button.textContent);
+      });
+      const qa = menu.querySelectorAll(".phrase-item").find(b => String(b.textContent).includes("[QA Engineer], please perform adversarial testing."));
+      assert.ok(qa, "QA phrase missing");
+      input.value = "";
+      qa.click();
+      assert.strictEqual(input.value, "[QA Engineer], please perform adversarial testing.");
+      assert.strictEqual(menu.hidden, true);
+      assert.ok(JSON.parse(storage["bv_draft:s1"]).text.includes("[QA Engineer]"));
+
+      phrasesBtn.click();
+      fireKey("ArrowDown");
+      fireKey("ArrowUp");
+      fireKey("ArrowDown");
+      const beforeEnter = input.value;
+      fireKey("Enter");
+      assert.notStrictEqual(input.value, beforeEnter);
+      assert.strictEqual(menu.hidden, true);
+
+      phrasesBtn.click();
+      input.value = "";
+      promptPosts.length = 0;
+      function fireDocKey(key) {
+        const evt = { key, preventDefault() { evt.prevented = true; }, stopPropagation() { evt.stopped = true; }, target: phrasesBtn, shiftKey: false };
+        (docListeners.keydown || []).forEach(fn => fn(evt));
+        return evt;
+      }
+      fireDocKey("ArrowDown");
+      fireDocKey("ArrowUp");
+      fireDocKey("ArrowDown");
+      fireDocKey("Enter");
+      assert.notStrictEqual(input.value, "");
+      assert.strictEqual(menu.hidden, true);
+      assert.strictEqual(promptPosts.length, 0, "document Enter must not POST");
+      phrasesBtn.click();
+      input.value = "";
+      fireDocKey("Tab");
+      assert.notStrictEqual(input.value, "");
+      assert.strictEqual(promptPosts.length, 0);
+
+      // Boundary: 4095 bytes inline, 4096 bytes chip, phrase append, multi-byte UTF-8.
+      elements["paste-chips"].replaceChildren();
+      elements["paste-chips"].hidden = true;
+      clipboardText = "B".repeat(4095);
+      input.value = "";
+      input.selectionStart = 0;
+      input.selectionEnd = 0;
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value.length, 4095);
+      clipboardText = "C".repeat(4096);
+      input.value = "stay";
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value, "stay");
+
+      input.value = "Review note:";
+      input.selectionStart = input.value.length;
+      input.selectionEnd = input.value.length;
+      phrasesBtn.click();
+      const approve = menu.querySelectorAll(".phrase-item").find(b => b.textContent.includes("Approved for closure") || b.dataset.phrase === "Approved for closure");
+      // dataset may live on the item; fall back to label text.
+      const closure = menu.querySelectorAll(".phrase-item").find(b => String(b.textContent).includes("Approve closure") || String(b.textContent).includes("Approved for closure"));
+      assert.ok(closure, "closure phrase missing");
+      closure.click();
+      assert.ok(input.value.startsWith("Review note:"));
+      assert.ok(input.value.includes("Approved for closure"));
+      assert.notStrictEqual(input.value, "Approved for closure");
+
+      const persian = "س".repeat(2048);
+      assert.ok(persian.length < 4096);
+      assert.ok(Buffer.byteLength(persian, "utf8") >= 4096);
+      clipboardText = persian;
+      input.value = "";
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(input.value, "");
+      assert.strictEqual(elements["paste-chips"].hidden, false);
+
+      // Negative: approval phrases insert only and never POST.
+      promptPosts.length = 0;
+      for (const literal of ["Approved", "Approved for closure", "Close task"]) {
+        phrasesBtn.click();
+        const items = menu.querySelectorAll(".phrase-item");
+        const idx = items.findIndex(b => String(b.dataset.text || b.textContent).includes(literal) || String(b.textContent).includes(literal));
+        assert.ok(idx >= 0, "missing phrase " + literal);
+        input.value = "";
+        items[idx].click();
+        assert.strictEqual(input.value, literal);
+        phrasesBtn.click();
+        input.value = "";
+        // Move highlight onto the approval phrase, then Enter inserts without sending.
+        for (let step = 0; step < idx; step++) fireKey("ArrowDown");
+        fireKey("Enter");
+        assert.strictEqual(input.value, literal);
+      }
+      assert.strictEqual(promptPosts.length, 0, "approval phrases must not POST");
+
+      clipboardText = "";
+      elements["feed-error"].hidden = true;
+      const chipCount = elements["paste-chips"].children.length;
+      pasteBtn.click();
+      await flush();
+      assert.ok(String(pasteBtn.textContent).includes("Empty") || String(elements["composer-size"].textContent).includes("Empty"));
+      assert.strictEqual(elements["paste-chips"].children.length, chipCount);
+      assert.strictEqual(elements["feed-error"].hidden, true);
+
+      clipboardMode = "denied";
+      input.focused = false;
+      pasteBtn.click();
+      await flush();
+      assert.strictEqual(elements["feed-error"].hidden, false);
+      assert.ok(String(elements["feed-error-text"].textContent).includes("Ctrl+V"));
+      assert.ok(input.focused);
+
+      const savedNav = sandbox.navigator.clipboard;
+      sandbox.navigator.clipboard = {};
+      pasteBtn.click();
+      await flush();
+      assert.ok(String(elements["feed-error-text"].textContent).includes("Ctrl+V"));
+      sandbox.navigator.clipboard = savedNav;
+      clipboardMode = "ok";
+
+      phrasesBtn.click();
+      slash.hidden = false;
+      elements["viewer-view"].classList.add("sidebar-open");
+      fireKey("Escape");
+      assert.strictEqual(menu.hidden, true);
+      assert.strictEqual(slash.hidden, false);
+      fireKey("Escape");
+      assert.strictEqual(slash.hidden, true);
+
+      phrasesBtn.click();
+      assert.strictEqual(menu.hidden, false);
+      (docListeners.click || []).forEach(fn => fn({ target: elements["feed"] }));
+      assert.strictEqual(menu.hidden, true);
+
+      // Concurrency: menus are mutually exclusive; session switch and logout close phrases.
+      slash.hidden = false;
+      phrasesBtn.click();
+      assert.strictEqual(menu.hidden, false);
+      assert.strictEqual(slash.hidden, true);
+      input.value = "/";
+      (input.listeners.input || []).forEach(fn => fn({}));
+      assert.strictEqual(slash.hidden, false);
+      assert.strictEqual(menu.hidden, true);
+
+      phrasesBtn.click();
+      const tabButtons = elements["session-tabs"].querySelectorAll(".session-tab-btn");
+      assert.ok(tabButtons.length >= 2, "session tabs missing");
+      tabButtons[1].click();
+      await flush();
+      assert.strictEqual(menu.hidden, true);
+      assert.strictEqual(phrasesBtn.getAttribute("aria-expanded"), "false");
+
+      const tabsAfterSwitch = elements["session-tabs"].querySelectorAll(".session-tab-btn");
+      tabsAfterSwitch[0].click();
+      await flush();
+      let resolveClip = null;
+      const savedRead = sandbox.navigator.clipboard.readText;
+      sandbox.navigator.clipboard.readText = () => new Promise(resolve => { resolveClip = resolve; });
+      input.value = "s1-keep";
+      pasteBtn.click();
+      await flush();
+      tabsAfterSwitch[1].click();
+      await flush();
+      input.value = "s2-keep";
+      elements["paste-chips"].replaceChildren();
+      elements["paste-chips"].hidden = true;
+      assert.ok(resolveClip, "clipboard promise was not started");
+      resolveClip("SHOULD NOT LAND ON S2");
+      await flush();
+      assert.strictEqual(input.value, "s2-keep");
+      assert.strictEqual(elements["paste-chips"].children.length, 0);
+      sandbox.navigator.clipboard.readText = savedRead;
+
+      phrasesBtn.click();
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(menu.hidden, true);
+      assert.strictEqual(phrasesBtn.getAttribute("aria-expanded"), "false");
+
+      console.log("VIEWER_PASTE_PHRASES_VM_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "VIEWER_PASTE_PHRASES_VM_OK" in res.stdout, res.stderr + res.stdout

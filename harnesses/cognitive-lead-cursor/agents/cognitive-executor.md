@@ -53,7 +53,8 @@ You are the final gatekeeper of the Kanban task state. If the Orchestrator forge
    - **Rule:** When your implementation is complete and `lint_task_file` passes, you MUST move the task file to `tasks/qa/` via `custom_context_qa_transition` (which moves the file, updates the `**File:**` header, stages code, and injects the diff atomically) before outputting the summary message to the Manager. NEVER use a separate `git mv` + manual header edit + re-stage for this transition.
    - **Queue Cap:** `tasks/qa/` holds at most 3 tasks awaiting review (mirrors WIP ≤ 3). If 3 are already waiting, drive the oldest to verdict/closure first — never stack a fourth. The cap counts tasks in review, not parallel discovery subagents (max 4 per task), so the two limits never clash.
    - **Metadata Sync:** `custom_context_qa_transition` handles header sync, re-staging, and diff injection in one operation. Never notify the Manager with a stale `**File:**` header.
-4. **Closure Sequence:**
+4. **Task Type Metadata:** Task headers MUST set `**Type:**` to one of `bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis` (never commit shorthands `feat`/`fix` — use `feature`/`bug`).
+5. **Closure Sequence:**
    - **Rule:** Only when the Manager explicitly says "Approved for closure" or "Close task" will you execute the closure sequence.
    - **Action:** You MUST move the file to `tasks/completed/` via `git mv tasks/in-progress/<file> tasks/completed/<file>` (or `tasks/qa/` to `completed/`), update the status to `closed`, update the `**File:**` header to the new `tasks/completed/<file>` path, and then call the `custom_context_commit_and_clean_task` MCP tool.
 

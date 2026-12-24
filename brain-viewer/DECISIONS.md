@@ -104,6 +104,13 @@
 - **Consequences:** Both Dark and Light themes render consistent Latin, Persian/RTL, and monospace typography with zero FOIT offline fallback (`display=swap`) and strict CSP compliance.
 - **Rollback:** Revert `DESIGN.md`, `tools/prompt-composer/theme.css`, `brain-viewer/server.py`, `brain-viewer/static/{index.html,viewer.css}`, and `tests/test_brain_viewer.py` font/CSP changes and bump asset query strings back to `?v=11`.
 
+## [2026-12-24] ADR-016: Composer paste button and insert-only Golden Phrases
+
+- **Context:** The composer already turned native pastes of 4 KB or more into chips, but operators still had to focus the textarea and use the browser paste shortcut. Approval literals such as `Approved for closure` must never be submitted by a convenience control.
+- **Decision:** Add `#btn-paste-clipboard`, which reads the clipboard and reuses the same insert-or-chip path as native paste. Add `#btn-quick-phrases` and `#phrases-menu` with curated workflow phrases rendered through `textContent` only. Selecting a phrase, including approval literals, inserts text and never calls send or `POST /api/sessions/*/prompt`. `Escape` closes `#phrases-menu` before `#slash-menu`. Assets bump to `?v=14`.
+- **Consequences:** One-click paste matches the existing 4 KB chip contract, and Golden Phrases stay insert-only so approval gates remain explicit Manager actions.
+- **Rollback:** Revert `brain-viewer/static/{index.html,viewer.css,viewer.js}` and restore `?v=13`.
+
 ## [2026-12-19] ADR-015: CDN-First Fonts & Bootstrap (Zero Vendoring), Auto-RTL, and Minimal Chat Ergonomics
 
 - **Context:** Brain ACP Chat and web-shell needed one typography/UI contract. The Manager directed CDN-first delivery (no vendored third-party frontend assets), Persian/Arabic readability, and compact message actions; an earlier self-hosted WOFF2 approach was superseded.

@@ -16,8 +16,8 @@
       integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=13" />
-    <link rel="stylesheet" href="/static/viewer.css?v=13" />
+    <link rel="stylesheet" href="/composer/theme.css?v=14" />
+    <link rel="stylesheet" href="/static/viewer.css?v=14" />
   </head>
   <body>
     <main class="app-root">
@@ -421,6 +421,7 @@
               aria-label="Slash commands"
               hidden
             ></div>
+            <div id="phrases-menu" class="slash-menu phrases-menu" role="menu" aria-label="Golden workflow phrases" hidden></div>
             <textarea
               id="chat-input"
               class="composer-input"
@@ -463,6 +464,8 @@
                 >
                   /
                 </button>
+                <button id="btn-paste-clipboard" type="button" class="btn btn-sm header-btn" title="Paste from clipboard" aria-label="Paste from clipboard">Paste</button>
+                <button id="btn-quick-phrases" type="button" class="btn btn-sm header-btn" title="Insert workflow phrase" aria-label="Insert workflow phrase" aria-haspopup="menu" aria-expanded="false" aria-controls="phrases-menu">Phrases ▾</button>
                 <button
                   type="button"
                   id="btn-cancel"
@@ -485,14 +488,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=13"></script>
-    <script src="/static/safe-markdown.js?v=13"></script>
-    <script src="/static/segmenter.js?v=13"></script>
+    <script src="/composer/openui-preview.js?v=14"></script>
+    <script src="/static/safe-markdown.js?v=14"></script>
+    <script src="/static/segmenter.js?v=14"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=13"></script>
+    <script src="/static/viewer.js?v=14"></script>
   </body>
 </html>

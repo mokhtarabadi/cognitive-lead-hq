@@ -27,6 +27,31 @@ from typing import Tuple
 from mcp.server.fastmcp import FastMCP
 
 
+# Canonical task-file `**Type:**` metadata vocabulary (single source of truth
+# shared with docs/data_model.md, kanban-lifecycle, prompts, and cognitive agents).
+VALID_TASK_TYPES: tuple[str, ...] = (
+    "bug",
+    "improvement",
+    "feature",
+    "chore",
+    "docs",
+    "refactor",
+    "security",
+    "research",
+    "infra",
+    "meta",
+    "analysis",
+)
+VALID_TASK_TYPES_STR: str = "|".join(VALID_TASK_TYPES)
+# Line-anchored Type header. Optional backticks wrap the value; trailing junk fails.
+_TASK_TYPE_LINE_RE = re.compile(r"(?m)^\*\*Type:\*\*\s*`?([^\s`]+)`?[ \t]*$")
+# Conventional Commit shorthands that must never be written as a task Type.
+_TASK_TYPE_SHORTHAND_HINTS: dict[str, str] = {
+    "feat": "feature",
+    "fix": "bug",
+}
+
+
 # --- FastMCP Application ---
 
 mcp = FastMCP("LintServer", host="127.0.0.1", port=8101)
@@ -321,7 +346,7 @@ def _check_task_file_structure(
     # instead of test-command evidence: the required-section set swaps
     # `## Verification Evidence` for `## Report Evidence`, whose body must
     # name the report file and carry a non-empty multi-line result.
-    task_type_match = re.search(r"\*\*Type:\*\*\s*(\w+)", content)
+    task_type_match = _TASK_TYPE_LINE_RE.search(pre_diff)
     is_analysis = bool(task_type_match and task_type_match.group(1) == "analysis")
     required_sections = [
         "## Goal",
@@ -400,13 +425,29 @@ def _check_task_file_structure(
     if not re.search(r"\*\*Source:\*\*\s*(orchestrator|telegram|manager)", content):
         issues.append("Missing or invalid `**Source:**` metadata field.")
 
-    # 5. Type field (Task 110: allow `meta` for bundled META tasks; canonical META still uses `feature` + `**Meta:** true`;
-    # GitHub issue 19 P6: allow `analysis` for analysis-only tasks carrying `## Report Evidence`)
-    if not re.search(
-        r"\*\*Type:\*\*\s*(bug|improvement|feature|chore|docs|refactor|security|research|infra|meta|analysis)",
-        content,
-    ):
-        issues.append("Missing or invalid `**Type:**` metadata field.")
+    # 5. Type field (anchored strictly on pre_diff against VALID_TASK_TYPES).
+    # Canonical META still uses `feature` + `**Meta:** true`; `meta` remains allowed.
+    # Analysis-only tasks use `analysis` and carry `## Report Evidence`.
+    if not task_type_match:
+        issues.append(
+            f"Missing or invalid `**Type:**` metadata field. "
+            f"Allowed values: {VALID_TASK_TYPES_STR}."
+        )
+    else:
+        raw_type = task_type_match.group(1)
+        if raw_type not in VALID_TASK_TYPES:
+            hint = _TASK_TYPE_SHORTHAND_HINTS.get(raw_type.lower())
+            if hint:
+                issues.append(
+                    f"Missing or invalid `**Type:**` metadata field: `{raw_type}` "
+                    f"(Conventional Commit shorthand; use `{hint}`). "
+                    f"Allowed values: {VALID_TASK_TYPES_STR}."
+                )
+            else:
+                issues.append(
+                    f"Missing or invalid `**Type:**` metadata field: `{raw_type}`. "
+                    f"Allowed values: {VALID_TASK_TYPES_STR}."
+                )
 
     return issues
 
@@ -591,11 +632,14 @@ def _check_planner_metadata(content: str, file_path: str) -> list[str]:
     Absence is always allowed: legacy task files carry no metadata and must
     keep passing. Only a present value that the Planner cannot parse is an
     issue, plus a duplicated key (the Planner keeps the last one, which hides
-    the mistake).
+    the mistake). Quoted planner lines inside the injected git diff are ignored.
     """
     issues: list[str] = []
     counts: dict[str, int] = {}
     stamps: dict[str, str] = {}
+    # Planner lines inside the injected git diff are quoted file content, not
+    # this task's headers. Scope the scan to the hand-authored body.
+    content = content.split("<!-- BEGIN_GIT_DIFF -->", 1)[0]
     for raw in content.splitlines():
         m = re.match(
             r"^\*\*(Estimate|Deadline|Depends on|Milestone):\*\*\s*(.*)$", raw.strip()

@@ -95,6 +95,9 @@
   var btnAttachMediaEl = document.getElementById("btn-attach-media");
   var btnRecordVoiceEl = document.getElementById("btn-record-voice");
   var slashMenuEl = document.getElementById("slash-menu");
+  var phrasesMenuEl = document.getElementById("phrases-menu");
+  var btnPasteClipboardEl = document.getElementById("btn-paste-clipboard");
+  var btnQuickPhrasesEl = document.getElementById("btn-quick-phrases");
   var chatInputEl = document.getElementById("chat-input");
   var composerSizeEl = document.getElementById("composer-size");
   var btnSlashCmdsEl = document.getElementById("btn-slash-cmds");
@@ -153,6 +156,19 @@
   var inboxFilter = "all";
   var availableCommands = [];
   var slashSelectedIndex = -1;
+  var phrasesSelectedIndex = 0;
+  var GOLDEN_PHRASES = Object.freeze([
+    { category: "Gate", label: "Approve plan", text: "Approved" },
+    { category: "Gate", label: "Approve closure", text: "Approved for closure" },
+    { category: "Gate", label: "Close task", text: "Close task" },
+    { category: "Handoff", label: "QA adversarial test", text: "[QA Engineer], please perform adversarial testing." },
+    { category: "Handoff", label: "Final code review", text: "[Code Reviewer], please perform the final review." },
+    { category: "Persona", label: "Software Architect", text: "[Software Architect], " },
+    { category: "Persona", label: "Senior Programmer", text: "[Senior Programmer], " },
+    { category: "Persona", label: "Sprint Strategist", text: "[Sprint Strategist], " },
+    { category: "Workflow", label: "Start today's work", text: "Start today's work" },
+    { category: "Workflow", label: "Run retrospective", text: "run retrospective" }
+  ]);
   var confirmDeleteId = null;
   var confirmDeleteTimer = null;
   var oldestLoadedSeq = null;
@@ -607,6 +623,7 @@
     inFlightSessions = Object.create(null);
     pendingPastes = [];
     pendingAttachments = [];
+    hidePhrasesMenu();
     if (chatInputEl) chatInputEl.value = "";
     renderPasteChips();
     autoResizeInput();
@@ -1419,6 +1436,148 @@
     }
   }
 
+  /**
+   * Insert text at the composer caret.
+   * When separate is true and the composer already has text, a single space is
+   * added so a workflow phrase does not overwrite the existing draft.
+   *
+   * @param {string} text Text to insert.
+   * @param {boolean} separate Whether to keep existing composer text.
+   */
+  function insertTextAtComposerCursor(text, separate) {
+    if (!chatInputEl) return;
+    var insertion = String(text || "");
+    var value = chatInputEl.value || "";
+    var start = typeof chatInputEl.selectionStart === "number" ? chatInputEl.selectionStart : value.length;
+    var end = typeof chatInputEl.selectionEnd === "number" ? chatInputEl.selectionEnd : value.length;
+    if (separate && value && start === value.length && end === value.length && !/\s$/.test(value)) {
+      insertion = " " + insertion;
+    }
+    chatInputEl.value = value.slice(0, start) + insertion + value.slice(end);
+    var caret = start + insertion.length;
+    chatInputEl.selectionStart = caret;
+    chatInputEl.selectionEnd = caret;
+    autoResizeInput();
+    chatInputEl.setAttribute("dir", chatInputEl.value.trim() ? detectDir(chatInputEl.value) : "auto");
+    saveDraft(activeSessionId);
+    if (typeof chatInputEl.focus === "function") chatInputEl.focus();
+  }
+
+  /**
+   * Ingest clipboard text using the same 4 KB chip threshold as native paste.
+   * Empty text flashes Empty on the paste button and does not create a chip.
+   *
+   * @param {string} text Clipboard text.
+   */
+  function ingestComposerTextPaste(text) {
+    var clip = String(text || "");
+    if (!clip) {
+      flashPasteButtonLabel("Empty", 1500);
+      return;
+    }
+    var size = utf8Bytes(clip);
+    // Large pastes become chips and must not dump into the textarea.
+    if (size >= PASTE_THRESHOLD_BYTES) {
+      var pid = nextPasteId();
+      pendingPastes.push({ id: pid, name: "Pasted file", bytes: size, text: clip });
+      renderPasteChips();
+      saveDraft(activeSessionId);
+      flashPasteButtonLabel("Attached", 1200);
+      if (chatInputEl && typeof chatInputEl.focus === "function") chatInputEl.focus();
+      return;
+    }
+    insertTextAtComposerCursor(clip, false);
+    flashPasteButtonLabel("Pasted", 1200);
+  }
+
+  var pasteFeedbackTimer = null;
+
+  /**
+   * Flash a short label on the paste button, replacing any earlier feedback timer.
+   *
+   * @param {string} label Temporary button label.
+   * @param {number} ms Milliseconds before restoring "Paste".
+   */
+  function flashPasteButtonLabel(label, ms) {
+    if (!btnPasteClipboardEl) return;
+    if (pasteFeedbackTimer) clearTimeout(pasteFeedbackTimer);
+    btnPasteClipboardEl.textContent = label;
+    pasteFeedbackTimer = setTimeout(function () {
+      if (btnPasteClipboardEl) btnPasteClipboardEl.textContent = "Paste";
+      pasteFeedbackTimer = null;
+    }, ms);
+  }
+
+  /** Close the Golden Phrases menu and reset its expanded state. */
+  function hidePhrasesMenu() {
+    phrasesSelectedIndex = 0;
+    if (phrasesMenuEl) {
+      phrasesMenuEl.hidden = true;
+      phrasesMenuEl.replaceChildren();
+    }
+    if (btnQuickPhrasesEl) btnQuickPhrasesEl.setAttribute("aria-expanded", "false");
+  }
+
+  /**
+   * Render curated workflow phrases with textContent only.
+   * Opening this menu closes the slash-command menu.
+   */
+  function renderPhrasesMenu() {
+    if (!phrasesMenuEl) return;
+    hideSlashMenu();
+    phrasesMenuEl.replaceChildren();
+    if (phrasesSelectedIndex < 0 || phrasesSelectedIndex >= GOLDEN_PHRASES.length) phrasesSelectedIndex = 0;
+    GOLDEN_PHRASES.forEach(function (phrase, idx) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "phrase-item" + (idx === phrasesSelectedIndex ? " active" : "");
+      btn.setAttribute("role", "menuitem");
+      btn.dataset.text = phrase.text;
+      var head = document.createElement("span");
+      head.className = "phrase-item-head";
+      var badge = document.createElement("span");
+      badge.className = "phrase-badge";
+      badge.textContent = phrase.category;
+      var label = document.createElement("span");
+      label.className = "phrase-label";
+      label.textContent = phrase.label;
+      head.appendChild(badge);
+      head.appendChild(label);
+      var preview = document.createElement("span");
+      preview.className = "phrase-preview";
+      preview.setAttribute("dir", "ltr");
+      preview.textContent = phrase.text;
+      btn.appendChild(head);
+      btn.appendChild(preview);
+      btn.addEventListener("click", function () {
+        selectPhraseItem(phrase);
+      });
+      phrasesMenuEl.appendChild(btn);
+    });
+    phrasesMenuEl.hidden = false;
+    if (btnQuickPhrasesEl) btnQuickPhrasesEl.setAttribute("aria-expanded", "true");
+  }
+
+  /**
+   * Insert a workflow phrase into the composer. Never sends the prompt.
+   *
+   * @param {{text: string}} phrase Selected phrase.
+   */
+  function selectPhraseItem(phrase) {
+    if (!phrase || !phrase.text) return;
+    insertTextAtComposerCursor(phrase.text, true);
+    hidePhrasesMenu();
+  }
+
+  /** Show an actionable clipboard error and return focus to the composer. */
+  function showClipboardPasteError() {
+    if (feedErrorEl && feedErrorTextEl) {
+      feedErrorEl.hidden = false;
+      feedErrorTextEl.textContent = "Clipboard paste was blocked. Use Ctrl+V to paste.";
+    }
+    if (chatInputEl && typeof chatInputEl.focus === "function") chatInputEl.focus();
+  }
+
   function insertSlashCommand(cmdName) {
     if (!chatInputEl) return;
     var val = chatInputEl.value || "";
@@ -1438,6 +1597,7 @@
 
   function renderSlashMenu(filterText) {
     if (!slashMenuEl) return;
+    hidePhrasesMenu();
     if (!availableCommands.length) {
       hideSlashMenu();
       return;
@@ -2289,6 +2449,7 @@
     activeSessionId = sessionId;
     safeSet(ACTIVE_SESSION_KEY, sessionId);
     hideSlashMenu();
+    hidePhrasesMenu();
     clearStreamTimer();
     stopReconnectPoll();
     resetStreamingState();
@@ -2451,6 +2612,7 @@
     ) {
       return;
     }
+    hidePhrasesMenu();
     var originalDraft = chatInputEl.value;
     var originalPastes = pendingPastes.slice();
     var originalAttachments = pendingAttachments.slice();
@@ -3149,14 +3311,39 @@
     var size = utf8Bytes(clip);
     if (size >= PASTE_THRESHOLD_BYTES) {
       evt.preventDefault();
-      var pid = nextPasteId();
-      pendingPastes.push({ id: pid, name: "Pasted file", bytes: size, text: clip });
-      renderPasteChips();
-      saveDraft(activeSessionId);
+      ingestComposerTextPaste(clip);
     }
   });
 
   chatInputEl.addEventListener("keydown", function (evt) {
+    if (phrasesMenuEl && !phrasesMenuEl.hidden) {
+      var phraseItems = Array.from(phrasesMenuEl.querySelectorAll(".phrase-item"));
+      if (evt.key === "ArrowDown" && phraseItems.length) {
+        evt.preventDefault();
+        phrasesSelectedIndex = (phrasesSelectedIndex + 1) % phraseItems.length;
+        phraseItems.forEach(function (el, idx) { el.classList.toggle("active", idx === phrasesSelectedIndex); });
+        return;
+      }
+      if (evt.key === "ArrowUp" && phraseItems.length) {
+        evt.preventDefault();
+        phrasesSelectedIndex = (phrasesSelectedIndex - 1 + phraseItems.length) % phraseItems.length;
+        phraseItems.forEach(function (el, idx) { el.classList.toggle("active", idx === phrasesSelectedIndex); });
+        return;
+      }
+      if ((evt.key === "Tab" || evt.key === "Enter") && phraseItems.length) {
+        var chosenPhrase = GOLDEN_PHRASES[phrasesSelectedIndex >= 0 ? phrasesSelectedIndex : 0];
+        if (chosenPhrase) {
+          evt.preventDefault();
+          selectPhraseItem(chosenPhrase);
+          return;
+        }
+      }
+      if (evt.key === "Escape") {
+        evt.preventDefault();
+        hidePhrasesMenu();
+        return;
+      }
+    }
     if (slashMenuEl && !slashMenuEl.hidden) {
       var items = Array.from(slashMenuEl.querySelectorAll(".slash-item"));
       if (evt.key === "ArrowDown" && items.length) {
@@ -3195,6 +3382,38 @@
     btnSlashCmdsEl.addEventListener("click", function () {
       if (slashMenuEl && !slashMenuEl.hidden) hideSlashMenu();
       else renderSlashMenu("");
+    });
+  }
+
+  if (btnPasteClipboardEl) {
+    btnPasteClipboardEl.addEventListener("click", function () {
+      // Ignore paste clicks before login or before a session is selected.
+      if (!authenticated || !activeSessionId) return;
+      var reader = navigator && navigator.clipboard && navigator.clipboard.readText;
+      if (typeof reader !== "function") {
+        showClipboardPasteError();
+        return;
+      }
+      var targetSessionId = activeSessionId;
+      Promise.resolve(reader.call(navigator.clipboard)).then(
+        function (text) {
+          // Drop a late clipboard result if the operator switched sessions or logged out.
+          if (!authenticated || activeSessionId !== targetSessionId) return;
+          ingestComposerTextPaste(text);
+        },
+        function () {
+          if (!authenticated || activeSessionId !== targetSessionId) return;
+          showClipboardPasteError();
+        }
+      );
+    });
+  }
+
+  if (btnQuickPhrasesEl) {
+    btnQuickPhrasesEl.addEventListener("click", function (evt) {
+      if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+      if (phrasesMenuEl && !phrasesMenuEl.hidden) hidePhrasesMenu();
+      else renderPhrasesMenu();
     });
   }
 
@@ -3899,6 +4118,12 @@
         closeSelectionPopover();
       }
     }
+    if (phrasesMenuEl && !phrasesMenuEl.hidden) {
+      var phraseTarget = evt && evt.target;
+      var insideMenu = phrasesMenuEl.contains && phrasesMenuEl.contains(phraseTarget);
+      var onButton = btnQuickPhrasesEl && (phraseTarget === btnQuickPhrasesEl || (btnQuickPhrasesEl.contains && btnQuickPhrasesEl.contains(phraseTarget)));
+      if (!insideMenu && !onButton) hidePhrasesMenu();
+    }
     if (!openActionSessionId) return;
     var row = findSessionRowEl(evt && evt.target);
     if (!row || row.dataset.sessionId !== openActionSessionId) {
@@ -3953,10 +4178,36 @@
       if (sessionSearchEl && typeof sessionSearchEl.focus === "function") sessionSearchEl.focus();
       return;
     }
+    // Phrase navigation must work even when focus is on the trigger button, not the textarea.
+    // The composer keydown handler already owns these keys when the textarea is the target.
+    if (phrasesMenuEl && !phrasesMenuEl.hidden && evt.target !== chatInputEl) {
+      var phraseItems = Array.from(phrasesMenuEl.querySelectorAll(".phrase-item"));
+      if ((evt.key === "ArrowDown" || evt.key === "ArrowUp" || evt.key === "Enter" || evt.key === "Tab") && phraseItems.length) {
+        evt.preventDefault();
+        if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+        if (evt.key === "ArrowDown") {
+          phrasesSelectedIndex = (phrasesSelectedIndex + 1) % phraseItems.length;
+          phraseItems.forEach(function (el, idx) { el.classList.toggle("active", idx === phrasesSelectedIndex); });
+          return;
+        }
+        if (evt.key === "ArrowUp") {
+          phrasesSelectedIndex = (phrasesSelectedIndex - 1 + phraseItems.length) % phraseItems.length;
+          phraseItems.forEach(function (el, idx) { el.classList.toggle("active", idx === phrasesSelectedIndex); });
+          return;
+        }
+        var chosenPhrase = GOLDEN_PHRASES[phrasesSelectedIndex >= 0 ? phrasesSelectedIndex : 0];
+        if (chosenPhrase) selectPhraseItem(chosenPhrase);
+        return;
+      }
+    }
     if (evt.key !== "Escape") return;
-    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> phrases menu -> slash menu -> row actions -> mobile drawer -> Focus Mode.
     if (selectionPopoverOpen) {
       closeSelectionPopover();
+      return;
+    }
+    if (phrasesMenuEl && !phrasesMenuEl.hidden) {
+      hidePhrasesMenu();
       return;
     }
     if (slashMenuEl && !slashMenuEl.hidden) {
