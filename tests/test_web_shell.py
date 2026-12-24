@@ -5391,3 +5391,608 @@ async function runBrowser(options) {
     assert res.returncode == 0, f"filelinks matrix failed: {res.stdout}\n{res.stderr}"
     assert "FILELINKS_NODE_MATRIX_OK" in res.stdout
 
+
+def test_filelinks_tilde_and_tui_box_wrap_matrix() -> None:
+    """Tilde paths, TUI box wraps, and buffer-cell mapping for file links."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    assert FILELINKS_JS.is_file(), "scripts/web-shell-filelinks.js missing"
+    node_script = r"""
+const assert = require("assert");
+const api = require(process.argv[1]);
+
+function pathsOf(line) {
+  return api.extractFileLinksFromLine(line).map((item) => item.path);
+}
+
+// Happy: leading ~/ stays on the recognized path.
+const tilde = api.extractFileLinksFromLine("  ~/.cursor/agents/cognitive-brain.md");
+assert.strictEqual(tilde.length, 1);
+assert.strictEqual(tilde[0].path, "~/.cursor/agents/cognitive-brain.md");
+
+// Happy: live single-line relative path beside a right-aligned timestamp.
+const live = api.extractFileLinksFromLine(
+  "  context-reports/task564_giftradar_blocker_discovery.md   1:45 PM"
+);
+assert.strictEqual(live.length, 1);
+assert.strictEqual(live[0].path, "context-reports/task564_giftradar_blocker_discovery.md");
+
+function makeBuffer(rows) {
+  return {
+    length: rows.length,
+    getLine(index) {
+      const row = rows[index];
+      if (!row) return undefined;
+      return {
+        isWrapped: row.isWrapped,
+        translateToString() { return row.text; },
+      };
+    },
+  };
+}
+
+const wrapPath = "tasks/qa/501-web-shell-file-links-and-brain-viewer-composer.md";
+const wrapBuf = makeBuffer([
+  { text: "  tasks/qa/501-web-shell-file-links-     3:01 PM", isWrapped: false },
+  { text: "  and-brain-viewer-composer.md", isWrapped: false },
+  { text: "  ready for the external Brain.", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(wrapBuf, 5, 0).path, wrapPath);
+assert.strictEqual(api.findFileLinkAtCell(wrapBuf, 10, 1).path, wrapPath);
+assert.strictEqual(api.findFileLinkAtCell(wrapBuf, 43, 0), null);
+assert.strictEqual(api.findFileLinkAtCell(wrapBuf, 4, 2), null);
+
+const absPath = "/home/mohammad/cognitive-lead-hq/tasks/qa/501-web-shell-file-links-and-brain-viewer-composer.md";
+const popupBuf = makeBuffer([
+  { text: "┌───────────────────────────────────────────────────────────────┐", isWrapped: false },
+  { text: "│ Can't open files without a display                            │", isWrapped: false },
+  { text: "│ /home/mohammad/cognitive-lead-hq/tasks/qa/501-                │", isWrapped: false },
+  { text: "│ web-shell-file-links-and-brain-viewer-composer                │", isWrapped: false },
+  { text: "│ .md                                                           │", isWrapped: false },
+  { text: "│ [Copy]  [Esc]                                                 │", isWrapped: false },
+  { text: "└───────────────────────────────────────────────────────────────┘", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 10, 2).path, absPath);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 10, 3).path, absPath);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 3, 4).path, absPath);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 10, 1), null);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 4, 5), null);
+assert.strictEqual(api.findFileLinkAtCell(popupBuf, 12, 5), null);
+
+const dotPath = "/home/mohammad/.cursor/agents/cognitive-brain.md";
+const dotBuf = makeBuffer([
+  { text: "│ /home/mohammad/.cursor/agents/cognitive-brain.                │", isWrapped: false },
+  { text: "│ md                                                            │", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(dotBuf, 20, 0).path, dotPath);
+assert.strictEqual(api.findFileLinkAtCell(dotBuf, 2, 1).path, dotPath);
+
+const proseBuf = makeBuffer([
+  { text: "  and the restarted lint server", isWrapped: false },
+  { text: "  exports the 11 task types.", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(proseBuf, 4, 0), null);
+assert.strictEqual(api.findFileLinkAtCell(proseBuf, 4, 1), null);
+
+const dash = "main ~/cognitive-lead-hq 113k / 256k | [Dashboard]";
+assert.deepStrictEqual(pathsOf(dash), []);
+const dashBuf = makeBuffer([{ text: dash, isWrapped: false }]);
+for (let col = 0; col < dash.length; col += 1) {
+  assert.strictEqual(api.findFileLinkAtCell(dashBuf, col, 0), null);
+}
+assert.deepStrictEqual(
+  pathsOf("Context compacted: 218.3k -> 51.1k tokens (19.2s) Thought for 3.0s"),
+  []
+);
+assert.deepStrictEqual(pathsOf("https://shell.surfshield.org/tasks/qa/501-test.md"), []);
+
+const mapped = api.clientPointToBufferCell(
+  { cols: 80, rows: 24, buffer: { active: { viewportY: 100 } } },
+  { getBoundingClientRect: () => ({ left: 10, top: 20, width: 800, height: 480, right: 810, bottom: 500 }) },
+  115,
+  65
+);
+assert.deepStrictEqual(mapped, { col: 10, y: 102, viewRow: 2 });
+const rectEl = {
+  getBoundingClientRect: () => ({ left: 10, top: 20, width: 800, height: 480, right: 810, bottom: 500 }),
+};
+const termGeo = { cols: 80, rows: 24, buffer: { active: { viewportY: 100 } } };
+assert.strictEqual(api.clientPointToBufferCell(termGeo, rectEl, 5, 65), null);
+assert.strictEqual(api.clientPointToBufferCell(termGeo, rectEl, 810, 65), null);
+assert.strictEqual(api.clientPointToBufferCell(termGeo, rectEl, 115, 500), null);
+
+// V1: Versioned/dated filenames pass; numeric final extensions stay rejected.
+assert.deepStrictEqual(pathsOf("  config/openui-1.3.json"), ["config/openui-1.3.json"]);
+assert.deepStrictEqual(pathsOf("  vendor/jquery-3.7.1.min.js"), ["vendor/jquery-3.7.1.min.js"]);
+assert.deepStrictEqual(pathsOf("  logs/app.2026.12.24.log"), ["logs/app.2026.12.24.log"]);
+assert.deepStrictEqual(pathsOf("  foo/bar.123 foo/19.2s foo/9.104.2"), []);
+
+// V2a: Complete file paths must never stitch with next-line prose or next-line file paths.
+const completeThenProse = makeBuffer([
+  { text: "  Edited scripts/web-shell.sh", isWrapped: false },
+  { text: "  is now ready.", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(completeThenProse, 10, 0).path, "scripts/web-shell.sh");
+assert.strictEqual(api.findFileLinkAtCell(completeThenProse, 2, 1), null);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(completeThenProse, 0), []);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(completeThenProse, 1), []);
+
+const adjacentFiles = makeBuffer([
+  { text: "  docs/web-shell.md", isWrapped: false },
+  { text: "  scripts/README.md", isWrapped: false },
+]);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(adjacentFiles, 0), []);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(adjacentFiles, 1), []);
+assert.strictEqual(api.findFileLinkAtCell(adjacentFiles, 4, 0).path, "docs/web-shell.md");
+assert.strictEqual(api.findFileLinkAtCell(adjacentFiles, 4, 1).path, "scripts/README.md");
+
+// V2b: Truncated dot-directory prefix inside a box-wrapped path must never match as a link.
+assert.deepStrictEqual(
+  pathsOf("│ /home/mohammad/.cursor/agents/cognitive-brain.                │"),
+  []
+);
+
+// V4: Sentence-ending periods stay clickable and must not stitch onto the next line.
+assert.deepStrictEqual(pathsOf("See docs/web-shell.md."), ["docs/web-shell.md"]);
+assert.deepStrictEqual(pathsOf("Updated scripts/web-shell-filelinks.js."), ["scripts/web-shell-filelinks.js"]);
+assert.deepStrictEqual(pathsOf("Check config/openui-1.3.json."), ["config/openui-1.3.json"]);
+assert.deepStrictEqual(pathsOf("  /repo/.gitignore and src/main.c"), ["/repo/.gitignore", "src/main.c"]);
+
+const periodThenProse = makeBuffer([
+  { text: "  See docs/web-shell.md.", isWrapped: false },
+  { text: "  Restart OpenCode.", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(periodThenProse, 8, 0).path, "docs/web-shell.md");
+assert.strictEqual(api.findFileLinkAtCell(periodThenProse, 4, 1), null);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(periodThenProse, 0), []);
+assert.deepStrictEqual(api.findTuiWrappedLinksForRow(periodThenProse, 1), []);
+
+// V4: A hyphenated wrap after a dot (foo.test- + runner.js) stitches cleanly.
+const hyphenAfterDot = makeBuffer([
+  { text: "  tasks/qa/foo.test-", isWrapped: false },
+  { text: "  runner.js", isWrapped: false },
+]);
+assert.strictEqual(api.findFileLinkAtCell(hyphenAfterDot, 6, 0).path, "tasks/qa/foo.test-runner.js");
+assert.strictEqual(api.findFileLinkAtCell(hyphenAfterDot, 4, 1).path, "tasks/qa/foo.test-runner.js");
+
+console.log("FILELINKS_TUI_WRAP_MATRIX_OK");
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(FILELINKS_JS)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert res.returncode == 0, f"filelinks TUI wrap matrix failed: {res.stdout}\n{res.stderr}"
+    assert "FILELINKS_TUI_WRAP_MATRIX_OK" in res.stdout
+
+
+def test_filelinks_capture_phase_mouse_intercept_and_lazy_bind() -> None:
+    """Capture-phase mouse intercept, lazy bind, dedup, and error toast actions."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    assert FILELINKS_JS.is_file(), "scripts/web-shell-filelinks.js missing"
+    node_script = r"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+
+function makeEl(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    id: "",
+    className: "",
+    hidden: false,
+    textContent: "",
+    children: [],
+    attributes: {},
+    style: {},
+    listeners: {},
+    parentNode: null,
+    setAttribute(k, v) { this.attributes[k] = String(v); if (k === "id") this.id = String(v); },
+    getAttribute(k) { return this.attributes[k] == null ? null : this.attributes[k]; },
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+    removeChild(child) { this.children = this.children.filter((c) => c !== child); child.parentNode = null; },
+    addEventListener(type, fn, capture) {
+      (this.listeners[type] = this.listeners[type] || []).push({ fn, capture: !!capture });
+    },
+    contains(node) {
+      if (node === this) return true;
+      return (this.children || []).some((child) => child.contains && child.contains(node));
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        (node.children || []).forEach((child) => {
+          if (sel.charAt(0) === "#" && child.id === sel.slice(1)) out.push(child);
+          if (sel.charAt(0) === "." && String(child.className).split(/\s+/).includes(sel.slice(1))) out.push(child);
+          if (sel === String(child.tagName).toLowerCase()) out.push(child);
+          walk(child);
+        });
+      };
+      walk(this);
+      return out;
+    },
+    click() {
+      (this.listeners.click || []).forEach((entry) => entry.fn({ preventDefault() {}, stopPropagation() {} }));
+    },
+  };
+  return el;
+}
+
+function makeBuffer(rows) {
+  return {
+    length: rows.length,
+    viewportY: 10,
+    getLine(index) {
+      const row = rows[index];
+      if (!row) return undefined;
+      return {
+        isWrapped: !!row.isWrapped,
+        translateToString() { return row.text; },
+      };
+    },
+  };
+}
+
+function invoke(list, ev, captureOnly) {
+  (list || []).forEach((entry) => {
+    if (ev._immediate) return;
+    if (captureOnly === true && !entry.capture) return;
+    if (captureOnly === false && entry.capture) return;
+    entry.fn(ev);
+  });
+}
+
+async function boot(options) {
+  const body = makeEl("body");
+  const docListeners = {};
+  const document = {
+    body,
+    head: makeEl("head"),
+    createElement: (tag) => makeEl(tag),
+    getElementById(id) {
+      if (body.id === id) return body;
+      return body.querySelector("#" + id);
+    },
+    addEventListener(type, fn, capture) {
+      (docListeners[type] = docListeners[type] || []).push({ fn, capture: !!capture });
+    },
+  };
+  const screenEl = makeEl("div");
+  screenEl.className = "xterm-screen";
+  screenEl.getBoundingClientRect = () => ({
+    left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480,
+  });
+  const mouse = { mousedown: 0, mouseup: 0, click: 0 };
+  ["mousedown", "mouseup", "click"].forEach((type) => {
+    screenEl.addEventListener(type, () => { mouse[type] += 1; }, false);
+  });
+  const termEl = makeEl("div");
+  termEl.appendChild(screenEl);
+  termEl.querySelector = (sel) => (sel === ".xterm-screen" ? screenEl : null);
+
+  const rows = [];
+  for (let i = 0; i < 10; i += 1) rows.push({ text: "", isWrapped: false });
+  rows.push({ text: "  tasks/qa/501-web-shell-file-links-     3:01 PM", isWrapped: false });
+  rows.push({ text: "  and-brain-viewer-composer.md", isWrapped: false });
+  rows.push({ text: "  ready for the external Brain.", isWrapped: false });
+  rows.push({ text: "│ [Copy]  [Esc]                                                 │", isWrapped: false });
+  rows.push({ text: "  ~/.cursor/agents/cognitive-brain.md", isWrapped: false });
+  rows.push({ text: "│ /home/mohammad/.cursor/agents/cognitive-brain.                │", isWrapped: false });
+  rows.push({ text: "│ md                                                            │", isWrapped: false });
+  const buffer = makeBuffer(rows);
+
+  const fetches = [];
+  const writes = [];
+  const providers = [];
+  let focusCount = 0;
+  let selection = "";
+  const term = {
+    cols: 80,
+    rows: 24,
+    options: {},
+    element: termEl,
+    buffer: { active: buffer },
+    registerLinkProvider(provider) { providers.push(provider); return { dispose() {} }; },
+    focus() { focusCount += 1; },
+    getSelection() { return selection; },
+  };
+
+  const winListeners = {};
+  const win = {
+    term: options.deferTerm ? undefined : term,
+    location: { origin: "http://127.0.0.1:7681" },
+    setTimeout,
+    clearTimeout,
+    addEventListener(type, fn) {
+      (winListeners[type] = winListeners[type] || []).push(fn);
+    },
+  };
+
+  function dispatch(type, props) {
+    const ev = Object.assign({
+      type,
+      button: 0,
+      clientX: 55,
+      clientY: 10,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      target: screenEl,
+      defaultPrevented: false,
+      _stopped: false,
+      _immediate: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this._stopped = true; },
+      stopImmediatePropagation() { this._stopped = true; this._immediate = true; },
+    }, props || {});
+    invoke(docListeners[type], ev, true);
+    if (ev._stopped) return ev;
+    // Overlay nodes sit outside screenEl; deliver the event to the real target.
+    if (ev.target && ev.target !== screenEl && ev.target.listeners) {
+      invoke(ev.target.listeners[type], ev, true);
+      if (ev._stopped) return ev;
+      invoke(ev.target.listeners[type], ev, false);
+      if (ev._stopped) return ev;
+    }
+    invoke(termEl.listeners[type], ev, true);
+    if (ev._stopped) return ev;
+    invoke(screenEl.listeners[type], ev, null);
+    if (ev._stopped) return ev;
+    invoke(termEl.listeners[type], ev, false);
+    if (ev._stopped) return ev;
+    invoke(docListeners[type], ev, false);
+    return ev;
+  }
+
+  const sandbox = {
+    window: win,
+    document,
+    navigator: {
+      clipboard: {
+        writeText(text) { writes.push(text); return Promise.resolve(); },
+      },
+    },
+    fetch(url, init) {
+      fetches.push({ url, init });
+      return options.fetchImpl(url, init, fetches.length);
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    URL,
+    module: undefined,
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.window.document = document;
+  sandbox.window.fetch = sandbox.fetch;
+  sandbox.window.navigator = sandbox.navigator;
+  sandbox.window.location = win.location;
+  sandbox.window.addEventListener = win.addEventListener;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox, { filename: "web-shell-filelinks.js" });
+
+  if (!options.deferTerm) {
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(providers.length >= 1, "link provider registered");
+  }
+
+  // Buffer row 10 is viewport row 0 when viewportY is 10. Cell size is 10x20.
+  function pointFor(col, bufferY) {
+    const viewRow = bufferY - 10;
+    return { clientX: col * 10 + 4, clientY: viewRow * 20 + 8 };
+  }
+
+  return {
+    document, term, providers, fetches, writes, mouse, dispatch, pointFor, win, sandbox,
+    setSelection(value) { selection = value; },
+    focusCount() { return focusCount; },
+    docListeners,
+  };
+}
+
+const okFetch = async () => ({
+  ok: true,
+  status: 200,
+  headers: { get: () => "application/json" },
+  json: async () => ({
+    path: "tasks/qa/501-web-shell-file-links-and-brain-viewer-composer.md",
+    abs_path: "/repo/tasks/qa/501-web-shell-file-links-and-brain-viewer-composer.md",
+    size_bytes: 11,
+    line_count: 1,
+    content: "file body",
+  }),
+  text: async () => "",
+});
+
+(async () => {
+  const wrapPath = "tasks/qa/501-web-shell-file-links-and-brain-viewer-composer.md";
+
+  // Happy: plain click on a box-wrapped file cell never reaches MouseService and copies once.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const pt = env.pointFor(5, 10);
+    env.dispatch("mousedown", pt);
+    env.dispatch("mouseup", pt);
+    env.dispatch("click", pt);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.strictEqual(env.mouse.mousedown, 0);
+    assert.strictEqual(env.mouse.mouseup, 0);
+    assert.strictEqual(env.mouse.click, 0);
+    assert.strictEqual(env.fetches.length, 1);
+    assert.strictEqual(JSON.parse(env.fetches[0].init.body).path, wrapPath);
+    assert.deepStrictEqual(env.writes, ["file body"]);
+  }
+
+  // Happy: Alt+Click opens the preview drawer and Escape refocuses the terminal.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const pt = env.pointFor(5, 10);
+    env.dispatch("mousedown", Object.assign({ altKey: true }, pt));
+    env.dispatch("mouseup", Object.assign({ altKey: true }, pt));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.strictEqual(env.mouse.mousedown, 0);
+    assert.strictEqual(env.mouse.mouseup, 0);
+    const drawer = env.document.getElementById("clws-filelinks-drawer");
+    assert.ok(drawer && drawer.hidden === false);
+    const pre = drawer.querySelector("pre");
+    assert.ok(pre && String(pre.textContent).includes("file body"));
+    (env.docListeners.keydown || []).forEach((entry) => entry.fn({ key: "Escape", preventDefault() {} }));
+    assert.strictEqual(drawer.hidden, true);
+    assert.ok(env.focusCount() >= 1);
+  }
+
+  // Negative: non-file cells pass through and do not fetch.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const cells = [
+      env.pointFor(4, 13),
+      env.pointFor(12, 13),
+      env.pointFor(70, 12),
+      env.pointFor(43, 10),
+    ];
+    for (const pt of cells) {
+      const before = env.fetches.length;
+      const downBefore = env.mouse.mousedown;
+      const upBefore = env.mouse.mouseup;
+      env.dispatch("mousedown", pt);
+      env.dispatch("mouseup", pt);
+      assert.strictEqual(env.mouse.mousedown, downBefore + 1);
+      assert.strictEqual(env.mouse.mouseup, upBefore + 1);
+      assert.strictEqual(env.fetches.length, before);
+    }
+  }
+
+  // Boundary: a 10px drag cancels the plain click. Shift+Drag selects; Shift+Click copies.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const pt = env.pointFor(5, 10);
+    env.dispatch("mousedown", pt);
+    env.dispatch("mouseup", { clientX: pt.clientX + 10, clientY: pt.clientY });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(env.fetches.length, 0);
+
+    const downBefore = env.mouse.mousedown;
+    env.dispatch("mousedown", Object.assign({ shiftKey: true }, pt));
+    assert.strictEqual(env.mouse.mousedown, downBefore + 1);
+    env.setSelection("selected text");
+    env.dispatch("mouseup", Object.assign({}, pt, { shiftKey: true, clientX: pt.clientX + 10 }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(env.fetches.length, 0);
+
+    env.setSelection("");
+    env.dispatch("mousedown", Object.assign({ shiftKey: true }, pt));
+    env.dispatch("mouseup", Object.assign({ shiftKey: true }, pt));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.strictEqual(env.fetches.length, 1);
+  }
+
+  // Race: Linkifier activate within 250ms of a capture click must not fetch again.
+  // Lazy first click binds window.term. A 403 toast offers Copy path and Dismiss.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const pt = env.pointFor(5, 10);
+    env.dispatch("mousedown", pt);
+    env.dispatch("mouseup", pt);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.strictEqual(env.fetches.length, 1);
+    const found = [];
+    env.providers[0].provideLinks(11, (items) => found.push(...(items || [])));
+    assert.ok(found.length >= 1, "box-wrapped row must expose a link");
+    found[0].activate({ preventDefault() {}, altKey: false }, found[0].text);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(env.fetches.length, 1);
+  }
+
+  {
+    const env = await boot({ deferTerm: true, fetchImpl: okFetch });
+    assert.strictEqual(env.providers.length, 0);
+    env.sandbox.window.term = env.term;
+    env.win.term = env.term;
+    const pt = env.pointFor(5, 10);
+    env.dispatch("mousedown", pt);
+    env.dispatch("mouseup", pt);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.strictEqual(env.providers.length, 1);
+    assert.strictEqual(env.fetches.length, 1);
+  }
+
+  {
+    const env = await boot({
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        headers: { get: () => "application/json" },
+        json: async () => ({ error: "path outside allowed root" }),
+        text: async () => "",
+      }),
+    });
+    // Out-of-root ~/ path: Copy path writes the clicked raw path, Dismiss hides the toast.
+    const pt = env.pointFor(4, 14);
+    env.dispatch("mousedown", pt);
+    env.dispatch("mouseup", pt);
+    await new Promise((r) => setTimeout(r, 30));
+    const toast = env.document.getElementById("clws-filelinks-toast");
+    assert.ok(toast, "error toast missing");
+    assert.ok(String(toast.textContent).includes("path outside allowed root"));
+    const copyPath = toast.querySelectorAll("button").find((b) => b.textContent === "Copy path");
+    const dismiss = toast.querySelectorAll("button").find((b) => b.textContent === "Dismiss");
+    assert.ok(copyPath, "Copy path missing");
+    assert.ok(dismiss, "Dismiss missing");
+    assert.ok(String(copyPath.className).includes("wsfl-toast-copy-path"));
+    assert.ok(String(dismiss.className).includes("wsfl-toast-dismiss"));
+    copyPath.click();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(env.writes.includes("~/.cursor/agents/cognitive-brain.md"));
+    dismiss.click();
+    assert.strictEqual(toast.hidden, true);
+  }
+
+  // V2b: provideLinks on a dot-split wrap must not emit the truncated directory prefix.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const found = [];
+    env.providers[0].provideLinks(16, (items) => found.push(...(items || [])));
+    const texts = found.map((item) => item.text);
+    assert.deepStrictEqual(texts, ["/home/mohammad/.cursor/agents/cognitive-brain.md"]);
+    assert.ok(!texts.includes("/home/mohammad/.cursor"));
+  }
+
+  // V3: an overlay click whose pixels sit on a file cell must not be hijacked.
+  {
+    const env = await boot({ fetchImpl: okFetch });
+    const overlayBtn = env.document.createElement("button");
+    overlayBtn.id = "clws-sidebar-toggle";
+    env.document.body.appendChild(overlayBtn);
+    let overlayClicks = 0;
+    overlayBtn.addEventListener("mousedown", () => { overlayClicks += 1; });
+    overlayBtn.addEventListener("click", () => { overlayClicks += 1; });
+    const pt = env.pointFor(5, 10);
+    const down = env.dispatch("mousedown", Object.assign({ target: overlayBtn }, pt));
+    env.dispatch("mouseup", Object.assign({ target: overlayBtn }, pt));
+    assert.strictEqual(down.defaultPrevented, false);
+    assert.strictEqual(overlayClicks, 1);
+    assert.strictEqual(env.fetches.length, 0);
+  }
+
+  console.log("FILELINKS_CAPTURE_MATRIX_OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(FILELINKS_JS)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"filelinks capture matrix failed: {res.stdout}\n{res.stderr}"
+    assert "FILELINKS_CAPTURE_MATRIX_OK" in res.stdout
+

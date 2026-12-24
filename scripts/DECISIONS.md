@@ -136,6 +136,13 @@
 - **Consequences:** Operators can copy or preview workspace files from the TUI without leaving the browser, while nested system directories, secret files, FIFOs, binaries, and path escapes fail closed. When `WEB_SHELL_SIDEBAR=0`, the proxy is absent and the client shows a proxy-required notice instead of throwing.
 - **Rollback:** Remove `scripts/web-shell-filelinks.js`, revert the launcher, proxy, and OSC 52 hook, and restart `web-shell.service`.
 
+## [2026-12-24] ADR-020: Capture-Phase File-Link Interception & TUI Box-Wrap Stitching
+
+- **Context:** Live Grok TUI panes run with `mouse_any=1`. A plain click on a blue path reaches the PTY, and the agent then tries to open the file with no display. Leading `~/` paths, hard-wrapped box rows, and a 5-second terminal poll also left those clicks unhandled.
+- **Decision:** Keep the fix browser-only in `scripts/web-shell-filelinks.js` (Option O1). Recognize `~/`, stitch at most 4 hard-wrapped TUI rows after stripping box borders and right-aligned timestamps, intercept matched file cells in the capture phase, poll `window.term` for 60 seconds, bind on the first click, and offer `Copy path` plus `Dismiss` when `POST /api/tmux/file` rejects the read. Do not relax proxy root checks, CSRF, or the secret denylist.
+- **Consequences:** Single-click copy works on desktop and mobile in mouse-reporting TUIs. An out-of-root `~/` path can still return `403`, and the toast then offers one-click path copy while repo-root enforcement stays intact. Non-file TUI cells and `Shift+Drag` selection stay untouched.
+- **Rollback:** Revert `scripts/web-shell-filelinks.js` and restart `web-shell.service`.
+
 ## [2026-12-20] ADR-018: Serialized in-place session close endpoint and two-click sidebar confirmation
 
 - **Context:** Users could create and switch tmux sessions in the web shell sidebar, but had no way to close old sessions without typing `tmux kill-session` inside the terminal. Closing a session while browser tabs were attached risked disconnecting sibling tabs or destroying the last remaining tmux session under concurrent clicks.
