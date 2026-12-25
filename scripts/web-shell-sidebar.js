@@ -311,18 +311,20 @@
     "body.clws-collapsed #web-shell-sidebar-open,body.clws-drawer #web-shell-sidebar-open{display:inline-flex}",
     "body.clws-drawer #web-shell-sidebar-open{min-width:44px;min-height:44px}",
     "#web-shell-sidebar .clws-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
-    "#web-shell-sidebar .clws-title{font-weight:600;font-size:14px;color:var(--gd-text,#E6EBF2)}",
+    "#web-shell-sidebar .clws-title{font-weight:600;font-size:15px;line-height:1.3;color:var(--gd-text,#E6EBF2)}",
     "#web-shell-sidebar .clws-title-wrap{display:inline-flex;align-items:center;gap:6px;min-width:0}",
     "#web-shell-sidebar .clws-conn-dot{display:inline-block;width:8px;height:8px;border-radius:999px;flex:0 0 auto;background:var(--gd-success,#34D399)}",
     "#web-shell-sidebar .clws-conn-dot[data-state=disconnected]{background:var(--gd-danger,#F87171)}",
+    "#web-shell-sidebar .clws-font-zoom{display:inline-flex;align-items:center;gap:2px;margin-top:2px}",
+    "#web-shell-sidebar .clws-font-zoom button{min-width:30px;min-height:30px;padding:2px 6px;font-size:12px;text-align:center}",
     "#web-shell-sidebar button{background:var(--gd-raised,#1B2430);color:var(--gd-text,#E6EBF2);",
-    "border:1px solid var(--gd-border,#263141);border-radius:6px;padding:6px 8px;min-height:32px;",
-    "font:inherit;cursor:pointer;text-align:left}",
+    "border:1px solid var(--gd-border,#263141);border-radius:6px;padding:6px 8px;min-height:34px;",
+    "font:inherit;font-size:13px;line-height:1.35;cursor:pointer;text-align:left}",
     "#web-shell-sidebar button:hover{border-color:var(--gd-accent,#5EEAD4)}",
     "#web-shell-sidebar button:focus-visible{outline:2px solid var(--gd-accent,#5EEAD4);outline-offset:2px}",
     "#web-shell-new-session-submit{background:var(--gd-accent,#5EEAD4);color:var(--gd-accent-ink,#04211D);",
     "border-color:var(--gd-accent,#5EEAD4);font-weight:600;text-align:center}",
-    "#web-shell-sidebar-status{min-height:18px;color:var(--gd-muted,#8C99AB);font-size:12px}",
+    "#web-shell-sidebar-status{min-height:18px;color:var(--gd-muted,#8C99AB);font-size:13px;line-height:1.4}",
     "#web-shell-sidebar-status.clws-error{color:var(--gd-danger,#F87171);",
     "background:rgba(248,113,113,0.1);border:1px solid var(--gd-danger,#F87171);border-radius:6px;padding:6px 8px}",
     "#web-shell-sidebar-list{display:flex;flex-direction:column;gap:6px}",
@@ -336,7 +338,7 @@
     "#web-shell-sidebar-list .clws-session-btn{flex:1;min-width:0;display:flex;align-items:center;gap:6px;",
     "background:transparent;border-color:transparent;padding:4px 6px;min-height:36px}",
     "#web-shell-sidebar-list .clws-session-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-    "#web-shell-sidebar-list .clws-badge{color:var(--gd-muted,#8C99AB);font:11px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);",
+    "#web-shell-sidebar-list .clws-badge{color:var(--gd-muted,#8C99AB);font:12px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);",
     "background:var(--gd-raised,#1B2430);border:1px solid var(--gd-border,#263141);border-radius:4px;padding:2px 4px}",
     "#web-shell-sidebar-list .clws-add-win{min-width:30px;min-height:32px;padding:0;text-align:center}",
     "#web-shell-sidebar-list .clws-kill-sess{min-width:30px;min-height:32px;padding:0;text-align:center;background:transparent;border-color:transparent;color:var(--gd-muted,#8C99AB);transition:background 120ms ease-out,border-color 120ms ease-out,color 120ms ease-out}",
@@ -350,14 +352,14 @@
     "border:1px solid transparent;border-left:2px solid transparent;color:var(--gd-text,#E6EBF2)}",
     "#web-shell-sidebar-list .clws-window-btn:hover,#web-shell-sidebar-list .clws-pane-btn:hover{background:var(--gd-raised,#1B2430)}",
     "#web-shell-sidebar-list [aria-current=page]{background:var(--gd-raised,#1B2430);border-left:2px solid var(--gd-accent,#5EEAD4)}",
-    "#web-shell-sidebar-list .clws-pane-btn{padding-left:20px;font-size:12px;color:var(--gd-muted,#8C99AB)}",
+    "#web-shell-sidebar-list .clws-pane-btn{padding-left:20px;font-size:13px;color:var(--gd-muted,#8C99AB)}",
     "#web-shell-sidebar-list .clws-pane-btn[aria-current=page]{color:var(--gd-text,#E6EBF2)}",
-    "#web-shell-sidebar-list .clws-meta{color:var(--gd-muted,#8C99AB);font:11px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
+    "#web-shell-sidebar-list .clws-meta{color:var(--gd-muted,#8C99AB);font:12px/1 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
     ".clws-bell-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gd-warning,#FBBF24);border:1px solid var(--gd-accent,#5EEAD4);flex:0 0 auto}",
     ".clws-hdr-btn{min-width:28px;min-height:28px}",
     "@media (pointer:coarse){.clws-hdr-btn{min-width:44px;min-height:44px}}",
     "#web-shell-sidebar-list .clws-mode{color:var(--gd-warning,#FBBF24);background:rgba(251,191,36,0.1);",
-    "border:1px solid var(--gd-warning,#FBBF24);border-radius:4px;padding:1px 4px;font:11px/1.2 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
+    "border:1px solid var(--gd-warning,#FBBF24);border-radius:4px;padding:1px 4px;font:12px/1.2 var(--gd-mono,\"JetBrains Mono\",\"Vazirmatn\",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}",
     "#web-shell-sidebar-list .clws-healthy{color:var(--gd-success,#34D399)}",
     "#web-shell-sidebar form{display:flex;gap:6px}",
     "#web-shell-sidebar input{flex:1;min-width:0;background:var(--gd-bg,#0B0E14);color:var(--gd-text,#E6EBF2);",
@@ -937,12 +939,36 @@
       }
 
       if (wsDisconnected) {
-        statusEl.textContent = "Disconnected";
+        var rcApi = win && win.__clwsReconnect;
+        var rcSnap = rcApi && typeof rcApi.getState === "function" ? rcApi.getState() : null;
+        if (rcSnap && rcSnap.state === "offline") {
+          statusEl.textContent = "Offline — waiting for network...";
+        } else if (rcSnap && rcSnap.state === "auth_required") {
+          statusEl.textContent = "Auth required — reload to sign in";
+        } else if (rcSnap && rcSnap.state === "failed") {
+          statusEl.textContent = "Auto-reconnect paused";
+        } else if (rcSnap && rcSnap.state === "reconnecting" && rcSnap.attempt > 0) {
+          statusEl.textContent = "Reconnecting (attempt " + rcSnap.attempt + ")...";
+        } else {
+          statusEl.textContent = "Disconnected";
+        }
         var reconnect = doc.createElement("button");
         reconnect.id = "web-shell-sidebar-reconnect";
         reconnect.type = "button";
         reconnect.textContent = "Reconnect";
         reconnect.addEventListener("click", function () {
+          var liveRc = win && win.__clwsReconnect;
+          if (liveRc && typeof liveRc.getState === "function") {
+            var snap = liveRc.getState();
+            if (snap && snap.state === "auth_required" && typeof liveRc.reloadNow === "function") {
+              liveRc.reloadNow();
+              return;
+            }
+            if (typeof liveRc.triggerNow === "function") {
+              liveRc.triggerNow();
+              return;
+            }
+          }
           if (win && win.location && typeof win.location.reload === "function") {
             win.location.reload();
           }
@@ -1354,6 +1380,109 @@
       });
       controls.appendChild(alertsBtn);
 
+      // Terminal font-size zoom controls persisted under clws_font_size_v1.
+      var FONT_SIZE_KEY = "clws_font_size_v1";
+      var FONT_SIZE_MIN = 10;
+      var FONT_SIZE_MAX = 28;
+      var fontZoomWrap = doc.createElement("div");
+      fontZoomWrap.className = "clws-font-zoom";
+      fontZoomWrap.setAttribute("role", "group");
+      fontZoomWrap.setAttribute("aria-label", "Terminal font size");
+      var fontDecBtn = doc.createElement("button");
+      fontDecBtn.id = "web-shell-font-dec";
+      fontDecBtn.type = "button";
+      fontDecBtn.textContent = "A-";
+      fontDecBtn.title = "Decrease terminal font size";
+      var fontResetBtn = doc.createElement("button");
+      fontResetBtn.id = "web-shell-font-reset";
+      fontResetBtn.type = "button";
+      fontResetBtn.textContent = "Auto";
+      fontResetBtn.title = "Reset terminal font size to automatic";
+      var fontIncBtn = doc.createElement("button");
+      fontIncBtn.id = "web-shell-font-inc";
+      fontIncBtn.type = "button";
+      fontIncBtn.textContent = "A+";
+      fontIncBtn.title = "Increase terminal font size";
+
+      function readZoomOverride() {
+        try {
+          var s = win && win.localStorage ? win.localStorage.getItem(FONT_SIZE_KEY) : null;
+          if (!s) return null;
+          var n = Number(s);
+          if (!isFinite(n)) return null;
+          var r = Math.round(n);
+          return r >= FONT_SIZE_MIN && r <= FONT_SIZE_MAX ? r : null;
+        } catch (_err) {
+          return null;
+        }
+      }
+      function currentTermFontSize() {
+        var t = getTerm();
+        if (t && t.options && typeof t.options.fontSize === "number" && isFinite(t.options.fontSize)) {
+          return Math.round(t.options.fontSize);
+        }
+        return readZoomOverride() || 16;
+      }
+      function setTermFontSize(px) {
+        var clamped = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(Number(px) || 16)));
+        try {
+          if (win && win.localStorage) win.localStorage.setItem(FONT_SIZE_KEY, String(clamped));
+        } catch (_err) {}
+        var t = getTerm();
+        if (t && t.options) {
+          t.options.fontSize = clamped;
+          fitTerm();
+        }
+        fontResetBtn.textContent = clamped + "px";
+        return clamped;
+      }
+      function resetTermFontSize() {
+        try {
+          if (win && win.localStorage) win.localStorage.removeItem(FONT_SIZE_KEY);
+        } catch (_err) {}
+        var fallbackSize = 16;
+        if (win && win.innerWidth && win.innerHeight && Math.min(win.innerWidth, win.innerHeight) <= 520) {
+          var isCoarse = false;
+          try {
+            isCoarse = !!(win.matchMedia && win.matchMedia("(pointer: coarse)").matches);
+          } catch (_err) {}
+          if (isCoarse) {
+            fallbackSize = win.innerWidth < win.innerHeight ? 14 : 15;
+          }
+        }
+        var t = getTerm();
+        if (t && t.options) {
+          t.options.fontSize = fallbackSize;
+          fitTerm();
+        }
+        fontResetBtn.textContent = "Auto";
+        return fallbackSize;
+      }
+      var initialZoom = readZoomOverride();
+      if (initialZoom !== null) {
+        fontResetBtn.textContent = initialZoom + "px";
+      }
+      fontDecBtn.addEventListener("click", function () {
+        setTermFontSize(currentTermFontSize() - 1);
+      });
+      fontResetBtn.addEventListener("click", function () {
+        resetTermFontSize();
+      });
+      fontIncBtn.addEventListener("click", function () {
+        setTermFontSize(currentTermFontSize() + 1);
+      });
+      fontZoomWrap.appendChild(fontDecBtn);
+      fontZoomWrap.appendChild(fontResetBtn);
+      fontZoomWrap.appendChild(fontIncBtn);
+      controls.appendChild(fontZoomWrap);
+      if (win) {
+        win.__clwsFontZoom = {
+          getSize: currentTermFontSize,
+          setSize: setTermFontSize,
+          reset: resetTermFontSize,
+        };
+      }
+
       // Floating restore bar (always reachable in focus/fullscreen).
       focusRestoreBar = doc.createElement("div");
       focusRestoreBar.id = "web-shell-focus-restore-bar";
@@ -1559,6 +1688,24 @@
         // Apply theme/font once term is ready (live update without reload).
         applyTheme(currentTheme, { persist: false });
         try { t.options.fontFamily = TERMINAL_FONT_FAMILY; } catch (_err) {}
+        try {
+          var savedFont = win && win.localStorage ? Number(win.localStorage.getItem("clws_font_size_v1")) : NaN;
+          if (isFinite(savedFont) && savedFont >= 10 && savedFont <= 28) {
+            t.options.fontSize = Math.round(savedFont);
+          }
+        } catch (_errFont) {}
+        if (win && win.__clwsReconnect && typeof win.__clwsReconnect.onStateChange === "function") {
+          var prevRcState = "connected";
+          win.__clwsReconnect.onStateChange(function (snapshot) {
+            var nextState = snapshot && snapshot.state ? snapshot.state : "connected";
+            wsDisconnected = nextState !== "connected";
+            render();
+            if (prevRcState !== "connected" && nextState === "connected") {
+              refreshTree({ preserveActionError: true });
+            }
+            prevRcState = nextState;
+          });
+        }
         applyLayout(false);
         // Re-apply font after Google Fonts finish loading so xterm measures glyphs correctly.
         if (doc && doc.fonts && doc.fonts.ready && typeof doc.fonts.ready.then === "function") {

@@ -738,13 +738,13 @@
       var style = doc.createElement("style");
       style.id = "clws-filelinks-style";
       style.textContent =
-        "#clws-filelinks-toast,#clws-filelinks-drawer{font-family:var(--gd-sans, Inter, sans-serif);color:var(--gd-text, #e6ebf2);}" +
+        "#clws-filelinks-toast,#clws-filelinks-drawer{font-family:var(--gd-sans, Inter, Vazirmatn, system-ui, sans-serif);font-size:14px;line-height:1.5;color:var(--gd-text, #e6ebf2);}" +
         "#clws-filelinks-toast{position:fixed;right:16px;bottom:16px;z-index:40;background:var(--gd-surface, #141a23);border:1px solid var(--gd-border, #263141);border-radius:8px;padding:8px 12px;}" +
         "#clws-filelinks-drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px, 100vw);z-index:41;background:var(--gd-surface, #141a23);border-left:1px solid var(--gd-border, #263141);padding:12px;overflow:auto;}" +
-        "#clws-filelinks-toast button,#clws-filelinks-drawer button{min-height:28px;min-width:28px;margin-left:8px;}" +
+        "#clws-filelinks-toast button,#clws-filelinks-drawer button{font-size:13px;min-height:32px;min-width:32px;margin-left:8px;}" +
         "@media (pointer: coarse){#clws-filelinks-toast button,#clws-filelinks-drawer button{min-height:44px;min-width:44px;}}" +
         "#clws-filelinks-toast button:focus,#clws-filelinks-drawer button:focus{outline:2px solid var(--gd-accent, #5eead4);}" +
-        "#clws-filelinks-drawer pre{white-space:pre-wrap;font-family:var(--gd-mono, monospace);color:var(--gd-text, #e6ebf2);}";
+        "#clws-filelinks-drawer pre{white-space:pre-wrap;font-family:var(--gd-mono, \"JetBrains Mono\", ui-monospace, monospace);font-size:13.5px;line-height:1.55;color:var(--gd-text, #e6ebf2);}";
       if (doc.head && doc.head.appendChild) {
         doc.head.appendChild(style);
       } else if (doc.body) {

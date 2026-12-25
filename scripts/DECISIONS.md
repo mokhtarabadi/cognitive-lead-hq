@@ -136,6 +136,13 @@
 - **Consequences:** Operators can copy or preview workspace files from the TUI without leaving the browser, while nested system directories, secret files, FIFOs, binaries, and path escapes fail closed. When `WEB_SHELL_SIDEBAR=0`, the proxy is absent and the client shows a proxy-required notice instead of throwing.
 - **Rollback:** Remove `scripts/web-shell-filelinks.js`, revert the launcher, proxy, and OSC 52 hook, and restart `web-shell.service`.
 
+## [2026-12-25] ADR-022: Two-Tier WebSocket Auto-Reconnect and Unified Terminal Typography Zoom
+
+- **Context:** `ttyd 1.7.7` has no reconnect delay/backoff option: any WebSocket `error` flips `doReconnect = false`, and after a single immediate failed reconnect it stops forever showing `"Press ⏎ to Reconnect"`. Separately, mobile portrait `12px` text was cramped and chrome scripts lacked unified `14px` sizing and runtime font zoom.
+- **Decision:** Add `scripts/web-shell-reconnect.js` injected by `scripts/web-shell.sh` in both `SIDEBAR=1` and `SIDEBAR=0` modes: wrap `/ws` sockets with strict `activeSocket` identity, wait `400ms` grace, probe `GET /token` with exponential backoff (`1s..15s`), halt immediately on `401`/`403` (`auth_required`), attempt Tier 1 synthetic `Enter` on `win.term.textarea` (`2500ms` wait), fall back to Tier 2 bounded reload (`3` per `60s` via `sessionStorage` `clws_reload_guard_v1`), mount standalone `#web-shell-reconnect-banner` (`textContent`-only), and sync sidebar dot/status/tree refresh via `win.__clwsReconnect`. Keep desktop `WEB_SHELL_FONT_SIZE=16`, upgrade mobile defaults to `14px`/`15px`, add `clws_font_size_v1` (`10..28`) zoom controls (`A-`/`Auto`/`A+`) in `web-shell-sidebar.js`, and unify chrome typography across `sidebar`, `filelinks`, and `notify`.
+- **Consequences:** Drops recover automatically without manual reloads when possible and without infinite reload loops or stale-socket storms; mobile terminals are more readable while respecting user overrides.
+- **Rollback:** Remove `scripts/web-shell-reconnect.js` and revert `scripts/web-shell.sh`, `scripts/web-shell-{mobile,sidebar,filelinks,notify}.js`, and `tests/test_web_shell.py`.
+
 ## [2026-12-24] ADR-021: Browser Notifications via OSC/BEL Stream, Tmux Bell Flags, and Zero-Cache Service Worker
 
 - **Context:** Agent turns in background tmux panes and unfocused browser tabs finished with no operator signal. Android and desktop browsers also need a notification click target. A caching service worker or a permission prompt on page load would be unsafe for this authenticated shell.

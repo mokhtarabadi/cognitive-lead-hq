@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=15" in index_html
-    assert "/composer/theme.css?v=15" in index_html
-    assert "/static/viewer.css?v=15" in index_html
-    assert "/static/viewer.js?v=15" in index_html
+    assert "?v=16" in index_html
+    assert "/composer/theme.css?v=16" in index_html
+    assert "/static/viewer.css?v=16" in index_html
+    assert "/static/viewer.js?v=16" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5291,7 +5291,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=15" in index_html
+    assert "?v=16" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -6128,3 +6128,550 @@ def test_node_viewer_js_notifications_and_session_scroll_settle() -> None:
     )
     assert res.returncode == 0, res.stderr + res.stdout
     assert "VIEWER_NOTIFY_SCROLL_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_node_viewer_js_multi_voice_drafts_download_and_font_scale() -> None:
+    """4-category Node VM matrix for multi-voice drafts (up to 4), Download, IDB hydration race, and bv_font_scale_v1."""
+    node = shutil.which("node")
+    assert node, "node required"
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+    assert 'id="voice-clips-list"' in index_html
+    assert 'id="btn-voice-download"' in index_html
+    assert 'id="btn-voice-add"' in index_html
+    assert 'id="voice-count-badge"' in index_html
+    assert 'id="btn-font-dec"' in index_html
+    assert 'id="btn-font-reset"' in index_html
+    assert 'id="btn-font-inc"' in index_html
+    assert 'id="bv-a11y-status"' in index_html
+    assert "--bv-font-scale" in viewer_css
+    assert "--bv-text-base" in viewer_css
+
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(tag, id) {
+      const attrs = {};
+      const listeners = {};
+      const cls = new Set();
+      const children = [];
+      const styleMap = {};
+      const el = {
+        tagName: (tag || "DIV").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        src: "",
+        href: "",
+        download: "",
+        rel: "",
+        textContent: "",
+        dataset: {},
+        children,
+        parentNode: null,
+        style: {
+          setProperty(k, v) { styleMap[k] = v; },
+          getPropertyValue(k) { return styleMap[k] || ""; },
+          display: "",
+        },
+        classList: {
+          add(...n) { n.forEach(x => cls.add(x)); },
+          remove(...n) { n.forEach(x => cls.delete(x)); },
+          contains(x) { return cls.has(x); },
+          toggle(x, force) {
+            if (force === undefined) { if (cls.has(x)) cls.delete(x); else cls.add(x); return cls.has(x); }
+            if (force) cls.add(x); else cls.delete(x); return Boolean(force);
+          },
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        removeAttribute(k) { delete attrs[k]; if (k === "src") el.src = ""; },
+        appendChild(c) { c.parentNode = el; children.push(c); return c; },
+        removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); c.parentNode = null; },
+        replaceChildren(...items) {
+          children.forEach(c => { c.parentNode = null; });
+          children.length = 0;
+          items.forEach(c => { if (c) { c.parentNode = el; children.push(c); } });
+        },
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        click() {
+          if (el.disabled) return;
+          if (el.tagName === "A" && el.download) downloads.push({ href: el.href, download: el.download });
+          (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} }));
+        },
+        dispatchEvent(ev) {
+          const type = ev && ev.type ? ev.type : "";
+          (listeners[type] || []).forEach(fn => fn(ev || { preventDefault() {}, stopPropagation() {} }));
+        },
+        pause() { pauseCalls += 1; },
+        focus() {},
+        contains() { return false; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; },
+      };
+      return el;
+    }
+
+    const downloads = [];
+    const elements = {};
+    const ids = [
+      "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+      "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title", "session-search",
+      "inbox-filters", "harness-select", "btn-new-chat", "btn-empty-new-chat", "session-controls",
+      "config-controls", "toggle-thoughts", "conn-badge", "btn-focus-mode", "btn-fullscreen-toggle",
+      "btn-exit-focus", "btn-focus-fullscreen", "focus-restore-bar", "btn-theme-toggle", "btn-logout",
+      "btn-font-dec", "btn-font-reset", "btn-font-inc", "bv-a11y-status",
+      "btn-notify-settings", "notify-popover", "notify-permission-status", "btn-notify-permission",
+      "toggle-notify-enabled", "toggle-notify-unfocused", "toggle-notify-sound", "toggle-notify-preview",
+      "btn-notify-test", "acp-meta-bar", "session-tabs", "feed-viewport", "feed-loading", "feed-error",
+      "feed-error-text", "btn-retry-load", "waiting-state", "load-older-bar", "btn-load-older",
+      "load-older-status", "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot",
+      "voice-status", "voice-timer", "voice-preview-audio", "voice-meta", "voice-clips-list",
+      "btn-voice-add", "btn-voice-download", "voice-count-badge", "btn-voice-stop", "btn-voice-cancel",
+      "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input", "btn-attach-media",
+      "btn-record-voice", "slash-menu", "phrases-menu", "btn-paste-clipboard", "btn-quick-phrases",
+      "chat-input", "composer-size", "btn-slash-cmds", "btn-send", "btn-cancel",
+    ];
+    ids.forEach(id => { elements[id] = makeEl("DIV", id); });
+    elements["voice-tray"].hidden = true;
+    elements["voice-clips-list"].hidden = true;
+    elements["btn-voice-download"].hidden = true;
+    elements["btn-voice-add"].hidden = true;
+    elements["voice-count-badge"].hidden = true;
+    elements["btn-record-voice"].hidden = true;
+
+    const storage = { bv_font_scale_v1: "not-a-number" };
+    const createdUrls = [];
+    const revokedUrls = [];
+    const promptBodies = [];
+    let nextPromptFail503 = false;
+    let holdPromptResolve = null;
+    let trackStops = 0;
+    let pauseCalls = 0;
+
+    class FakeBlob {
+      constructor(parts, opts) {
+        this.parts = parts || [];
+        this.type = (opts && opts.type) || "";
+        this.size = this.parts.reduce((acc, p) => acc + (p && p.size ? p.size : 1024), 0) || 1024;
+      }
+    }
+    class FakeMediaRecorder {
+      constructor(stream, opts) {
+        this.stream = stream;
+        this.mimeType = (opts && opts.mimeType) || "audio/webm;codecs=opus";
+        this.state = "inactive";
+      }
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        if (this.ondataavailable) this.ondataavailable({ data: new FakeBlob([{ size: 1024 }], { type: this.mimeType }) });
+        if (this.onstop) this.onstop();
+      }
+    }
+    FakeMediaRecorder.isTypeSupported = m => m === "audio/webm;codecs=opus";
+
+    class FakeFileReader {
+      readAsDataURL(file) {
+        setImmediate(() => {
+          const isImg = file && typeof file.type === "string" && file.type.startsWith("image/");
+          this.result = isImg
+            ? "data:image/png;base64,iVBORw0KGgo="
+            : "data:audio/webm;codecs=opus;base64,QUJDRA==";
+          if (this.onload) this.onload();
+        });
+      }
+    }
+
+    // Async controllable fake IndexedDB with delayed read for race testing.
+    const idbData = new Map();
+    let holdIdbGetAll = null;
+    const fakeIdb = {
+      open() {
+        const req = {};
+        setImmediate(() => {
+          req.result = {
+            objectStoreNames: { contains: () => true },
+            transaction() {
+              return {
+                objectStore() {
+                  return {
+                    getAll() {
+                      const r = {};
+                      const finish = () => { r.result = Array.from(idbData.values()); if (r.onsuccess) r.onsuccess(); };
+                      if (holdIdbGetAll) {
+                        const fn = holdIdbGetAll;
+                        holdIdbGetAll = null;
+                        fn(finish);
+                      } else {
+                        setImmediate(finish);
+                      }
+                      return r;
+                    },
+                    put(rec) { idbData.set(rec.id, rec); const r = {}; setImmediate(() => { if (r.onsuccess) r.onsuccess(); }); return r; },
+                    delete(k) { idbData.delete(k); const r = {}; setImmediate(() => { if (r.onsuccess) r.onsuccess(); }); return r; },
+                    clear() { idbData.clear(); const r = {}; setImmediate(() => { if (r.onsuccess) r.onsuccess(); }); return r; },
+                  };
+                },
+              };
+            },
+          };
+          if (req.onsuccess) req.onsuccess();
+        });
+        return req;
+      },
+    };
+
+    const sessionsData = [
+      { session_id: "s1", harness: "gemini", title: "Session 1", pinned: 0, archived: 0, config_options: [], meta: { prompt_capabilities: { image: true, audio: true } } },
+      { session_id: "s2", harness: "gemini", title: "Session 2", pinned: 0, archived: 0, config_options: [], meta: { prompt_capabilities: { image: true, audio: true } } },
+    ];
+    const docRoot = makeEl("HTML", "");
+    const sandbox = {
+      console,
+      Promise,
+      Set,
+      Map,
+      Array,
+      Object,
+      JSON,
+      Math,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      Error,
+      Date,
+      URL: {
+        createObjectURL: () => { const u = "blob:http://127.0.0.1:8110/mv-" + createdUrls.length; createdUrls.push(u); return u; },
+        revokeObjectURL: u => { revokedUrls.push(u); },
+      },
+      Blob: FakeBlob,
+      MediaRecorder: FakeMediaRecorder,
+      FileReader: FakeFileReader,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      EventSource: class { constructor() {} addEventListener() {} close() {} },
+      navigator: {
+        mediaDevices: {
+          getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop: () => { trackStops += 1; } }] }),
+        },
+      },
+      document: {
+        documentElement: docRoot,
+        body: makeEl("BODY", ""),
+        head: makeEl("HEAD", ""),
+        visibilityState: "visible",
+        hidden: false,
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag, ""),
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        addEventListener: () => {},
+      },
+      window: {
+        localStorage: {
+          getItem: k => Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null,
+          setItem: (k, v) => { storage[k] = String(v); },
+          removeItem: k => { delete storage[k]; },
+        },
+        indexedDB: fakeIdb,
+        isSecureContext: true,
+        addEventListener: () => {},
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        scrollTo: () => {},
+        innerWidth: 1280,
+        innerHeight: 800,
+      },
+      fetch: (url, opts) => {
+        if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{"authenticated":true,"username":"admin"}') });
+        if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('{"harnesses":[{"id":"gemini","label":"Gemini","available":true}]}') });
+        if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: sessionsData })) });
+        if (url === "/api/sessions/s1" || url === "/api/sessions/s2") {
+          const sid = url.endsWith("s1") ? "s1" : "s2";
+          const sess = sessionsData.find(s => s.session_id === sid);
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => Promise.resolve(JSON.stringify({
+              session: sess,
+              messages: [],
+              prompt_capabilities: { image: true, audio: true },
+              in_flight: false,
+              has_more: false,
+              total_messages: 0,
+            })),
+          });
+        }
+        if (url.endsWith("/prompt")) {
+          const body = JSON.parse(opts.body);
+          promptBodies.push(body);
+          if (nextPromptFail503) {
+            nextPromptFail503 = false;
+            return Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('{"error":"FFmpeg unavailable"}') });
+          }
+          if (holdPromptResolve === "hold") {
+            return new Promise(resolve => {
+              holdPromptResolve = (status = 202) => resolve({
+                ok: status >= 200 && status < 300,
+                status,
+                text: () => Promise.resolve(
+                  status === 202
+                    ? JSON.stringify({ accepted: true, session: sessionsData[0] })
+                    : JSON.stringify({ error: "FFmpeg unavailable" })
+                ),
+              });
+            });
+          }
+          return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ accepted: true, session: sessionsData[0] })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      setTimeout: fn => { fn(); return 1; },
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      requestAnimationFrame: fn => { fn(); return 1; },
+      cancelAnimationFrame: () => {},
+    };
+    sandbox.BrainViewerSegmenter = { segmentBrainOutput: t => [{ kind: "markdown", content: t }] };
+    sandbox.BrainViewerMarkdown = { renderSafeMarkdown: () => makeEl("DIV", ""), detectTextDirection: () => "ltr" };
+    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    sandbox.window.localStorage = sandbox.window.localStorage;
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+
+    (async () => {
+      await flush();
+
+      // Boundary: corrupted bv_font_scale_v1 recovers to 100%, clamps [0.85, 1.35]
+      assert.strictEqual(elements["btn-font-reset"].textContent, "100%");
+      assert.strictEqual(docRoot.style.getPropertyValue("--bv-font-scale"), "1");
+      for (let i = 0; i < 12; i++) elements["btn-font-inc"].click();
+      assert.strictEqual(docRoot.style.getPropertyValue("--bv-font-scale"), "1.35");
+      assert.strictEqual(storage.bv_font_scale_v1, "1.35");
+      assert.strictEqual(elements["btn-font-inc"].disabled, true);
+      elements["btn-font-reset"].click();
+      assert.strictEqual(docRoot.style.getPropertyValue("--bv-font-scale"), "1");
+      for (let i = 0; i < 12; i++) elements["btn-font-dec"].click();
+      assert.strictEqual(docRoot.style.getPropertyValue("--bv-font-scale"), "0.85");
+      assert.strictEqual(elements["btn-font-dec"].disabled, true);
+
+      // Happy: record 3 clips sequentially without wiping clip 1
+      elements["btn-record-voice"].click(); await flush(3); elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false);
+      assert.strictEqual(elements["voice-clips-list"].hidden, true);
+      assert.strictEqual(elements["voice-count-badge"].textContent, "1");
+
+      // Download single clip produces sanitized UTC filename
+      elements["btn-voice-download"].click();
+      assert.strictEqual(downloads.length, 1);
+      assert.match(downloads[0].download, /^brain-voice-\d{8}-\d{6}-1\.webm$/);
+      assert.strictEqual(downloads[0].href, createdUrls[0]);
+
+      elements["btn-voice-add"].click(); await flush(3); elements["btn-voice-stop"].click();
+      elements["btn-voice-add"].click(); await flush(3); elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-clips-list"].hidden, false);
+      assert.strictEqual(elements["voice-preview-audio"].hidden, true);
+      assert.strictEqual(elements["voice-clips-list"].children.length, 3);
+      assert.strictEqual(elements["voice-count-badge"].textContent, "3");
+
+      // F3: switching s1 -> s2 pauses rendered <audio> elements in #voice-clips-list
+      const pausesBeforeSwitch = pauseCalls;
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["voice-tray"].hidden, true, "s2 has no clips");
+      assert.ok(pauseCalls >= pausesBeforeSwitch + 3, "F3: all 3 list audio elements paused on switch");
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["voice-clips-list"].children.length, 3, "s1 clips preserved after round-trip");
+
+      // Negative: 503 preserves all 3 clips and blob URLs
+      nextPromptFail503 = true;
+      elements["btn-voice-send"].click();
+      await flush(8);
+      assert.strictEqual(elements["voice-clips-list"].children.length, 3);
+      assert.strictEqual(revokedUrls.length, 0, "503 must not revoke any blob URL");
+
+      // Happy: 4th clip allowed; 5th clip blocked by combined cap of 4
+      elements["btn-voice-add"].click(); await flush(3); elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-clips-list"].children.length, 4);
+      assert.strictEqual(elements["btn-record-voice"].disabled, true);
+      assert.strictEqual(elements["btn-voice-add"].hidden, true);
+
+      // Concurrency/Race: send 4 clips on s1, switch to s2, verify late 202 revokes only s1 clips
+      holdPromptResolve = "hold";
+      elements["btn-voice-send"].click();
+      await flush(12);
+      assert.strictEqual(typeof holdPromptResolve, "function", "4-clip send reached fetch");
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await flush();
+      elements["btn-record-voice"].click(); await flush(3); elements["btn-voice-stop"].click();
+      const s2ClipUrl = createdUrls[createdUrls.length - 1];
+      holdPromptResolve();
+      await flush(8);
+      assert.strictEqual(revokedUrls.includes(s2ClipUrl), false, "late s1 202 must not revoke s2 clip");
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false);
+
+      // F1: cross-session 503 send-failure does NOT leak s1 clips into s2
+      elements["btn-voice-delete"].click();
+      await flush();
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await flush();
+      elements["btn-record-voice"].click(); await flush(3); elements["btn-voice-stop"].click();
+      elements["btn-voice-add"].click(); await flush(3); elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-clips-list"].children.length, 2);
+      // Per-clip Remove button (2 -> 1 transitions back to legacy #voice-preview-audio)
+      const row2Actions = elements["voice-clips-list"].children[1].children[0].children[1];
+      const row2RemoveBtn = row2Actions.children[1];
+      row2RemoveBtn.click();
+      await flush();
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false, "2 -> 1 returns to single preview");
+      assert.strictEqual(elements["voice-clips-list"].hidden, true);
+
+      // Start delayed send via main #composer-form submit (same path as #btn-send type="submit")
+      holdPromptResolve = "hold";
+      elements["chat-input"].value = "note with voice";
+      elements["composer-form"].dispatchEvent({ type: "submit", preventDefault() {}, stopPropagation() {} });
+      await flush(12);
+      assert.strictEqual(typeof holdPromptResolve, "function", "main #composer-form submit with clip reached fetch");
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["voice-tray"].hidden, true);
+      const s1FailResolver = holdPromptResolve;
+      holdPromptResolve = null;
+      // T1: true HTTP 503 failure while viewing s2 must NOT leak s1 clip onto s2, and s1 keeps its clip
+      s1FailResolver(503);
+      await flush(8);
+      assert.strictEqual(elements["voice-tray"].hidden, true, "T1: s2 voice tray stays hidden on s1 503");
+      assert.strictEqual(elements["voice-preview-audio"].hidden, true, "T1: s2 preview stays hidden on s1 503");
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["voice-preview-audio"].hidden, false, "T1: s1 clip preserved after cross-session 503");
+
+      // T2.2: mixed image + voice combined cap (2 images + 2 voice clips) & pending image survival across s1 -> s2 -> s1
+      elements["media-file-input"].files = [
+        { name: "a.png", type: "image/png", size: 128 },
+        { name: "b.png", type: "image/png", size: 128 },
+      ];
+      elements["media-file-input"].dispatchEvent({ type: "change" });
+      await flush(6);
+      assert.strictEqual(elements["paste-chips"].children.length, 2, "2 pending image chips rendered");
+      elements["btn-voice-add"].click(); await flush(3); elements["btn-voice-stop"].click();
+      assert.strictEqual(elements["voice-clips-list"].children.length, 2, "2 voice clips queued alongside 2 images");
+      assert.strictEqual(elements["btn-record-voice"].disabled, true, "cap 4 (2 images + 2 voice) disables record");
+      assert.strictEqual(elements["btn-voice-add"].hidden, true, "cap 4 (2 images + 2 voice) hides + Add voice");
+      elements["session-tabs"].children[1].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["paste-chips"].hidden, true, "s2 has no pending images");
+      assert.strictEqual(elements["voice-tray"].hidden, true, "s2 has no voice clips");
+      elements["session-tabs"].children[0].children[0].children[0].click();
+      await flush();
+      assert.strictEqual(elements["paste-chips"].children.length, 2, "s1 pending images survive round-trip");
+      assert.strictEqual(elements["voice-clips-list"].children.length, 2, "s1 voice clips survive round-trip");
+      assert.strictEqual(elements["btn-record-voice"].disabled, true, "combined cap 4 preserved on return");
+
+      // Logout clears everything including IDB
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(idbData.size, 0, "logout clears IndexedDB store");
+
+      // T2.1: Fresh boot with pre-seeded IDB clip + real holdIdbGetAll stale-hydration race guard
+      const viewerSrc = fs.readFileSync("brain-viewer/static/viewer.js", "utf8");
+      const fakePersistedBlob = new FakeBlob([{ size: 512 }], { type: "audio/webm;codecs=opus" });
+      idbData.set("idb-s1-clip", {
+        id: "idb-s1-clip",
+        sessionId: "s1",
+        blob: fakePersistedBlob,
+        mimeType: "audio/webm;codecs=opus",
+        ext: "webm",
+        bytes: 512,
+        durationSec: 2,
+        createdAt: Date.now(),
+        filename: "brain-voice-20261225-000000-1.webm",
+      });
+      let releaseS1Idb = null;
+      holdIdbGetAll = (finish) => { releaseS1Idb = finish; };
+      elements["voice-tray"].hidden = true;
+      elements["voice-preview-audio"].hidden = true;
+      elements["voice-clips-list"].hidden = true;
+      elements["voice-count-badge"].hidden = true;
+      elements["voice-count-badge"].textContent = "";
+      elements["session-tabs"].replaceChildren();
+      elements["paste-chips"].replaceChildren();
+      elements["btn-record-voice"].disabled = false;
+      const boot2Els = {};
+      ids.forEach(id => { boot2Els[id] = makeEl("DIV", id); });
+      boot2Els["voice-tray"].hidden = true;
+      boot2Els["voice-preview-audio"].hidden = true;
+      boot2Els["voice-clips-list"].hidden = true;
+      boot2Els["btn-voice-download"].hidden = true;
+      boot2Els["btn-voice-add"].hidden = true;
+      boot2Els["voice-count-badge"].hidden = true;
+      boot2Els["btn-record-voice"].hidden = true;
+      const boot2Sandbox = Object.assign({}, sandbox, {
+        document: Object.assign({}, sandbox.document, {
+          getElementById: id => boot2Els[id] || null,
+        }),
+      });
+      boot2Sandbox.globalThis = boot2Sandbox;
+      vm.runInNewContext(viewerSrc, boot2Sandbox);
+      await flush(8);
+      assert.strictEqual(typeof releaseS1Idb, "function", "T2.1: fresh boot triggered s1 IDB hydration");
+      // Switch to s2 BEFORE resolving s1's pending IDB read
+      boot2Els["session-tabs"].children[1].children[0].children[0].click();
+      await flush(6);
+      releaseS1Idb();
+      await flush(8);
+      assert.strictEqual(boot2Els["voice-tray"].hidden, true, "T2.1: stale s1 IDB read discarded on s2");
+      // Switch back to s1 -> hydrates persisted clip cleanly with fresh blob URL
+      boot2Els["session-tabs"].children[0].children[0].children[0].click();
+      await flush(8);
+      assert.strictEqual(boot2Els["voice-preview-audio"].hidden, false, "T2.1: s1 hydrates persisted IDB clip");
+      assert.strictEqual(boot2Els["voice-count-badge"].textContent, "1", "T2.1: hydrated clip badge is 1");
+
+      // T2.3: Throwing indexedDB degrades cleanly to in-memory drafts
+      const boot3Els = {};
+      ids.forEach(id => { boot3Els[id] = makeEl("DIV", id); });
+      boot3Els["voice-tray"].hidden = true;
+      boot3Els["voice-preview-audio"].hidden = true;
+      boot3Els["voice-clips-list"].hidden = true;
+      boot3Els["btn-voice-download"].hidden = true;
+      boot3Els["btn-voice-add"].hidden = true;
+      boot3Els["voice-count-badge"].hidden = true;
+      boot3Els["btn-record-voice"].hidden = true;
+      const boot3Sandbox = Object.assign({}, sandbox, {
+        document: Object.assign({}, sandbox.document, {
+          getElementById: id => boot3Els[id] || null,
+        }),
+        window: Object.assign({}, sandbox.window, {
+          indexedDB: { open() { throw new Error("SecurityError"); } },
+        }),
+      });
+      boot3Sandbox.globalThis = boot3Sandbox;
+      vm.runInNewContext(viewerSrc, boot3Sandbox);
+      await flush(8);
+      boot3Els["btn-record-voice"].click(); await flush(3); boot3Els["btn-voice-stop"].click();
+      assert.strictEqual(boot3Els["voice-preview-audio"].hidden, false, "T2.3: clip recorded with throwing IDB");
+      boot3Els["session-tabs"].children[1].children[0].children[0].click();
+      await flush(4);
+      assert.strictEqual(boot3Els["voice-tray"].hidden, true);
+      boot3Els["session-tabs"].children[0].children[0].children[0].click();
+      await flush(4);
+      assert.strictEqual(boot3Els["voice-preview-audio"].hidden, false, "T2.3: memory fallback survives s1 -> s2 -> s1");
+
+      console.log("MULTI_VOICE_AND_FONT_SCALE_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run(
+        [node, "-e", script], cwd=str(ROOT), capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "MULTI_VOICE_AND_FONT_SCALE_OK" in res.stdout, res.stderr + res.stdout

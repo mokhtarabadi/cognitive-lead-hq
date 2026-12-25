@@ -27,8 +27,41 @@
   var PHONE_MAX_SHORT_SIDE = 520;
 
   // Auto font sizes for phones. Desktop remains WEB_SHELL_FONT_SIZE (16).
-  var PORTRAIT_FONT_SIZE = 12;
-  var LANDSCAPE_FONT_SIZE = 14;
+  var PORTRAIT_FONT_SIZE = 14;
+  var LANDSCAPE_FONT_SIZE = 15;
+  var FONT_SIZE_STORAGE_KEY = "clws_font_size_v1";
+  var USER_FONT_MIN = 10;
+  var USER_FONT_MAX = 28;
+
+  /**
+   * Read a persisted user terminal font-size override from localStorage.
+   * Returns an integer in [10, 28], or null when unset or invalid.
+   */
+  function readUserFontOverride(storage) {
+    try {
+      var store =
+        storage ||
+        (typeof window !== "undefined" ? window.localStorage : null);
+      if (!store || typeof store.getItem !== "function") {
+        return null;
+      }
+      var raw = store.getItem(FONT_SIZE_STORAGE_KEY);
+      if (raw === null || raw === undefined || raw === "") {
+        return null;
+      }
+      var parsed = Number(raw);
+      if (!isFinite(parsed)) {
+        return null;
+      }
+      var rounded = Math.round(parsed);
+      if (rounded < USER_FONT_MIN || rounded > USER_FONT_MAX) {
+        return null;
+      }
+      return rounded;
+    } catch (_err) {
+      return null;
+    }
+  }
 
   // Toolbar height budget in px: 6px padding + 44px button + 6px padding.
   var TOOLBAR_HEIGHT_PX = 56;
@@ -268,12 +301,16 @@
      */
     function applyFontSize() {
       try {
-        var size = fontSizeForViewport({
-          width: window.innerWidth,
-          height: window.innerHeight,
-          coarse: isCoarsePointer(),
-          orientation: detectScreenOrientation(),
-        });
+        var userOverride = readUserFontOverride();
+        var size =
+          userOverride !== null
+            ? userOverride
+            : fontSizeForViewport({
+                width: window.innerWidth,
+                height: window.innerHeight,
+                coarse: isCoarsePointer(),
+                orientation: detectScreenOrientation(),
+              });
         var term = window.term;
         if (size === null || !term) {
           return;
@@ -515,9 +552,13 @@
       PHONE_MAX_SHORT_SIDE: PHONE_MAX_SHORT_SIDE,
       PORTRAIT_FONT_SIZE: PORTRAIT_FONT_SIZE,
       LANDSCAPE_FONT_SIZE: LANDSCAPE_FONT_SIZE,
+      FONT_SIZE_STORAGE_KEY: FONT_SIZE_STORAGE_KEY,
+      USER_FONT_MIN: USER_FONT_MIN,
+      USER_FONT_MAX: USER_FONT_MAX,
       TOOLBAR_HEIGHT_PX: TOOLBAR_HEIGHT_PX,
       KEY_SEQUENCES: KEY_SEQUENCES,
       fontSizeForViewport: fontSizeForViewport,
+      readUserFontOverride: readUserFontOverride,
       buildInputFrame: buildInputFrame,
     };
   } else {

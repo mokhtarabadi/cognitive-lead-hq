@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Task 505 — Unified typography, Brain Chat multi-voice drafts, and Web Shell auto-reconnect (2026-12-25):** updated `DESIGN.md` with the unified type scale (`15.5px` body, `12.5px` label floor, `14px` mono), mobile terminal defaults (`14px`/`15px`), `clws_font_size_v1` zoom, and 4-State UI contracts. Brain ACP Chat (`?v=16`) adds persisted `A-`/`100%`/`A+` zoom (`bv_font_scale_v1`), `#bv-a11y-status` live announcements, multi-voice recording up to 4 clips (shared cap with image attachments), hybrid `#voice-tray` / `#voice-clips-list` preserving all legacy IDs, client-local `blob:` Download (`brain-voice-YYYYMMDD-HHMMSS-N.<ext>`), and per-session `Map` + fail-soft `IndexedDB` (`bv_voice_drafts_v1`) draft persistence with `sessionSwitchGen` / `sentClipIds` race guards. Web Shell adds `scripts/web-shell-reconnect.js` (two-tier `/token` + synthetic `Enter` + `3-per-60s` bounded reload guard, standalone `#web-shell-reconnect-banner`, sidebar sync), upgrades mobile defaults to `14px`/`15px` while keeping desktop `16px`, adds `clws_font_size_v1` (`10..28`) zoom controls, and unifies `sidebar`/`filelinks`/`notify` chrome typography.
+
 ## [9.104.2] - 2026-12-25
 
 ### Added

@@ -104,6 +104,13 @@
 - **Consequences:** Both Dark and Light themes render consistent Latin, Persian/RTL, and monospace typography with zero FOIT offline fallback (`display=swap`) and strict CSP compliance.
 - **Rollback:** Revert `DESIGN.md`, `tools/prompt-composer/theme.css`, `brain-viewer/server.py`, `brain-viewer/static/{index.html,viewer.css}`, and `tests/test_brain_viewer.py` font/CSP changes and bump asset query strings back to `?v=11`.
 
+## [2026-12-25] ADR-018: Unified Typography Zoom, Multi-Voice Drafts (IndexedDB), and Client Download
+
+- **Context:** Switching chat sessions destroyed recorded draft voice clips (`pendingVoiceClip` was a singleton cleared inside `selectSession()`), users could not record multiple voice clips or download drafts locally before sending, and small `0.72–0.78rem` metadata labels hurt readability.
+- **Decision:** Adopt Option O1: update `DESIGN.md` with the unified type scale (`15.5px` body, `12.5px` floor, `14px` mono) and add persisted `A-`/`100%`/`A+` zoom (`bv_font_scale_v1`, `[0.85, 1.35]`, `#bv-a11y-status` live region); keep `brain-viewer/server.py` CSP (`connect-src 'self'`) and `tools/prompt-composer/theme.css` untouched; store draft voice clips and pending attachments per session in `Map`s backed by fail-soft `IndexedDB` (`bv_voice_drafts_v1`, 40 MiB cap); extend `#voice-tray` with a hybrid layout preserving all 10 legacy IDs (`#voice-preview-audio` for 1 clip, `#voice-clips-list` for 2–4 clips, combined cap `4` with image attachments); add client-only `blob:` Download (`brain-voice-YYYYMMDD-HHMMSS-N.<ext>`); guard async hydration (`sessionSwitchGen`) and late `202` cleanup (`sentClipIds`); and bump static assets to `?v=16`.
+- **Consequences:** Voice drafts survive session switches, send failures, and page reloads without storing raw audio in SQLite; logout revokes all `blob:` URLs and clears `bv_voice_drafts_v1`.
+- **Rollback:** Revert `DESIGN.md` and `brain-viewer/static/{index.html,viewer.css,viewer.js}` and restore `?v=15`.
+
 ## [2026-12-24] ADR-017: Turn Notifications, Zero-Cache Service Worker, and Settled Session-Switch Scroll
 
 - **Context:** A finished Brain turn was easy to miss in a hidden tab, and switching sessions left the feed short of the true bottom because `content-visibility: auto` estimates card height before layout settles. A caching worker or a permission prompt on load would be the wrong default for this authenticated chat.

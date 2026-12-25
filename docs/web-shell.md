@@ -237,6 +237,11 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 - The sidebar `Alerts` button opens a settings popover. Permission is requested only when the operator clicks `Enable permission`. Defaults keep alerts off, suppress them while the tab is focused, include terminal BEL, and leave the chime off.
 - Optional agent config, when the operator wants those CLIs to emit desktop notifications: OpenCode `"attention": {"notifications": true}`; Gemini CLI `"general": {"enableNotifications": true}`.
 
+## Auto-reconnect & font zoom
+
+- **Two-tier reconnect (`scripts/web-shell-reconnect.js`):** Works in both `WEB_SHELL_SIDEBAR=1` and `WEB_SHELL_SIDEBAR=0`. After a `/ws` close (including clean `1000` and abnormal `1006`), waits `400ms` grace, probes `GET /token` with exponential backoff (`1s..15s`), halts immediately on `401`/`403` (`Session authentication required — reload to sign in`), tries Tier 1 in-place recovery via synthetic `Enter` on `window.term.textarea` (`2500ms` wait), and falls back to Tier 2 reload capped at `3` reloads per `60s` (`sessionStorage` `clws_reload_guard_v1`). A standalone `#web-shell-reconnect-banner` shows status and `Retry now`/`Reload` actions, while `scripts/web-shell-sidebar.js` syncs `#web-shell-conn-dot`, status text, and tmux tree refresh.
+- **Terminal typography & zoom:** Desktop defaults to `WEB_SHELL_FONT_SIZE=16`; mobile phones default to `14px` portrait / `15px` landscape. Sidebar `A-`/`Auto`/`A+` controls adjust terminal font size within `10..28px` and persist `clws_font_size_v1` in `localStorage`, taking precedence over mobile auto-sizing until reset to `Auto`.
+
 ## File transfer and images
 
 Zmodem, trzsz, and Sixel are enabled only when the host has the

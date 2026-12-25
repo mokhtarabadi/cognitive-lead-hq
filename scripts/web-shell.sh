@@ -345,6 +345,7 @@ OSC52_JS="${SCRIPT_DIR}/web-shell-osc52.js"
 MOBILE_JS="${SCRIPT_DIR}/web-shell-mobile.js"
 FILELINKS_JS="${SCRIPT_DIR}/web-shell-filelinks.js"
 NOTIFY_JS="${SCRIPT_DIR}/web-shell-notify.js"
+RECONNECT_JS="${SCRIPT_DIR}/web-shell-reconnect.js"
 SIDEBAR_JS="${SCRIPT_DIR}/web-shell-sidebar.js"
 PROXY_PY="${SCRIPT_DIR}/web-shell-proxy.py"
 
@@ -430,7 +431,7 @@ fi
 # Extraction uses a short-lived authenticated read-only temporary loopback ttyd running /bin/true and cleans up in finally.
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/web-shell"
 INDEX_FILE="$(
-	python3 - "$OSC52_JS" "$MOBILE_JS" "$CACHE_DIR" "$SIDEBAR_JS" "$SIDEBAR" "$FILELINKS_JS" "$NOTIFY_JS" <<'PY'
+	python3 - "$OSC52_JS" "$MOBILE_JS" "$CACHE_DIR" "$SIDEBAR_JS" "$SIDEBAR" "$FILELINKS_JS" "$NOTIFY_JS" "$RECONNECT_JS" <<'PY'
 import base64
 import gzip
 import hashlib
@@ -551,12 +552,16 @@ sidebar_path = pathlib.Path(sys.argv[4])
 sidebar_enabled = sys.argv[5]
 filelinks_path = pathlib.Path(sys.argv[6])
 notify_path = pathlib.Path(sys.argv[7])
+reconnect_path = pathlib.Path(sys.argv[8])
 
 ttyd_version = subprocess.check_output(["ttyd", "--version"], text=True).strip()
 osc52_src = osc52_path.read_text(encoding="utf-8")
 mobile_src = mobile_path.read_text(encoding="utf-8")
 filelinks_src = filelinks_path.read_text(encoding="utf-8")
 notify_src = notify_path.read_text(encoding="utf-8")
+if not reconnect_path.is_file():
+    raise SystemExit(f"error: missing reconnect script: {reconnect_path}")
+reconnect_src = reconnect_path.read_text(encoding="utf-8")
 sidebar_src = sidebar_path.read_text(encoding="utf-8") if sidebar_enabled == "1" else ""
 pwa_head = _build_pwa_head()
 # Google Fonts v2 CDN (display=swap) for both sidebar and non-sidebar modes.
@@ -571,6 +576,7 @@ injected_scripts = [
     ("web-shell-mobile.js", mobile_src),
     ("web-shell-filelinks.js", filelinks_src),
     ("web-shell-notify.js", notify_src),
+    ("web-shell-reconnect.js", reconnect_src),
 ]
 if sidebar_enabled == "1":
     injected_scripts.append(("web-shell-sidebar.js", sidebar_src))
@@ -582,8 +588,10 @@ if re.search(r"</?script", pwa_head, re.IGNORECASE):
 if fonts_head and re.search(r"</?script", fonts_head, re.IGNORECASE):
     raise SystemExit("error: generated fonts head must not contain script tags")
 
+if re.search(r"</?script", reconnect_src, re.IGNORECASE):
+    raise SystemExit("error: web-shell-reconnect.js must not contain script tags")
 cache_key = hashlib.sha256(
-    f"{ttyd_version}\n{pwa_head}\n{fonts_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}\n{filelinks_src}\n{notify_src}".encode("utf-8")
+    f"{ttyd_version}\n{pwa_head}\n{fonts_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}\n{filelinks_src}\n{notify_src}\n{reconnect_src}".encode("utf-8")
 ).hexdigest()[:16]
 cache_dir.mkdir(parents=True, exist_ok=True)
 index_path = cache_dir / f"index-{cache_key}.html"
@@ -663,6 +671,7 @@ inject_block = (
     + f'<script id="web-shell-mobile">\n{mobile_src}\n</script>\n'
     + f'<script id="web-shell-filelinks">\n{filelinks_src}\n</script>\n'
     + f'<script id="web-shell-notify">\n{notify_src}\n</script>\n'
+    + f'<script id="web-shell-reconnect">\n{reconnect_src}\n</script>\n'
 )
 patched_html, count = re.subn(r"</head>", lambda _: inject_block + "</head>", raw_html, count=1, flags=re.IGNORECASE)
 if count != 1:

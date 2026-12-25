@@ -16,8 +16,8 @@
       integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=15" />
-    <link rel="stylesheet" href="/static/viewer.css?v=15" />
+    <link rel="stylesheet" href="/composer/theme.css?v=16" />
+    <link rel="stylesheet" href="/static/viewer.css?v=16" />
   </head>
   <body>
     <main class="app-root">
@@ -224,6 +224,11 @@
               >Offline</span
             >
             <div class="header-actions">
+              <div class="font-zoom-group" role="group" aria-label="Chat text size">
+                <button type="button" id="btn-font-dec" class="btn-icon-sm font-zoom-btn" aria-label="Decrease text size" title="Decrease text size">A-</button>
+                <button type="button" id="btn-font-reset" class="btn-icon-sm font-zoom-reset" aria-label="Reset text size to 100%" title="Reset text size">100%</button>
+                <button type="button" id="btn-font-inc" class="btn-icon-sm font-zoom-btn" aria-label="Increase text size" title="Increase text size">A+</button>
+              </div>
               <button
                 type="button"
                 id="btn-focus-mode"
@@ -313,6 +318,13 @@
             </button>
           </div>
           <div
+            id="bv-a11y-status"
+            class="sr-only"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          ></div>
+          <div
             id="acp-meta-bar"
             class="acp-meta-bar"
             aria-live="polite"
@@ -398,7 +410,32 @@
                 ></audio>
                 <span id="voice-meta" class="voice-meta" hidden></span>
               </div>
+              <div
+                id="voice-clips-list"
+                class="voice-clips-list"
+                role="list"
+                aria-label="Queued voice recordings"
+                hidden
+              ></div>
               <div class="voice-tray-actions">
+                <button
+                  type="button"
+                  id="btn-voice-add"
+                  class="btn btn-sm header-btn btn-secondary-sm"
+                  aria-label="Record another voice clip"
+                  hidden
+                >
+                  + Add voice
+                </button>
+                <button
+                  type="button"
+                  id="btn-voice-download"
+                  class="btn btn-sm header-btn btn-secondary-sm"
+                  aria-label="Download recorded voice clip"
+                  hidden
+                >
+                  Download
+                </button>
                 <button
                   type="button"
                   id="btn-voice-stop"
@@ -504,6 +541,7 @@
                   hidden
                 >
                   Voice
+                  <span id="voice-count-badge" class="voice-badge-count" hidden></span>
                 </button>
                 <button
                   type="button"
@@ -538,14 +576,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=15"></script>
-    <script src="/static/safe-markdown.js?v=15"></script>
-    <script src="/static/segmenter.js?v=15"></script>
+    <script src="/composer/openui-preview.js?v=16"></script>
+    <script src="/static/safe-markdown.js?v=16"></script>
+    <script src="/static/segmenter.js?v=16"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=15"></script>
+    <script src="/static/viewer.js?v=16"></script>
   </body>
 </html>

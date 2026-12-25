@@ -76,20 +76,34 @@ Web Shell terminal (`xterm.js`) Light mode uses these exact WCAG AA tokens (Dark
 
 - **UI family:** `"Inter", "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` — Latin prose/UI (`Inter`) with Persian/Arabic RTL fallback (`Vazirmatn`) and system fallbacks.
 - **Data family:** `"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` — ids, paths, diffs, counts, timestamps, code.
-- **Display 28px / 700 / -0.02em** — page title only (`Planner`, `Prompt Composer`).
-- **Section 20px / 600 / -0.01em** — section headers.
-- **Body 14px / 400 / 1.45** — default text.
-- **Body Small 13px / 400** — table cells, lane rows.
-- **Label 11px / 600 / 0.06em uppercase** — table headers, lane headers, field labels.
-- **Mono 12.5px / 400** — identifiers, hashes, diff lines.
+- **Display / H1:** `22px` / `700` / `1.25` — page and workbench titles.
+- **Section / H2:** `17.5px` / `600` / `1.3` — section headers.
+- **Body (Chat & UI):** `15.5px` / `400` / `1.6` — default prose and chat messages (scaled by user `--bv-font-scale`, default `1.0`, range `0.85..1.35`, step `0.05`, persisted in `bv_font_scale_v1`).
+- **Body Small (Helper / Meta / Status):** `13.5px` / `400` / `1.45` — table cells, lane rows, status hints, timestamps.
+- **Label / Chip / Action Button:** `12.5px` (`12px` hard minimum floor — never `10–11px`) / `600` / `1.3` — table headers, chips, field labels, message actions.
+- **Mono / Code / File Preview:** `14px` / `400` / `1.55` — identifiers, hashes, diff lines, code blocks, file previews.
+- **Web Shell Terminal & Chrome:** Desktop default `16px` (`WEB_SHELL_FONT_SIZE`), mobile portrait default `14px`, mobile landscape default `15px`, runtime user zoom `10..28px` persisted in `clws_font_size_v1`; Web Shell chrome (`sidebar`, `filelinks`, `notify`) unified at `14px` base / `13px` secondary / `12px` badge floor / `13.5px` mono file preview.
 
 Weights are 400, 500, 600, 700 only. No 800+, no italics except empty-state copy.
 
 - **Webfont loading:** Google Fonts v2 CDN (`Inter`, `Vazirmatn`, `JetBrains Mono`, `display=swap`) across Brain ACP Chat, Prompt Composer, Planner, and Web Shell. Pinned CDN links only; zero vendored third-party font binaries.
 
+### CSS Custom Properties (Typography Scale)
+
+```css
+:root {
+  --bv-font-scale: 1;
+  --bv-text-xs: calc(12.5px * var(--bv-font-scale, 1));
+  --bv-text-sm: calc(13.5px * var(--bv-font-scale, 1));
+  --bv-text-base: calc(15.5px * var(--bv-font-scale, 1));
+  --bv-text-lg: calc(17.5px * var(--bv-font-scale, 1));
+  --bv-text-mono: calc(14px * var(--bv-font-scale, 1));
+}
+```
+
 ### Spacing Principles
 
-Line-height is 1.2 for ≥20px headings and 1.45 for body, never both on the same element. Letter-spacing tightens with size (negative above 20px) and opens on 11px labels. Paragraphs inside task bodies get 6px above and below; list items 2px. Text never sits closer than 4px to a border.
+Line-height is `1.25` for display headings, `1.3` for section headings, `1.6` for chat body prose, and `1.55` for mono code blocks. Paragraphs inside task bodies get 6px above and below; list items 2px. Text never sits closer than 4px to a border. Interactive targets are at least `24x24px` (`28px+` desktop buttons preferred) and `44x44px` on coarse touch pointers (`@media (pointer: coarse)`).
 
 ## 4. Component Stylings
 
@@ -153,6 +167,15 @@ The workbench is the same instrument panel used as a chat. Tokens stay `--bg`, `
 - **Restore bar:** floating pill Focus Restore Bar (`Show controls`, `Fullscreen` / `Exit FS`) remains reachable while focused/fullscreen.
 - **Minimal message actions:** compact message action buttons (`Copy`, `Copy fences`, `Expand all` / `Collapse all`, user `Copy` / `Reuse`, `HH:MM` tabular-nums timestamp) using `--gd-*` tokens; no bloated chrome.
 - **Auto-RTL prose:** Persian/Arabic/RTL prose uses `dir="rtl"` with `Vazirmatn` prioritized for readable text shaping. Code blocks, inline code, XML, diffs, timestamps, Mermaid, and technical tokens remain strict `dir="ltr"` with `unicode-bidi: isolate` so mixed-language chat renders cleanly.
+
+### 4-State UI Matrix & WCAG 2.2 AA Contracts
+
+Both the **Multi-Voice Composer Tray** (`brain-viewer`) and the **Web Shell Reconnect Banner** (`web-shell`) MUST use existing semantic tokens (`--gd-surface`, `--gd-raised`, `--gd-border`, `--gd-text`, `--gd-muted`, `--gd-accent`, `--gd-success`, `--gd-warning`, `--gd-danger`, `--gd-info`), `>=24x24px` interactive targets (`44px` on coarse touch), visible `:focus-visible` outlines, and `aria-live="polite"` status announcements.
+
+| Surface | Empty / Idle | Loading / Active | Error | Success |
+| --- | --- | --- | --- | --- |
+| **Multi-Voice Composer Tray** (`#voice-tray`, `#voice-clips-list`) | Tray hidden; `#btn-record-voice` ready (`--gd-muted` icon, badge hidden). | Recording/requesting/sending: `--gd-danger` dot + `--gd-text` status + tabular-nums timer; `#voice-clips-list` shows active clip count (up to 4). | Inline `--gd-danger` border/text message; queued clips and `blob:` URLs stay preserved for Retry or Download. | Clips ready (`--gd-surface`/`--gd-raised`): single clip mirrors `#voice-preview-audio` + Download; 2–4 clips list rows with `<audio>`, Download, and Remove. |
+| **Web Shell Reconnect Banner** (`#web-shell-reconnect-banner`) | Hidden while WebSocket is `OPEN` and steady (`#web-shell-conn-dot` `--gd-success`). | `reconnecting` / `offline`: floating pill (`--gd-raised`, `--gd-warning` border) with attempt/countdown text, `Retry now`, and `Reload`. | `auth_required` / `failed`: `--gd-danger` border with clear action copy (`Reload` or `Retry now` + `Reload`). | Transient `Reconnected` notice (`--gd-success` border, auto-hides after `2s`) while syncing sidebar dot and tmux tree. |
 
 ## 5. Layout Principles
 

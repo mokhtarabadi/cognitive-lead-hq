@@ -10,6 +10,15 @@
   var STREAM_THOUGHT_TAIL_CHARS = 8192;
   var MAX_VOICE_SECONDS = 180;
   var MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+  var MAX_VOICE_MEDIA_TOTAL = 4;
+  var VOICE_IDB_NAME = "bv_voice_drafts_v1";
+  var VOICE_IDB_STORE = "clips";
+  var VOICE_IDB_MAX_TOTAL_BYTES = 40 * 1024 * 1024;
+  var FONT_SCALE_KEY = "bv_font_scale_v1";
+  var FONT_SCALE_MIN = 0.85;
+  var FONT_SCALE_MAX = 1.35;
+  var FONT_SCALE_STEP = 0.05;
+  var FONT_SCALE_DEFAULT = 1.0;
   var VOICE_MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/mp4"];
   var THOUGHT_STORAGE_KEY = "bv_show_thoughts";
   var ACTIVE_SESSION_KEY = "bv_active_session";
@@ -80,6 +89,10 @@
   var toggleNotifyPreviewEl = document.getElementById("toggle-notify-preview");
   var btnNotifyTestEl = document.getElementById("btn-notify-test");
   var btnLogoutEl = document.getElementById("btn-logout");
+  var btnFontDecEl = document.getElementById("btn-font-dec");
+  var btnFontResetEl = document.getElementById("btn-font-reset");
+  var btnFontIncEl = document.getElementById("btn-font-inc");
+  var a11yStatusEl = document.getElementById("bv-a11y-status");
   var acpMetaBarEl = document.getElementById("acp-meta-bar");
 
   var sessionTabsEl = document.getElementById("session-tabs");
@@ -102,6 +115,10 @@
   var voiceTimerEl = document.getElementById("voice-timer");
   var voicePreviewAudioEl = document.getElementById("voice-preview-audio");
   var voiceMetaEl = document.getElementById("voice-meta");
+  var voiceClipsListEl = document.getElementById("voice-clips-list");
+  var btnVoiceAddEl = document.getElementById("btn-voice-add");
+  var btnVoiceDownloadEl = document.getElementById("btn-voice-download");
+  var voiceCountBadgeEl = document.getElementById("voice-count-badge");
   var btnVoiceStopEl = document.getElementById("btn-voice-stop");
   var btnVoiceCancelEl = document.getElementById("btn-voice-cancel");
   var btnVoiceDeleteEl = document.getElementById("btn-voice-delete");
@@ -220,6 +237,13 @@
   var voiceTimerInterval = null;
   var voiceAutoStopped = false;
   var pendingVoiceClip = null;
+  var sessionDraftVoiceClips = new Map();
+  var sessionDraftAttachments = new Map();
+  var hydratedVoiceSessions = new Set();
+  var sessionSwitchGen = 0;
+  var voiceClipSeq = 0;
+  var currentFontScale = FONT_SCALE_DEFAULT;
+  var voiceIdbPromise = null;
 
   function safeGet(key) {
     try {
@@ -1012,7 +1036,7 @@
   function showLogin() {
     authenticated = false;
     closeSse();
-    clearVoiceState();
+    clearAllVoiceDrafts();
     focusEnteredByFullscreen = false;
     applyFocusMode(false, { ephemeral: true });
     exitBrowserFullscreen();
@@ -2472,6 +2496,9 @@
       chip.appendChild(rm);
       pasteChipsEl.appendChild(chip);
     });
+    if (typeof renderVoiceTray === "function") {
+      renderVoiceTray();
+    }
   }
 
   function renderSessionState(data) {
@@ -2866,14 +2893,23 @@
   function selectSession(sessionId) {
     if (activeSessionId !== sessionId) {
       saveDraft(activeSessionId);
-      pendingAttachments = [];
-      clearVoiceState();
+      if (activeSessionId) {
+        sessionDraftAttachments.set(activeSessionId, pendingAttachments.slice());
+      }
+      clearVoiceState({ keepPreview: true });
+      pauseVoicePreviewAudio();
+      pendingAttachments = (sessionDraftAttachments.get(sessionId) || []).slice();
+      renderPasteChips();
     }
     var reqSeq = ++selectSeq;
+    var hydrationGen = ++sessionSwitchGen;
     cancelSessionPin();
     userPinnedToBottom = true;
     activeSessionId = sessionId;
     safeSet(ACTIVE_SESSION_KEY, sessionId);
+    syncLegacyPendingVoiceClip(sessionId);
+    renderVoiceTray();
+    hydrateSessionVoiceDrafts(sessionId, hydrationGen);
     hideSlashMenu();
     hidePhrasesMenu();
     closeNotifyPopover();
@@ -3006,6 +3042,8 @@
         }
         delete inFlightSessions[sessionId];
         clearDraft(sessionId);
+        deleteSessionVoiceDrafts(sessionId);
+        sessionDraftAttachments.delete(sessionId);
         sessions = sessions.filter(function (s) { return s.session_id !== sessionId; });
         if (activeSessionId === sessionId) {
           activeSessionId = sessions.length ? sessions[0].session_id : null;
@@ -3043,14 +3081,15 @@
     var originalDraft = chatInputEl.value;
     var originalPastes = pendingPastes.slice();
     var originalAttachments = pendingAttachments.slice();
-    var originalVoiceClip = pendingVoiceClip;
+    var originalVoiceClips = getSessionVoiceClips(activeSessionId).slice();
+    var originalVoiceClip = originalVoiceClips.length ? originalVoiceClips[0] : pendingVoiceClip;
     var originalComments = pendingComments.slice();
     var text = originalDraft;
-    if (!text.trim() && !originalPastes.length && !originalAttachments.length && !originalVoiceClip && !originalComments.length) return;
+    if (!text.trim() && !originalPastes.length && !originalAttachments.length && !originalVoiceClips.length && !originalComments.length) return;
     if (originalComments.length) {
       text = formatReviewCommentsMarkdown(originalComments, text);
     }
-    if (originalVoiceClip && originalAttachments.length + 1 > 4) {
+    if (originalAttachments.length + originalVoiceClips.length > MAX_VOICE_MEDIA_TOTAL) {
       showMediaError("Maximum of 4 media attachments per prompt.");
       return;
     }
@@ -3118,15 +3157,23 @@
           renderPasteChips();
           renderReviewCommentsTray();
         }
-        if (originalVoiceClip) {
-          pendingVoiceClip = originalVoiceClip;
-          voiceState = "preview";
-          renderVoiceTray("Send failed. Listen, delete, or retry.");
+        if (originalVoiceClips.length && activeSessionId === targetSessionId) {
+          syncLegacyPendingVoiceClip(targetSessionId);
+          if (voiceState !== "recording" && voiceState !== "requesting") {
+            voiceState = "preview";
+          }
+          renderVoiceTray(
+            "Send failed — your " +
+              originalVoiceClips.length +
+              " voice clip(s) are still saved. Retry or Download."
+          );
+          announceA11y("Send failed. Queued voice clips preserved.");
         }
         feedErrorEl.hidden = false;
         feedErrorTextEl.textContent = errMsg;
       }
 
+      var sentClipIds = originalVoiceClips.map(function (c) { return c.id; });
       fetchWithTimeout("/api/sessions/" + encodeURIComponent(targetSessionId) + "/prompt", {
         method: "POST",
         credentials: "same-origin",
@@ -3140,21 +3187,25 @@
             restoreUnsentDraft(res.data.error || "Request failed");
             return;
           }
-          // Only clear saved draft and revoke voice preview URL after 202 Accepted.
+          // Only clear saved draft and revoke sent voice clip URLs after 202 Accepted.
           clearDraft(targetSessionId);
           clearReviewCommentsStorage(targetSessionId);
-          if (originalVoiceClip) {
-            revokeVoiceClipUrl(originalVoiceClip);
-            // Only clear live tray state when this clip is still the active tray clip (prevents clobbering another tab's recording).
-            if (pendingVoiceClip === originalVoiceClip) {
-              pendingVoiceClip = null;
-              if (voicePreviewAudioEl) {
+          sessionDraftAttachments.delete(targetSessionId);
+          if (sentClipIds.length) {
+            removeSentVoiceClips(targetSessionId, sentClipIds);
+            if (activeSessionId === targetSessionId) {
+              var remainingClips = getSessionVoiceClips(targetSessionId);
+              syncLegacyPendingVoiceClip(targetSessionId);
+              if (!remainingClips.length && voicePreviewAudioEl) {
                 voicePreviewAudioEl.src = "";
                 if (typeof voicePreviewAudioEl.removeAttribute === "function") {
                   voicePreviewAudioEl.removeAttribute("src");
                 }
               }
-              voiceState = "idle";
+              // Only drop back to idle if we are not actively recording another clip.
+              if (voiceState !== "recording" && voiceState !== "requesting") {
+                voiceState = remainingClips.length ? "preview" : "idle";
+              }
               renderVoiceTray();
             }
           }
@@ -3188,20 +3239,32 @@
         });
     }
 
-    if (originalVoiceClip) {
+    if (originalVoiceClips.length) {
       voiceState = "sending";
-      renderVoiceTray("Converting & sending voice...");
-      readBlobAsBase64(originalVoiceClip.blob)
-        .then(function (b64) {
-          if (!authenticated || activeSessionId !== targetSessionId) return;
-          baseAttachments.push({
-            id: originalVoiceClip.id,
-            kind: "audio",
-            name: originalVoiceClip.name,
-            mime_type: originalVoiceClip.mime_type,
-            data_b64: b64,
-            bytes: originalVoiceClip.bytes,
-            transcode: true,
+      renderVoiceTray(
+        originalVoiceClips.length > 1
+          ? "Converting & sending " + originalVoiceClips.length + " voice clips..."
+          : "Converting & sending voice..."
+      );
+      Promise.all(
+        originalVoiceClips.map(function (clip) {
+          return readBlobAsBase64(clip.blob).then(function (b64) {
+            return {
+              id: clip.id,
+              kind: "audio",
+              name: clip.name || clip.filename,
+              mime_type: clip.mime_type || clip.mimeType,
+              data_b64: b64,
+              bytes: clip.bytes,
+              transcode: true,
+            };
+          });
+        })
+      )
+        .then(function (encodedClips) {
+          if (!authenticated) return;
+          encodedClips.forEach(function (att) {
+            baseAttachments.push(att);
           });
           dispatchPrompt(baseAttachments);
         })
@@ -3252,7 +3315,7 @@
       showMediaError("Active ACP model does not support audio attachments.");
       return;
     }
-    if (pendingAttachments.length >= 4) {
+    if (getTotalQueuedMedia(activeSessionId) >= MAX_VOICE_MEDIA_TOTAL) {
       showMediaError("Maximum of 4 media attachments per prompt.");
       return;
     }
@@ -3340,12 +3403,479 @@
     clip.url = "";
   }
 
-  /** Synchronize the inline #voice-tray UI and composer buttons with voiceState. */
+  /** Clamp and round a chat typography zoom multiplier into [0.85, 1.35]. */
+  function normalizeFontScale(raw) {
+    var num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) {
+      return FONT_SCALE_DEFAULT;
+    }
+    var clamped = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, num));
+    return Math.round(clamped * 100) / 100;
+  }
+
+  /** Announce a transient accessibility status message via #bv-a11y-status. */
+  function announceA11y(text) {
+    if (!a11yStatusEl) return;
+    a11yStatusEl.textContent = "";
+    a11yStatusEl.textContent = String(text || "");
+  }
+
+  /** Apply and optionally persist the Brain Chat typography zoom factor. */
+  function applyFontScale(scale, opts) {
+    var normalized = normalizeFontScale(scale);
+    currentFontScale = normalized;
+    if (document && document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === "function") {
+      document.documentElement.style.setProperty("--bv-font-scale", String(normalized));
+    }
+    var pct = Math.round(normalized * 100) + "%";
+    if (btnFontResetEl) btnFontResetEl.textContent = pct;
+    if (btnFontDecEl) btnFontDecEl.disabled = normalized <= FONT_SCALE_MIN;
+    if (btnFontIncEl) btnFontIncEl.disabled = normalized >= FONT_SCALE_MAX;
+    if (!(opts && opts.skipPersist)) {
+      safeSet(FONT_SCALE_KEY, String(normalized));
+      announceA11y("Chat text size " + pct);
+    }
+  }
+
+  /** Return the normalized draft voice clip list for a session ID (always an Array). */
+  function getSessionVoiceClips(sessionId) {
+    if (!sessionId) return [];
+    var list = sessionDraftVoiceClips.get(sessionId);
+    return Array.isArray(list) ? list : [];
+  }
+
+  /** Return the combined queued media count (voice clips + file attachments) for a session. */
+  function getTotalQueuedMedia(sessionId) {
+    var attCount = sessionId === activeSessionId
+      ? pendingAttachments.length
+      : (sessionDraftAttachments.get(sessionId) || []).length;
+    return getSessionVoiceClips(sessionId).length + attCount;
+  }
+
+  /** Keep the legacy single-clip pointer synced with the first queued clip of the active session. */
+  function syncLegacyPendingVoiceClip(sessionId) {
+    var clips = getSessionVoiceClips(sessionId);
+    pendingVoiceClip = clips.length ? clips[0] : null;
+  }
+
+  /** Map a normalized audio MIME type to a clean download extension without a leading dot. */
+  function voiceExtFromMime(mimeType) {
+    var m = String(mimeType || "").toLowerCase();
+    if (m.indexOf("audio/ogg") === 0) return "ogg";
+    if (m.indexOf("audio/mp4") === 0 || m.indexOf("audio/x-m4a") === 0) return "m4a";
+    if (m.indexOf("audio/mpeg") === 0 || m.indexOf("audio/mp3") === 0) return "mp3";
+    if (m.indexOf("audio/wav") === 0) return "wav";
+    return "webm";
+  }
+
+  /** Build a sanitized UTC download filename: brain-voice-YYYYMMDD-HHMMSS-<N>.<ext>. */
+  function buildVoiceFilename(createdAtMs, indexNum, ext) {
+    var ms = Number(createdAtMs);
+    if (!Number.isFinite(ms)) {
+      ms = Date && typeof Date.now === "function" ? Date.now() : 0;
+    }
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    var datePart;
+    var timePart;
+    if (typeof Date === "function") {
+      var d = new Date(ms);
+      datePart = d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate());
+      timePart = pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds());
+    } else {
+      // Fallback for test sandboxes where Date is stubbed as { now() } instead of a constructor.
+      var totalSec = Math.max(0, Math.floor(ms / 1000));
+      var daySec = totalSec % 86400;
+      var z = Math.floor(totalSec / 86400) + 719468;
+      var era = Math.floor(z / 146097);
+      var doe = z - era * 146097;
+      var yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+      var y = yoe + era * 400;
+      var doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+      var mp = Math.floor((5 * doy + 2) / 153);
+      var day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+      var month = mp + (mp < 10 ? 3 : -9);
+      y += month <= 2 ? 1 : 0;
+      datePart = String(y) + pad2(month) + pad2(day);
+      timePart = pad2(Math.floor(daySec / 3600)) + pad2(Math.floor((daySec % 3600) / 60)) + pad2(daySec % 60);
+    }
+    var idx = Math.max(1, Math.floor(Number(indexNum) || 1));
+    var safeExt = String(ext || "webm").toLowerCase().replace(/[^a-z0-9]/g, "") || "webm";
+    return "brain-voice-" + datePart + "-" + timePart + "-" + idx + "." + safeExt;
+  }
+
+  /** Trigger a browser-local file download for a queued voice clip blob URL. */
+  function downloadVoiceClip(clip) {
+    if (!clip || !clip.url) return;
+    var anchor = document.createElement("a");
+    anchor.href = clip.url;
+    anchor.download = clip.filename || buildVoiceFilename(clip.createdAt || Date.now(), 1, clip.ext || "webm");
+    anchor.rel = "noopener";
+    if (anchor.style) anchor.style.display = "none";
+    if (document.body && typeof document.body.appendChild === "function") {
+      document.body.appendChild(anchor);
+    }
+    if (typeof anchor.click === "function") {
+      anchor.click();
+    }
+    if (anchor.parentNode && typeof anchor.parentNode.removeChild === "function") {
+      anchor.parentNode.removeChild(anchor);
+    }
+    announceA11y("Downloaded " + anchor.download);
+  }
+
+  /** Pause the legacy preview audio element and any rendered multi-clip audio players without revoking blob URLs. */
+  function pauseVoicePreviewAudio() {
+    if (voicePreviewAudioEl) {
+      try {
+        if (typeof voicePreviewAudioEl.pause === "function") voicePreviewAudioEl.pause();
+      } catch (err) {
+        // Ignore media pause errors.
+      }
+    }
+    if (voiceClipsListEl) {
+      var listAudios = [];
+      if (typeof voiceClipsListEl.querySelectorAll === "function") {
+        listAudios = Array.prototype.slice.call(voiceClipsListEl.querySelectorAll("audio"));
+      }
+      if (!listAudios.length && Array.isArray(voiceClipsListEl.children)) {
+        voiceClipsListEl.children.forEach(function (row) {
+          if (row && Array.isArray(row.children)) {
+            row.children.forEach(function (child) {
+              if (child && String(child.tagName || "").toUpperCase() === "AUDIO") {
+                listAudios.push(child);
+              }
+            });
+          }
+        });
+      }
+      listAudios.forEach(function (audioEl) {
+        try {
+          if (audioEl && typeof audioEl.pause === "function") audioEl.pause();
+        } catch (err) {
+          // Ignore media pause errors.
+        }
+      });
+    }
+  }
+
+  /** Feature-detect IndexedDB availability safely across browser and Node vm environments. */
+  function hasVoiceIdb() {
+    try {
+      return typeof window !== "undefined" && Boolean(window.indexedDB && typeof window.indexedDB.open === "function");
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /** Open (or lazily create) the bv_voice_drafts_v1 IndexedDB database, failing soft to null. */
+  function openVoiceDraftDb() {
+    if (!hasVoiceIdb()) return Promise.resolve(null);
+    if (voiceIdbPromise) return voiceIdbPromise;
+    voiceIdbPromise = new Promise(function (resolve) {
+      try {
+        var req = window.indexedDB.open(VOICE_IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (db && !db.objectStoreNames.contains(VOICE_IDB_STORE)) {
+            var store = db.createObjectStore(VOICE_IDB_STORE, { keyPath: "id" });
+            if (store && typeof store.createIndex === "function") {
+              store.createIndex("sessionId", "sessionId", { unique: false });
+            }
+          }
+        };
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      } catch (err) {
+        resolve(null);
+      }
+    });
+    return voiceIdbPromise;
+  }
+
+  /** Persist one voice clip draft in IndexedDB when under the 40 MiB total budget. */
+  function idbPutVoiceClip(clip) {
+    if (!clip || !clip.id || !clip.sessionId || !clip.blob) return Promise.resolve(false);
+    return openVoiceDraftDb().then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction([VOICE_IDB_STORE], "readwrite");
+          var store = tx.objectStore(VOICE_IDB_STORE);
+          var getAllReq = store.getAll ? store.getAll() : null;
+          function writeRecord(existingBytes) {
+            if (existingBytes + (clip.bytes || 0) > VOICE_IDB_MAX_TOTAL_BYTES) {
+              announceA11y("Voice draft storage limit reached; keeping clip in memory for this tab.");
+              resolve(false);
+              return;
+            }
+            var rec = {
+              id: clip.id,
+              sessionId: clip.sessionId,
+              blob: clip.blob,
+              mimeType: clip.mimeType || clip.mime_type || "audio/webm",
+              ext: clip.ext || "webm",
+              bytes: clip.bytes || 0,
+              durationSec: clip.durationSec || 1,
+              createdAt: clip.createdAt || Date.now(),
+              filename: clip.filename || clip.name,
+            };
+            var putReq = store.put(rec);
+            putReq.onsuccess = function () { resolve(true); };
+            putReq.onerror = function () { resolve(false); };
+          }
+          if (getAllReq) {
+            getAllReq.onsuccess = function () {
+              var all = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+              var total = all.reduce(function (acc, item) { return acc + (Number(item && item.bytes) || 0); }, 0);
+              writeRecord(total);
+            };
+            getAllReq.onerror = function () { writeRecord(0); };
+          } else {
+            writeRecord(0);
+          }
+        } catch (err) {
+          resolve(false);
+        }
+      });
+    });
+  }
+
+  /** Delete one persisted voice clip draft by ID from IndexedDB. */
+  function idbDeleteVoiceClip(clipId) {
+    if (!clipId) return Promise.resolve();
+    return openVoiceDraftDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction([VOICE_IDB_STORE], "readwrite");
+          var req = tx.objectStore(VOICE_IDB_STORE).delete(clipId);
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { resolve(); };
+        } catch (err) {
+          resolve();
+        }
+      });
+    });
+  }
+
+  /** Delete all persisted voice clip drafts belonging to one session. */
+  function idbDeleteSessionVoiceClips(sessionId) {
+    if (!sessionId) return Promise.resolve();
+    return openVoiceDraftDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction([VOICE_IDB_STORE], "readwrite");
+          var store = tx.objectStore(VOICE_IDB_STORE);
+          var req = store.getAll ? store.getAll() : null;
+          if (!req) { resolve(); return; }
+          req.onsuccess = function () {
+            var rows = Array.isArray(req.result) ? req.result : [];
+            rows.forEach(function (r) {
+              if (r && r.sessionId === sessionId && r.id) {
+                store.delete(r.id);
+              }
+            });
+            resolve();
+          };
+          req.onerror = function () { resolve(); };
+        } catch (err) {
+          resolve();
+        }
+      });
+    });
+  }
+
+  /** Clear every persisted voice clip draft across all sessions (used on logout). */
+  function idbClearAllVoiceClips() {
+    return openVoiceDraftDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction([VOICE_IDB_STORE], "readwrite");
+          var req = tx.objectStore(VOICE_IDB_STORE).clear();
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { resolve(); };
+        } catch (err) {
+          resolve();
+        }
+      });
+    });
+  }
+
+  /** Load persisted voice clip drafts for a single session from IndexedDB. */
+  function idbLoadSessionVoiceClips(sessionId) {
+    if (!sessionId) return Promise.resolve([]);
+    return openVoiceDraftDb().then(function (db) {
+      if (!db) return [];
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction([VOICE_IDB_STORE], "readonly");
+          var store = tx.objectStore(VOICE_IDB_STORE);
+          var req = store.getAll ? store.getAll() : null;
+          if (!req) { resolve([]); return; }
+          req.onsuccess = function () {
+            var rows = Array.isArray(req.result) ? req.result : [];
+            resolve(rows.filter(function (r) { return r && r.sessionId === sessionId && r.blob; }));
+          };
+          req.onerror = function () { resolve([]); };
+        } catch (err) {
+          resolve([]);
+        }
+      });
+    });
+  }
+
+  /** Asynchronously hydrate one session's voice drafts from IndexedDB, guarded against session switch races. */
+  function hydrateSessionVoiceDrafts(sessionId, gen) {
+    if (!sessionId || hydratedVoiceSessions.has(sessionId) || !hasVoiceIdb()) return;
+    idbLoadSessionVoiceClips(sessionId).then(function (rows) {
+      if (gen !== sessionSwitchGen || activeSessionId !== sessionId) return;
+      hydratedVoiceSessions.add(sessionId);
+      if (!rows.length) return;
+      var current = getSessionVoiceClips(sessionId).slice();
+      var existingIds = new Set(current.map(function (c) { return c.id; }));
+      var added = 0;
+      rows.forEach(function (rec) {
+        if (!rec || !rec.id || existingIds.has(rec.id)) return;
+        var url =
+          typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(rec.blob)
+            : "";
+        var mimeType = rec.mimeType || "audio/webm";
+        var ext = rec.ext || voiceExtFromMime(mimeType);
+        current.push({
+          id: rec.id,
+          sessionId: sessionId,
+          blob: rec.blob,
+          url: url,
+          mimeType: mimeType,
+          mime_type: mimeType,
+          ext: ext,
+          bytes: rec.bytes || rec.blob.size || 0,
+          durationSec: rec.durationSec || 1,
+          createdAt: rec.createdAt || Date.now(),
+          filename: rec.filename || buildVoiceFilename(rec.createdAt || Date.now(), current.length + 1, ext),
+          name: rec.filename || buildVoiceFilename(rec.createdAt || Date.now(), current.length + 1, ext),
+        });
+        added += 1;
+      });
+      if (added > 0) {
+        sessionDraftVoiceClips.set(sessionId, current);
+        syncLegacyPendingVoiceClip(sessionId);
+        renderVoiceTray();
+      }
+    });
+  }
+
+  /** Remove one queued voice clip by ID, revoke its blob URL, and delete from IndexedDB. */
+  function removeVoiceClipById(sessionId, clipId) {
+    var list = getSessionVoiceClips(sessionId);
+    var next = [];
+    list.forEach(function (c) {
+      if (c.id === clipId) {
+        revokeVoiceClipUrl(c);
+      } else {
+        next.push(c);
+      }
+    });
+    if (next.length) {
+      sessionDraftVoiceClips.set(sessionId, next);
+    } else {
+      sessionDraftVoiceClips.delete(sessionId);
+    }
+    idbDeleteVoiceClip(clipId);
+    if (sessionId === activeSessionId) {
+      syncLegacyPendingVoiceClip(sessionId);
+      if (!next.length) {
+        if (voicePreviewAudioEl) {
+          pauseVoicePreviewAudio();
+          voicePreviewAudioEl.src = "";
+          if (typeof voicePreviewAudioEl.removeAttribute === "function") {
+            voicePreviewAudioEl.removeAttribute("src");
+          }
+        }
+        if (voiceState !== "recording" && voiceState !== "requesting") voiceState = "idle";
+      } else if (voiceState !== "recording" && voiceState !== "requesting") {
+        voiceState = "preview";
+      }
+      renderVoiceTray();
+    }
+  }
+
+  /** Remove only sent clip IDs after 202 Accepted without disturbing newer recordings. */
+  function removeSentVoiceClips(sessionId, sentIds) {
+    var idSet = new Set(sentIds || []);
+    var list = getSessionVoiceClips(sessionId);
+    var remaining = [];
+    list.forEach(function (c) {
+      if (idSet.has(c.id)) {
+        revokeVoiceClipUrl(c);
+        idbDeleteVoiceClip(c.id);
+      } else {
+        remaining.push(c);
+      }
+    });
+    if (remaining.length) {
+      sessionDraftVoiceClips.set(sessionId, remaining);
+    } else {
+      sessionDraftVoiceClips.delete(sessionId);
+    }
+  }
+
+  /** Revoke all blob URLs and drop all draft clips for a single session. */
+  function deleteSessionVoiceDrafts(sessionId) {
+    getSessionVoiceClips(sessionId).forEach(revokeVoiceClipUrl);
+    sessionDraftVoiceClips.delete(sessionId);
+    hydratedVoiceSessions.delete(sessionId);
+    idbDeleteSessionVoiceClips(sessionId);
+    if (sessionId === activeSessionId) {
+      syncLegacyPendingVoiceClip(sessionId);
+    }
+  }
+
+  /** Revoke all blob URLs across every session and wipe IndexedDB (logout / auth expiry). */
+  function clearAllVoiceDrafts() {
+    clearVoiceState({ keepPreview: true });
+    sessionDraftVoiceClips.forEach(function (clips) {
+      (clips || []).forEach(revokeVoiceClipUrl);
+    });
+    sessionDraftVoiceClips.clear();
+    sessionDraftAttachments.clear();
+    hydratedVoiceSessions.clear();
+    pendingVoiceClip = null;
+    if (voicePreviewAudioEl) {
+      pauseVoicePreviewAudio();
+      voicePreviewAudioEl.src = "";
+      if (typeof voicePreviewAudioEl.removeAttribute === "function") {
+        voicePreviewAudioEl.removeAttribute("src");
+      }
+    }
+    voiceState = "idle";
+    renderVoiceTray();
+    idbClearAllVoiceClips();
+  }
+
+  /** Synchronize the inline #voice-tray UI, legacy preview element, and multi-clip list with voiceState. */
   function renderVoiceTray(statusOverride) {
     var sessionBusy = Boolean(activeSessionId && inFlightSessions[activeSessionId]);
+    var clips = getSessionVoiceClips(activeSessionId);
+    var totalMedia = getTotalQueuedMedia(activeSessionId);
+    var isRec = voiceState === "recording";
+    var isReq = voiceState === "requesting";
+    var isSend = voiceState === "sending";
+    if (!isRec && !isReq && !isSend) {
+      voiceState = clips.length ? "preview" : "idle";
+    }
+    var isPrev = voiceState === "preview";
+
+    if (voiceCountBadgeEl) {
+      voiceCountBadgeEl.hidden = clips.length === 0;
+      voiceCountBadgeEl.textContent = String(clips.length);
+    }
     if (btnRecordVoiceEl) {
-      btnRecordVoiceEl.classList.toggle("is-active", voiceState === "recording" || voiceState === "requesting");
-      btnRecordVoiceEl.disabled = voiceState === "requesting" || voiceState === "recording" || voiceState === "sending";
+      btnRecordVoiceEl.classList.toggle("is-active", isRec || isReq);
+      btnRecordVoiceEl.disabled = isReq || isRec || isSend || totalMedia >= MAX_VOICE_MEDIA_TOTAL;
     }
     setBusy(sessionBusy);
     if (!voiceTrayEl) return;
@@ -3359,6 +3889,12 @@
       if (voiceTimerEl) voiceTimerEl.hidden = true;
       if (voicePreviewAudioEl) voicePreviewAudioEl.hidden = true;
       if (voiceMetaEl) voiceMetaEl.hidden = true;
+      if (voiceClipsListEl) {
+        voiceClipsListEl.hidden = true;
+        if (typeof voiceClipsListEl.replaceChildren === "function") voiceClipsListEl.replaceChildren();
+      }
+      if (btnVoiceAddEl) btnVoiceAddEl.hidden = true;
+      if (btnVoiceDownloadEl) btnVoiceDownloadEl.hidden = true;
       if (btnVoiceStopEl) btnVoiceStopEl.hidden = true;
       if (btnVoiceCancelEl) btnVoiceCancelEl.hidden = true;
       if (btnVoiceDeleteEl) btnVoiceDeleteEl.hidden = true;
@@ -3367,12 +3903,15 @@
     }
 
     voiceTrayEl.hidden = false;
-    var isRec = voiceState === "recording";
-    var isReq = voiceState === "requesting";
-    var isPrev = voiceState === "preview";
-    var isSend = voiceState === "sending";
     voiceTrayEl.classList.toggle("is-recording", isRec || isReq);
     voiceTrayEl.classList.toggle("is-preview", isPrev || isSend);
+
+    var legacyClip =
+      pendingVoiceClip && (!pendingVoiceClip.sessionId || pendingVoiceClip.sessionId === activeSessionId)
+        ? pendingVoiceClip
+        : null;
+    var singleClip = clips.length === 1 ? clips[0] : (clips.length === 0 ? legacyClip : null);
+    var multiMode = clips.length >= 2;
 
     if (voiceRecDotEl) voiceRecDotEl.hidden = !isRec;
     if (voiceStatusEl) {
@@ -3381,9 +3920,15 @@
       } else if (isReq) {
         voiceStatusEl.textContent = "Requesting microphone...";
       } else if (isRec) {
-        voiceStatusEl.textContent = "Recording voice...";
+        voiceStatusEl.textContent = clips.length > 0
+          ? "Recording clip " + (clips.length + 1) + " of " + MAX_VOICE_MEDIA_TOTAL + "..."
+          : "Recording voice...";
       } else if (isSend) {
-        voiceStatusEl.textContent = "Converting & sending voice...";
+        voiceStatusEl.textContent = clips.length > 1
+          ? "Converting & sending " + clips.length + " voice clips..."
+          : "Converting & sending voice...";
+      } else if (multiMode) {
+        voiceStatusEl.textContent = clips.length + " voice clips ready";
       } else {
         voiceStatusEl.textContent = "Voice ready";
       }
@@ -3395,16 +3940,81 @@
       }
     }
     if (voicePreviewAudioEl) {
-      voicePreviewAudioEl.hidden = !(isPrev || isSend) || !pendingVoiceClip;
-      if ((isPrev || isSend) && pendingVoiceClip && pendingVoiceClip.url && voicePreviewAudioEl.src !== pendingVoiceClip.url) {
-        voicePreviewAudioEl.src = pendingVoiceClip.url;
+      var showSinglePreview = (isPrev || isSend) && !multiMode && Boolean(singleClip);
+      voicePreviewAudioEl.hidden = !showSinglePreview;
+      if (showSinglePreview && singleClip.url && voicePreviewAudioEl.src !== singleClip.url) {
+        voicePreviewAudioEl.src = singleClip.url;
       }
     }
     if (voiceMetaEl) {
-      voiceMetaEl.hidden = !(isPrev || isSend) || !pendingVoiceClip;
-      if ((isPrev || isSend) && pendingVoiceClip) {
-        voiceMetaEl.textContent = formatVoiceDuration(pendingVoiceClip.durationSec) + " · " + formatBytes(pendingVoiceClip.bytes);
+      var showSingleMeta = (isPrev || isSend) && !multiMode && Boolean(singleClip);
+      voiceMetaEl.hidden = !showSingleMeta;
+      if (showSingleMeta) {
+        voiceMetaEl.textContent = formatVoiceDuration(singleClip.durationSec) + " · " + formatBytes(singleClip.bytes);
       }
+    }
+    if (voiceClipsListEl) {
+      var showMulti = (isPrev || isSend) && multiMode;
+      voiceClipsListEl.hidden = !showMulti;
+      if (typeof voiceClipsListEl.replaceChildren === "function") {
+        voiceClipsListEl.replaceChildren();
+        if (showMulti) {
+          clips.forEach(function (clip, idx) {
+            var row = document.createElement("div");
+            row.className = "voice-clip-row";
+            row.setAttribute("role", "listitem");
+
+            var hdr = document.createElement("div");
+            hdr.className = "voice-clip-header";
+            var meta = document.createElement("span");
+            meta.className = "voice-clip-meta";
+            meta.textContent =
+              "#" + (idx + 1) + " · " + (clip.filename || clip.name || "voice") +
+              " · " + formatVoiceDuration(clip.durationSec) + " · " + formatBytes(clip.bytes);
+            hdr.appendChild(meta);
+
+            var acts = document.createElement("div");
+            acts.className = "voice-clip-actions";
+            var dlBtn = document.createElement("button");
+            dlBtn.type = "button";
+            dlBtn.className = "btn btn-sm header-btn";
+            dlBtn.textContent = "Download";
+            dlBtn.setAttribute("aria-label", "Download " + (clip.filename || "voice clip"));
+            dlBtn.addEventListener("click", function () {
+              downloadVoiceClip(clip);
+            });
+            var rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "btn btn-sm header-btn voice-delete-btn";
+            rmBtn.textContent = "Remove";
+            rmBtn.disabled = isSend;
+            rmBtn.setAttribute("aria-label", "Remove " + (clip.filename || "voice clip"));
+            rmBtn.addEventListener("click", function () {
+              removeVoiceClipById(activeSessionId, clip.id);
+            });
+            acts.appendChild(dlBtn);
+            acts.appendChild(rmBtn);
+            hdr.appendChild(acts);
+            row.appendChild(hdr);
+
+            var audioEl = document.createElement("audio");
+            audioEl.className = "voice-clip-audio";
+            audioEl.controls = true;
+            audioEl.preload = "metadata";
+            if (clip.url) audioEl.src = clip.url;
+            row.appendChild(audioEl);
+
+            voiceClipsListEl.appendChild(row);
+          });
+        }
+      }
+    }
+    if (btnVoiceAddEl) {
+      btnVoiceAddEl.hidden = !isPrev || totalMedia >= MAX_VOICE_MEDIA_TOTAL;
+      btnVoiceAddEl.disabled = totalMedia >= MAX_VOICE_MEDIA_TOTAL;
+    }
+    if (btnVoiceDownloadEl) {
+      btnVoiceDownloadEl.hidden = !((isPrev || isSend) && !multiMode && Boolean(singleClip));
     }
     if (btnVoiceStopEl) {
       btnVoiceStopEl.hidden = !isRec;
@@ -3417,10 +4027,12 @@
     if (btnVoiceDeleteEl) {
       btnVoiceDeleteEl.hidden = !(isPrev || isSend);
       btnVoiceDeleteEl.disabled = isSend;
+      btnVoiceDeleteEl.textContent = multiMode ? "Clear all (" + clips.length + ")" : "Delete";
     }
     if (btnVoiceSendEl) {
       btnVoiceSendEl.hidden = !(isPrev || isSend);
       btnVoiceSendEl.disabled = isSend || sessionBusy;
+      btnVoiceSendEl.textContent = multiMode ? "Send " + clips.length + " clips" : "Send voice";
     }
   }
 
@@ -3447,23 +4059,28 @@
     stopVoiceTracks();
     voiceChunks = [];
 
-    if (!(opts && opts.keepPreview) && pendingVoiceClip) {
+    if (!(opts && opts.keepPreview)) {
       if (voicePreviewAudioEl) {
-        try {
-          if (typeof voicePreviewAudioEl.pause === "function") voicePreviewAudioEl.pause();
-        } catch (err) {
-          // Ignore media pause errors.
-        }
+        pauseVoicePreviewAudio();
         voicePreviewAudioEl.src = "";
         if (typeof voicePreviewAudioEl.removeAttribute === "function") {
           voicePreviewAudioEl.removeAttribute("src");
         }
       }
-      revokeVoiceClipUrl(pendingVoiceClip);
+      if (activeSessionId) {
+        getSessionVoiceClips(activeSessionId).forEach(function (c) {
+          revokeVoiceClipUrl(c);
+          idbDeleteVoiceClip(c.id);
+        });
+        sessionDraftVoiceClips.delete(activeSessionId);
+      } else if (pendingVoiceClip) {
+        revokeVoiceClipUrl(pendingVoiceClip);
+      }
       pendingVoiceClip = null;
     }
 
-    voiceState = opts && opts.keepPreview && pendingVoiceClip ? "preview" : "idle";
+    var remaining = getSessionVoiceClips(activeSessionId);
+    voiceState = opts && opts.keepPreview && (remaining.length || pendingVoiceClip) ? "preview" : "idle";
     renderVoiceTray();
   }
 
@@ -3507,8 +4124,10 @@
     if (voiceState === "requesting" || voiceState === "recording" || voiceState === "sending") {
       return;
     }
-    if (pendingAttachments.length >= 4) {
-      showMediaError("Maximum of 4 media attachments per prompt.");
+    if (getTotalQueuedMedia(activeSessionId) >= MAX_VOICE_MEDIA_TOTAL) {
+      var msg = "Maximum 4 attachments/voice clips per message reached.";
+      showMediaError(msg);
+      announceA11y(msg);
       return;
     }
     var hasGetUserMedia = Boolean(
@@ -3525,7 +4144,10 @@
       return;
     }
 
-    clearVoiceState();
+    // Abort any active stream/recorder without wiping previously queued clips.
+    clearVoiceState({ keepPreview: true });
+    pauseVoicePreviewAudio();
+    var recordingSessionId = activeSessionId;
     var token = ++voiceCaptureToken;
     voiceState = "requesting";
     if (feedErrorEl) feedErrorEl.hidden = true;
@@ -3612,22 +4234,42 @@
               ? URL.createObjectURL(blob)
               : "";
           var durationSec = Math.max(1, voiceElapsedSec || Math.round((Date.now() - voiceStartedAt) / 1000));
-          var ts = Date.now().toString(36);
-          pendingVoiceClip = {
-            id: "audio-" + ts + "-" + (++pasteCounter),
+          var nowMs = Date.now();
+          var ts = nowMs.toString(36);
+          var ext = voiceExtFromMime(finalMime);
+          var existingClips = getSessionVoiceClips(recordingSessionId).slice();
+          var seq = ++voiceClipSeq;
+          var filename = buildVoiceFilename(nowMs, existingClips.length + 1, ext);
+          var newClip = {
+            id: "audio-" + ts + "-" + (++pasteCounter) + "-" + seq,
+            sessionId: recordingSessionId,
             blob: blob,
             url: previewUrl,
+            mimeType: finalMime,
             mime_type: finalMime,
+            ext: ext,
             bytes: blob.size,
             durationSec: durationSec,
-            name: "voice-" + ts + extensionForAudioMime(finalMime),
+            createdAt: nowMs,
+            filename: filename,
+            name: filename,
           };
-          voiceState = "preview";
-          renderVoiceTray(
-            voiceAutoStopped
-              ? "Max recording length reached (3:00). Listen, delete, or send."
-              : "Voice recording ready. Listen, delete, or send."
-          );
+          existingClips.push(newClip);
+          if (recordingSessionId) {
+            sessionDraftVoiceClips.set(recordingSessionId, existingClips);
+            hydratedVoiceSessions.add(recordingSessionId);
+            idbPutVoiceClip(newClip);
+          }
+          if (activeSessionId === recordingSessionId) {
+            syncLegacyPendingVoiceClip(recordingSessionId);
+            voiceState = "preview";
+            renderVoiceTray(
+              voiceAutoStopped
+                ? "Max recording length reached (3:00). Listen, delete, or send."
+                : "Voice recording ready. Listen, delete, or send."
+            );
+            announceA11y("Voice clip " + existingClips.length + " ready.");
+          }
         };
 
         voiceState = "recording";
@@ -3697,9 +4339,20 @@
       stopVoiceRecording(false);
     });
   }
+  if (btnVoiceAddEl) {
+    btnVoiceAddEl.addEventListener("click", function () {
+      startVoiceRecording();
+    });
+  }
+  if (btnVoiceDownloadEl) {
+    btnVoiceDownloadEl.addEventListener("click", function () {
+      var clips = getSessionVoiceClips(activeSessionId);
+      if (clips.length) downloadVoiceClip(clips[0]);
+    });
+  }
   if (btnVoiceCancelEl) {
     btnVoiceCancelEl.addEventListener("click", function () {
-      clearVoiceState();
+      clearVoiceState({ keepPreview: true });
     });
   }
   if (btnVoiceDeleteEl) {
@@ -3710,6 +4363,22 @@
   if (btnVoiceSendEl) {
     btnVoiceSendEl.addEventListener("click", function () {
       sendMessage();
+    });
+  }
+
+  if (btnFontDecEl) {
+    btnFontDecEl.addEventListener("click", function () {
+      applyFontScale(currentFontScale - FONT_SCALE_STEP);
+    });
+  }
+  if (btnFontResetEl) {
+    btnFontResetEl.addEventListener("click", function () {
+      applyFontScale(FONT_SCALE_DEFAULT);
+    });
+  }
+  if (btnFontIncEl) {
+    btnFontIncEl.addEventListener("click", function () {
+      applyFontScale(currentFontScale + FONT_SCALE_STEP);
     });
   }
 
@@ -3725,7 +4394,11 @@
 
   window.addEventListener("beforeunload", function () {
     saveDraft(activeSessionId);
-    clearVoiceState();
+    // Stop active mic stream and revoke ephemeral blob URLs while keeping IndexedDB drafts intact.
+    clearVoiceState({ keepPreview: true });
+    sessionDraftVoiceClips.forEach(function (clips) {
+      (clips || []).forEach(revokeVoiceClipUrl);
+    });
   });
 
   chatInputEl.addEventListener("paste", function (evt) {
@@ -4769,6 +5442,9 @@
     initialTheme = "light";
   }
   applyTheme(initialTheme === "light" ? "light" : "dark");
+
+  var storedFontScale = safeGet(FONT_SCALE_KEY);
+  applyFontScale(storedFontScale !== null ? storedFontScale : FONT_SCALE_DEFAULT, { skipPersist: true });
 
   showThoughts = safeGet(THOUGHT_STORAGE_KEY) === "1";
   toggleThoughtsEl.checked = showThoughts;

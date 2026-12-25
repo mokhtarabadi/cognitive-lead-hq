@@ -256,9 +256,9 @@ assert.strictEqual(TTYD_CMD_INPUT, "0");
 assert.strictEqual(fontSizeForViewport({ width: 390, height: 844, coarse: false }), null);
 assert.strictEqual(fontSizeForViewport({ width: 1920, height: 1080, coarse: false }), null);
 
-// 2. Phone portrait gets 12px, phone landscape gets 14px.
-assert.strictEqual(fontSizeForViewport({ width: 390, height: 844, coarse: true }), 12);
-assert.strictEqual(fontSizeForViewport({ width: 844, height: 390, coarse: true }), 14);
+// 2. Phone portrait gets 14px, phone landscape gets 15px.
+assert.strictEqual(fontSizeForViewport({ width: 390, height: 844, coarse: true }), 14);
+assert.strictEqual(fontSizeForViewport({ width: 844, height: 390, coarse: true }), 15);
 
 // 3. Tablet-class coarse viewports (short side over 520) stay untouched.
 assert.strictEqual(fontSizeForViewport({ width: 820, height: 1180, coarse: true }), null);
@@ -269,23 +269,23 @@ assert.strictEqual(fontSizeForViewport({ width: 0, height: 844, coarse: true }),
 assert.strictEqual(fontSizeForViewport({ width: 390, coarse: true }), null);
 
 // 4b. Boundary, fuzz, and explicit screen-orientation override cases.
-assert.strictEqual(fontSizeForViewport({ width: 520, height: 800, coarse: true }), 12);
-assert.strictEqual(fontSizeForViewport({ width: 800, height: 520, coarse: true }), 14);
+assert.strictEqual(fontSizeForViewport({ width: 520, height: 800, coarse: true }), 14);
+assert.strictEqual(fontSizeForViewport({ width: 800, height: 520, coarse: true }), 15);
 assert.strictEqual(fontSizeForViewport({ width: 521, height: 800, coarse: true }), null);
-assert.strictEqual(fontSizeForViewport({ width: 400, height: 400, coarse: true }), 14);
+assert.strictEqual(fontSizeForViewport({ width: 400, height: 400, coarse: true }), 15);
 assert.strictEqual(fontSizeForViewport({ width: -390, height: 844, coarse: true }), null);
 assert.strictEqual(fontSizeForViewport({ width: NaN, height: 844, coarse: true }), null);
 assert.strictEqual(fontSizeForViewport({ width: Infinity, height: 844, coarse: true }), null);
 assert.strictEqual(fontSizeForViewport({ width: 390, height: 844, coarse: 1 }), null);
 assert.strictEqual(fontSizeForViewport({ width: 390, height: 844, coarse: "true" }), null);
-// Portrait phone with virtual keyboard open (innerHeight < innerWidth) stays 12px.
+// Portrait phone with virtual keyboard open (innerHeight < innerWidth) stays 14px.
 assert.strictEqual(
   fontSizeForViewport({ width: 390, height: 340, coarse: true, orientation: "portrait" }),
-  12,
+  14,
 );
 assert.strictEqual(
   fontSizeForViewport({ width: 340, height: 390, coarse: true, orientation: "landscape" }),
-  14,
+  15,
 );
 
 // 5. INPUT framing prepends the ttyd command byte and rejects empties.
@@ -558,10 +558,10 @@ async function main() {
   ctrlrBtn.dispatch("click", { preventDefault() {} });
   assert.deepStrictEqual(ws.sent, ["0\x1b", "0\x02d", "0\x12"]);
 
-  // Polling attaches to window.term, keeps portrait 12px despite 390 > 340, and shrinks host.
+  // Polling attaches to window.term, keeps portrait 14px despite 390 > 340, and shrinks host.
   phone.sandbox.term = phone.term;
   phone.intervals[0]();
-  assert.strictEqual(phone.term.options.fontSize, 12);
+  assert.strictEqual(phone.term.options.fontSize, 14);
   assert.ok(phone.hostEl.style.height.includes("calc(100dvh - 56px"));
   assert.ok(phone.getFitCalls() >= 1);
 
@@ -940,12 +940,22 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
     mobile_pos = html.index('<script id="web-shell-mobile">')
     filelinks_pos = html.index('<script id="web-shell-filelinks">')
     notify_pos = html.index('<script id="web-shell-notify">')
+    reconnect_pos = html.index('<script id="web-shell-reconnect">')
     head_end = html.index("</head>")
-    assert theme_pos < osc52_pos < sidebar_pos < mobile_pos < filelinks_pos < notify_pos < head_end
+    assert (
+        theme_pos
+        < osc52_pos
+        < sidebar_pos
+        < mobile_pos
+        < filelinks_pos
+        < notify_pos
+        < reconnect_pos
+        < head_end
+    )
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
-        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}\\n{notify_src}"
+        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}\\n{notify_src}\\n{reconnect_src}"
         in launcher
     )
     assert 're.search(r"</?script", pwa_head' in launcher
@@ -6680,4 +6690,405 @@ assert(ctrl);
     )
     assert res.returncode == 0, f"sidebar bell test failed: {res.stdout}\n{res.stderr}"
     assert "SIDEBAR_BELL_OK" in res.stdout
+
+
+def test_web_shell_reconnect_static_injection_and_filelinks_typography() -> None:
+    """Verify web-shell-reconnect.js hygiene, injection order, cache_key, and filelinks typography."""
+    reconnect_js = REPO_ROOT / "scripts" / "web-shell-reconnect.js"
+    filelinks_js = REPO_ROOT / "scripts" / "web-shell-filelinks.js"
+    shell_sh = REPO_ROOT / "scripts" / "web-shell.sh"
+    src = reconnect_js.read_text(encoding="utf-8")
+    assert "innerHTML" not in src
+    assert "</script" not in src.lower()
+    assert "clws_reload_guard_v1" in src
+    assert "web-shell-reconnect-banner" in src
+    assert "DESIGN.md" in src
+
+    sh_src = shell_sh.read_text(encoding="utf-8")
+    assert 'RECONNECT_JS="${SCRIPT_DIR}/web-shell-reconnect.js"' in sh_src
+    assert "{reconnect_src}" in sh_src
+    assert '<script id="web-shell-reconnect">' in sh_src
+
+    fl_src = filelinks_js.read_text(encoding="utf-8")
+    assert "font-size:14px" in fl_src
+    assert "font-size:13.5px" in fl_src
+    assert "font-size:13px" in fl_src
+
+
+def test_web_shell_reconnect_node_matrix() -> None:
+    """4-category Node matrix for two-tier reconnect controller and mobile user font override."""
+    reconnect_js = REPO_ROOT / "scripts" / "web-shell-reconnect.js"
+    mobile_js = REPO_ROOT / "scripts" / "web-shell-mobile.js"
+    node_script = r"""
+const assert = require("assert");
+const rc = require(process.argv[1]);
+const mob = require(process.argv[2]);
+
+// User font override bounds [10, 28]
+assert.strictEqual(mob.readUserFontOverride({ getItem: () => "18" }), 18);
+assert.strictEqual(mob.readUserFontOverride({ getItem: () => "9" }), null);
+assert.strictEqual(mob.readUserFontOverride({ getItem: () => "29" }), null);
+assert.strictEqual(mob.readUserFontOverride({ getItem: () => "bad" }), null);
+assert.strictEqual(mob.readUserFontOverride({ getItem: () => null }), null);
+
+// Exponential backoff schedule check (no jitter)
+assert.deepStrictEqual(
+  [1, 2, 3, 4, 5, 6].map((n) => rc.computeBackoffMs(n, false)),
+  [1000, 2000, 4000, 8000, 15000, 15000],
+);
+assert.strictEqual(rc.isTerminalWsUrl("wss://example.com/ws?arg=abc"), true);
+assert.strictEqual(rc.isTerminalWsUrl("wss://example.com/api/events"), false);
+
+function makeFakeTimers() {
+  let nextId = 1;
+  const tasks = new Map();
+  return {
+    setTimeout(fn, ms) {
+      const id = nextId++;
+      tasks.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) { tasks.delete(id); },
+    runAllMatching(ms) {
+      const due = Array.from(tasks.entries()).filter(([, t]) => ms === undefined || t.ms === ms);
+      due.forEach(([id, t]) => { tasks.delete(id); t.fn(); });
+    },
+    count() { return tasks.size; },
+  };
+}
+
+function makeStorage() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+  };
+}
+
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+
+(async () => {
+  // Happy: 1006 close -> 400ms grace -> GET /token 200 -> Tier 1 synthetic Enter -> new /ws open -> Reconnected
+  const timers = makeFakeTimers();
+  let enterDispatched = 0;
+  let reloads = 0;
+  const storage = makeStorage();
+  const win = {
+    term: {
+      fit() {},
+      textarea: { dispatchEvent(ev) { if (ev.type === "keydown" && ev.key === "Enter") enterDispatched += 1; } },
+    },
+  };
+  const ctrl = rc.createReconnectController({
+    window: win,
+    navigator: { onLine: true },
+    sessionStorage: storage,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    reload: () => { reloads += 1; },
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: true, status: 200 }),
+  });
+  const ws1 = { readyState: 1 };
+  ctrl.handleSocketCreate(ws1);
+  ctrl.handleSocketOpen(ws1);
+  ws1.readyState = 3;
+  ctrl.handleSocketClose(ws1);
+  timers.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(enterDispatched, 1, "Tier 1 dispatches Enter on token 200");
+  assert.strictEqual(reloads, 0, "Tier 1 avoids page reload when socket opens");
+
+  const ws2 = { readyState: 1 };
+  ctrl.handleSocketCreate(ws2);
+  ctrl.handleSocketOpen(ws2);
+  assert.strictEqual(ctrl.getState().state, "connected");
+  assert.strictEqual(ctrl.getState().reconnectedNotice, true);
+
+  // Concurrency/Race: stale close from ws1 must NOT disconnect live ws2
+  ctrl.handleSocketClose(ws1);
+  timers.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl.getState().state, "connected", "stale ws1 close ignored");
+
+  // Boundary: Tier 1 timeout triggers Tier 2 reload up to 3x in 60s; 4th pauses as failed
+  const timers2 = makeFakeTimers();
+  let reloads2 = 0;
+  const nowMs = 1000000;
+  const storage2 = makeStorage();
+  const ctrl2 = rc.createReconnectController({
+    window: { term: { textarea: { dispatchEvent() {} } } },
+    navigator: { onLine: true },
+    sessionStorage: storage2,
+    now: () => nowMs,
+    setTimeout: timers2.setTimeout,
+    clearTimeout: timers2.clearTimeout,
+    reload: () => { reloads2 += 1; },
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: true, status: 200 }),
+  });
+  const s = { readyState: 3 };
+  ctrl2.handleSocketCreate(s);
+  for (let i = 0; i < 4; i++) {
+    ctrl2.handleSocketClose(s);
+    timers2.runAllMatching(rc.GRACE_MS);
+    await flush();
+    timers2.runAllMatching(rc.TIER1_OPEN_WAIT_MS);
+  }
+  assert.strictEqual(reloads2, 3, "Tier 2 caps reloads at 3 per 60s");
+  assert.strictEqual(ctrl2.getState().state, "failed");
+
+  // Negative: 401 halts retries immediately as auth_required
+  const timers3 = makeFakeTimers();
+  const ctrl3 = rc.createReconnectController({
+    window: {},
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers3.setTimeout,
+    clearTimeout: timers3.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: false, status: 401 }),
+  });
+  const s3 = { readyState: 3 };
+  ctrl3.handleSocketCreate(s3);
+  ctrl3.handleSocketClose(s3);
+  timers3.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl3.getState().state, "auth_required");
+
+  // Negative: 502 backs off; beforeunload cancels timers cleanly
+  const timers4 = makeFakeTimers();
+  let calls4 = 0;
+  const ctrl4 = rc.createReconnectController({
+    window: {},
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers4.setTimeout,
+    clearTimeout: timers4.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => { calls4 += 1; return Promise.resolve({ ok: false, status: 502 }); },
+  });
+  const s4 = { readyState: 3 };
+  ctrl4.handleSocketCreate(s4);
+  ctrl4.handleSocketClose(s4);
+  timers4.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl4.getState().state, "reconnecting");
+  assert.strictEqual(ctrl4.getState().attempt, 1);
+  ctrl4.handlePageUnload();
+  assert.strictEqual(timers4.count(), 0, "beforeunload clears all timers");
+
+  // Offline -> Online triggers immediate probe
+  const timers5 = makeFakeTimers();
+  let calls5 = 0;
+  const nav5 = { onLine: false };
+  const ctrl5 = rc.createReconnectController({
+    window: {},
+    navigator: nav5,
+    sessionStorage: makeStorage(),
+    setTimeout: timers5.setTimeout,
+    clearTimeout: timers5.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => { calls5 += 1; return Promise.resolve({ ok: false, status: 503 }); },
+  });
+  const s5 = { readyState: 3 };
+  ctrl5.handleSocketCreate(s5);
+  ctrl5.handleSocketClose(s5);
+  timers5.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl5.getState().state, "offline");
+  nav5.onLine = true;
+  ctrl5.handleOnline();
+  await flush();
+  assert.strictEqual(calls5, 1, "online event triggers immediate probe");
+
+  // F2: orphaned tier1Timer cleared when runProbe hits 502 backoff (no reload into 502!)
+  const timers6 = makeFakeTimers();
+  let reloads6 = 0;
+  let probeStatus6 = 200;
+  const ctrl6 = rc.createReconnectController({
+    window: { term: { textarea: { dispatchEvent() {} } } },
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers6.setTimeout,
+    clearTimeout: timers6.clearTimeout,
+    reload: () => { reloads6 += 1; },
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: probeStatus6 === 200, status: probeStatus6 }),
+  });
+  const s6 = { readyState: 3 };
+  ctrl6.handleSocketCreate(s6);
+  ctrl6.handleSocketClose(s6);
+  timers6.runAllMatching(rc.GRACE_MS);
+  await flush();
+  // Tier 1 is now waiting; simulate immediate 502 retry -> clears tier1Timer
+  probeStatus6 = 502;
+  ctrl6.triggerNow();
+  await flush();
+  timers6.runAllMatching(rc.TIER1_OPEN_WAIT_MS);
+  assert.strictEqual(reloads6, 0, "F2: orphaned tier1Timer must not reload during 502 backoff");
+
+  // Negative: 403 halts retries as auth_required
+  const timers7 = makeFakeTimers();
+  const ctrl7 = rc.createReconnectController({
+    window: {},
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers7.setTimeout,
+    clearTimeout: timers7.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: false, status: 403 }),
+  });
+  const s7 = { readyState: 3 };
+  ctrl7.handleSocketCreate(s7);
+  ctrl7.handleSocketClose(s7);
+  timers7.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl7.getState().state, "auth_required");
+
+  // Concurrency/Race: rapid double triggerNow() aborts prior in-flight probe cleanly
+  const timers8 = makeFakeTimers();
+  let aborts8 = 0;
+  const ctrl8 = rc.createReconnectController({
+    window: {},
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers8.setTimeout,
+    clearTimeout: timers8.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    AbortController: class {
+      constructor() { this.signal = {}; }
+      abort() { aborts8 += 1; }
+    },
+    fetch: () => new Promise(() => {}),
+  });
+  const s8 = { readyState: 3 };
+  ctrl8.handleSocketCreate(s8);
+  ctrl8.triggerNow();
+  await flush();
+  ctrl8.triggerNow();
+  assert.strictEqual(aborts8, 1, "rapid double triggerNow aborts prior in-flight probe");
+
+  // visibilitychange while activeSocket is OPEN leaves live socket undisturbed
+  const timers9 = makeFakeTimers();
+  let calls9 = 0;
+  const ctrl9 = rc.createReconnectController({
+    window: {},
+    document: { hidden: false },
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers9.setTimeout,
+    clearTimeout: timers9.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => { calls9 += 1; return Promise.resolve({ ok: true, status: 200 }); },
+  });
+  const s9 = { readyState: 1 };
+  ctrl9.handleSocketCreate(s9);
+  ctrl9.handleSocketOpen(s9);
+  ctrl9.handleVisibilityOrFocus();
+  await flush();
+  assert.strictEqual(calls9, 0, "visibilitychange on OPEN socket fires zero probes");
+
+  // installWebSocketProxy preserves static constants, handles 1000 & 1006, ignores non-/ws
+  const createdProxies = [];
+  function FakeWS(url) {
+    this.url = url;
+    this.readyState = 1;
+    this.listeners = {};
+    this.addEventListener = (t, fn) => { (this.listeners[t] = this.listeners[t] || []).push(fn); };
+    createdProxies.push(this);
+  }
+  FakeWS.CONNECTING = 0; FakeWS.OPEN = 1; FakeWS.CLOSING = 2; FakeWS.CLOSED = 3;
+  const proxyWin = { WebSocket: FakeWS };
+  const timers10 = makeFakeTimers();
+  const ctrl10 = rc.createReconnectController({
+    window: proxyWin,
+    navigator: { onLine: true },
+    sessionStorage: makeStorage(),
+    setTimeout: timers10.setTimeout,
+    clearTimeout: timers10.clearTimeout,
+    reload: () => {},
+    jitter: false,
+    fetch: () => Promise.resolve({ ok: false, status: 503 }),
+  });
+  rc.installWebSocketProxy(proxyWin, ctrl10);
+  assert.strictEqual(proxyWin.WebSocket.CONNECTING, 0);
+  assert.strictEqual(proxyWin.WebSocket.OPEN, 1);
+  assert.strictEqual(proxyWin.WebSocket.CLOSING, 2);
+  assert.strictEqual(proxyWin.WebSocket.CLOSED, 3);
+  const nonWs = new proxyWin.WebSocket("wss://example.com/api/events");
+  nonWs.readyState = 3;
+  (nonWs.listeners.close || []).forEach((fn) => fn({ code: 1006 }));
+  timers10.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl10.getState().state, "connected", "non-/ws close ignored");
+  const termWs = new proxyWin.WebSocket("wss://example.com/ws");
+  termWs.readyState = 3;
+  (termWs.listeners.close || []).forEach((fn) => fn({ code: 1000 }));
+  timers10.runAllMatching(rc.GRACE_MS);
+  await flush();
+  assert.strictEqual(ctrl10.getState().state, "reconnecting", "clean close 1000 triggers reconnect");
+
+  // Standalone mountBanner (SIDEBAR=0): hides both Retry & Reload on Reconnected toast, shows Reload on auth_required/failed
+  const bannerEls = {};
+  function makeBannerEl(tag) {
+    const attrs = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      hidden: false,
+      textContent: "",
+      children: [],
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] || null; },
+      addEventListener() {},
+      appendChild(c) { el.children.push(c); if (c.id) bannerEls[c.id] = c; },
+    };
+    return el;
+  }
+  const bannerDoc = {
+    head: makeBannerEl("head"),
+    body: makeBannerEl("body"),
+    createElement: (tag) => makeBannerEl(tag),
+    getElementById: (id) => {
+      if (bannerEls[id]) return bannerEls[id];
+      const all = bannerDoc.body.children.concat(bannerDoc.head.children);
+      for (const node of all) {
+        if (node.id === id) return node;
+        for (const ch of node.children || []) { if (ch.id === id) return ch; }
+      }
+      return null;
+    },
+  };
+  const bannerApi = rc.mountBanner(bannerDoc, ctrl10);
+  bannerApi.update({ state: "connected", attempt: 0, reconnectedNotice: true });
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-banner").hidden, false);
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-retry").hidden, true);
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-reload").hidden, true);
+  bannerApi.update({ state: "auth_required", attempt: 0, reconnectedNotice: false });
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-retry").hidden, true);
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-reload").hidden, false);
+  bannerApi.update({ state: "failed", attempt: 3, reconnectedNotice: false });
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-retry").hidden, false);
+  assert.strictEqual(bannerDoc.getElementById("web-shell-reconnect-reload").hidden, false);
+
+  console.log("RECONNECT_MATRIX_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(reconnect_js), str(mobile_js)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"reconnect matrix failed: {res.stdout}\n{res.stderr}"
+    assert "RECONNECT_MATRIX_OK" in res.stdout
 
