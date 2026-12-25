@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=16" in index_html
-    assert "/composer/theme.css?v=16" in index_html
-    assert "/static/viewer.css?v=16" in index_html
-    assert "/static/viewer.js?v=16" in index_html
+    assert "?v=17" in index_html
+    assert "/composer/theme.css?v=17" in index_html
+    assert "/static/viewer.css?v=17" in index_html
+    assert "/static/viewer.js?v=17" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -1292,7 +1292,7 @@ def test_node_viewer_js_thought_throttling_incremental_poll_and_theme_toggle():
 
       elements["btn-theme-toggle"].click();
       assert.strictEqual(docTheme, "light");
-      assert.strictEqual(elements["btn-theme-toggle"].textContent, "Dark");
+      assert.strictEqual(elements["btn-theme-toggle"].getAttribute("aria-label"), "Switch to dark theme");
       elements["btn-theme-toggle"].click();
       assert.strictEqual(docTheme, "dark");
     })().catch(err => { console.error(err); process.exit(1); });
@@ -2958,7 +2958,7 @@ def test_node_viewer_js_windowed_history_scroll_anchor_lazy_mermaid_and_cleanup(
       assert.strictEqual(elements["feed"].children.length, 20, "500 keeps mounted cards");
       assert.strictEqual(elements["load-older-status"].hidden, false);
       assert.strictEqual(elements["load-older-status"].classList.contains("is-error"), true);
-      assert(elements["btn-load-older"].textContent.includes("Retry"), "button offers Retry on error");
+      assert((elements["btn-load-older"].textContent || (elements["btn-load-older"].children || []).map(c => c.textContent || "").join("")).includes("Retry"), "button offers Retry on error");
 
       elements["btn-load-older"].click();
       await new Promise(r => setImmediate(r));
@@ -3951,6 +3951,7 @@ def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
       const classes = new Set();
       const listeners = {};
       const attrs = {};
+      let rawText = "";
       const el = {
         id: idOrTag || "",
         tagName: String(idOrTag || "").toUpperCase(),
@@ -3958,7 +3959,8 @@ def test_node_viewer_js_focus_fullscreen_and_swipe_actions():
         disabled: false,
         value: "",
         src: "",
-        textContent: "",
+        get textContent() { return el.children.length ? el.children.map(c => c.textContent || "").join("") : rawText; },
+        set textContent(v) { el.children = []; rawText = String(v == null ? "" : v); },
         innerHTML: "",
         tabIndex: 0,
         scrollHeight: 20,
@@ -5019,8 +5021,9 @@ def test_node_viewer_message_actions_sidebar_shortcuts_and_copy_failure():
         classList: {
           _set: new Set(),
           _sync() { if (this._owner) this._owner.className = Array.from(this._set).join(" "); },
-          add(c) { this._set.add(c); this._sync(); },
-          remove(c) { this._set.delete(c); this._sync(); },
+          _seed() { if (this._owner && this._owner.className) { String(this._owner.className).split(/\s+/).filter(Boolean).forEach(x => this._set.add(x)); } },
+          add(c) { this._seed(); this._set.add(c); this._sync(); },
+          remove(c) { this._seed(); this._set.delete(c); this._sync(); },
           toggle(c, f) { if (f === undefined) { if (this._set.has(c)) { this._set.delete(c); this._sync(); return false; } this._set.add(c); this._sync(); return true; } if (f) this._set.add(c); else this._set.delete(c); this._sync(); return Boolean(f); },
           contains(c) { return this._set.has(c); }
         },
@@ -5031,7 +5034,7 @@ def test_node_viewer_message_actions_sidebar_shortcuts_and_copy_failure():
         insertBefore(c, ref) { c.parentNode = this; const idx = this.children.indexOf(ref); if (idx >= 0) this.children.splice(idx, 0, c); else this.children.push(c); return c; },
         removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) { this.children.splice(idx, 1); c.parentNode = null; } return c; },
         replaceChild(n, o) { const idx = this.children.indexOf(o); if (idx >= 0) { this.children[idx] = n; n.parentNode = this; o.parentNode = null; } return o; },
-        replaceChildren() { this.children = []; },
+        replaceChildren(...items) { this.children = items.filter(Boolean); items.forEach(x => { if (x) x.parentNode = this; }); },
         addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
         focus() { this.focused = true; elements.__active = this; },
         blur() { this.focused = false; },
@@ -5230,7 +5233,7 @@ def test_node_viewer_message_actions_sidebar_shortcuts_and_copy_failure():
       failClipboard = true;
       assert.doesNotThrow(() => copyResp.click());
       for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
-      assert.strictEqual(copyResp.textContent, "Copy failed", "got: " + copyResp.textContent);
+      assert.strictEqual(copyResp.textContent || (copyResp.children || []).map(c => c.textContent || "").join(""), "Copy failed", "got: " + copyResp.textContent);
 
       assert(elements["feed"].children.length > 0, "feed empty after clipboard");
       // Sidebar toggle persists
@@ -5291,7 +5294,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=16" in index_html
+    assert "?v=17" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -5511,7 +5514,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
       assert.strictEqual(input.dir, "ltr");
       assert.ok(storage["bv_draft:s1"], "draft saved after paste");
       assert.ok(input.focused, "composer focused after paste");
-      assert.ok(String(pasteBtn.textContent).includes("Pasted"), pasteBtn.textContent);
+      assert.ok(String(pasteBtn.textContent || (pasteBtn.children || []).map(c => c.textContent || "").join("")).includes("Pasted"), pasteBtn.textContent);
 
       clipboardText = "سلام دنیا";
       input.value = "";
@@ -6675,3 +6678,341 @@ def test_node_viewer_js_multi_voice_drafts_download_and_font_scale() -> None:
     )
     assert res.returncode == 0, res.stderr + res.stdout
     assert "MULTI_VOICE_AND_FONT_SCALE_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_brain_viewer_pwa_manifest_icons_csp_and_sri(tmp_path: Path) -> None:
+    """Happy/Negative/Boundary checks for /manifest.webmanifest, PNG/SVG icons, CSP, and Bootstrap Icons SRI."""
+    import struct
+
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app) as client:
+        html_resp = client.get("/")
+        assert html_resp.status_code == 200
+        csp = html_resp.headers.get("content-security-policy", "")
+        assert "manifest-src 'self'" in csp
+        assert "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net" in csp
+        html = html_resp.text
+        assert 'rel="manifest" href="/manifest.webmanifest"' in html
+        assert 'rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"' in html
+        assert 'rel="icon" type="image/svg+xml" href="/icon.svg"' in html
+        assert "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" in html
+        assert "sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" in html
+        assert 'id="btn-install-app"' in html
+
+        manifest_resp = client.get("/manifest.webmanifest")
+        assert manifest_resp.status_code == 200
+        assert "application/manifest+json" in manifest_resp.headers.get("content-type", "")
+        assert manifest_resp.headers.get("cache-control") == "no-cache"
+        manifest = manifest_resp.json()
+        assert manifest["id"] == "/?app=brain-acp-chat"
+        assert manifest["display"] == "standalone"
+        assert manifest["start_url"] == "/"
+        assert manifest["theme_color"] == "#0b0e14"
+        assert manifest["background_color"] == "#0b0e14"
+        assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512", "any"}
+        assert any(icon.get("purpose") == "maskable" for icon in manifest["icons"])
+
+        for route, expected_dim in (
+            ("/apple-touch-icon.png", (180, 180)),
+            ("/icon-192.png", (192, 192)),
+            ("/icon-512.png", (512, 512)),
+            ("/icon-maskable-512.png", (512, 512)),
+        ):
+            r = client.get(route)
+            assert r.status_code == 200, route
+            assert r.headers.get("content-type") == "image/png"
+            assert r.content.startswith(b"\x89PNG\r\n\x1a\n")
+            assert struct.unpack(">II", r.content[16:24]) == expected_dim
+
+        svg_resp = client.get("/icon.svg")
+        assert svg_resp.status_code == 200
+        assert "image/svg+xml" in svg_resp.headers.get("content-type", "")
+        svg_text = svg_resp.text
+        assert "<svg" in svg_text and "</script" not in svg_text.lower()
+
+        # Negative: POST rejected on GET-only manifest and icon routes.
+        assert client.post("/manifest.webmanifest").status_code == 405
+        assert client.post("/icon-192.png").status_code == 405
+
+    sw_src = (STATIC / "sw.js").read_text(encoding="utf-8")
+    assert 'addEventListener("fetch"' not in sw_src
+    assert "addEventListener('fetch'" not in sw_src
+
+
+def test_node_viewer_js_pwa_install_prompt_matrix() -> None:
+    """4-category Node matrix for #btn-install-app beforeinstallprompt, standalone hide, double-click guard, and appinstalled."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const children = [];
+      const attrs = {};
+      const classes = new Set();
+      let rawText = "";
+      const el = {
+        tagName: (tag || "DIV").toUpperCase(),
+        id: id || "",
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) {
+          classes.clear();
+          String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+        },
+        hidden: id === "btn-install-app",
+        disabled: false,
+        checked: false,
+        value: "",
+        get textContent() { return children.length ? children.map(c => c.textContent).join("") : rawText; },
+        set textContent(v) { children.length = 0; rawText = String(v == null ? "" : v); },
+        dataset: {},
+        children,
+        style: { setProperty() {}, getPropertyValue() { return ""; } },
+        classList: {
+          add(...cs) { cs.forEach(c => c && classes.add(c)); },
+          remove(...cs) { cs.forEach(c => classes.delete(c)); },
+          toggle(c, force) {
+            if (force === true) { classes.add(c); return true; }
+            if (force === false) { classes.delete(c); return false; }
+            if (classes.has(c)) { classes.delete(c); return false; }
+            classes.add(c); return true;
+          },
+          contains(c) { return classes.has(c); },
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        removeAttribute(k) { delete attrs[k]; },
+        appendChild(c) { children.push(c); return c; },
+        removeChild() {},
+        replaceChildren(...items) { children.length = 0; rawText = ""; items.forEach(x => children.push(x)); },
+        addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+        click() { if (!el.disabled) (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
+        querySelector(sel) {
+          if (sel === "i.bi" || sel === "i") return children.find(c => c.tagName === "I" && c.classList.contains("bi")) || null;
+          if (sel === ".sr-only" || sel === "span.sr-only") return children.find(c => c.tagName === "SPAN" && c.classList.contains("sr-only")) || null;
+          for (const c of children) {
+            if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) return c;
+            const nested = c.querySelector(sel);
+            if (nested) return nested;
+          }
+          return null;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          for (const c of children) {
+            if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) out.push(c);
+            out.push(...c.querySelectorAll(sel));
+          }
+          return out;
+        },
+        focus() {},
+        pause() {},
+      };
+      return el;
+    }
+
+    function runBoot(standalone, authed = false, opts = {}) {
+      const pendingTimers = [];
+      const els = {};
+      const ids = [
+        "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+        "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title", "session-search",
+        "inbox-filters", "harness-select", "btn-new-chat", "btn-empty-new-chat", "session-controls",
+        "config-controls", "toggle-thoughts", "conn-badge", "btn-focus-mode", "btn-fullscreen-toggle",
+        "btn-exit-focus", "btn-focus-fullscreen", "focus-restore-bar", "btn-theme-toggle", "btn-logout",
+        "btn-install-app", "btn-font-dec", "btn-font-reset", "btn-font-inc", "bv-a11y-status",
+        "btn-notify-settings", "notify-popover", "notify-permission-status", "btn-notify-permission",
+        "toggle-notify-enabled", "toggle-notify-unfocused", "toggle-notify-sound", "toggle-notify-preview",
+        "btn-notify-test", "acp-meta-bar", "session-tabs", "feed-viewport", "feed-loading", "feed-error",
+        "feed-error-text", "btn-retry-load", "waiting-state", "load-older-bar", "btn-load-older",
+        "load-older-status", "feed", "jump-latest", "composer-form", "voice-tray", "voice-rec-dot",
+        "voice-status", "voice-timer", "voice-preview-audio", "voice-meta", "voice-clips-list",
+        "btn-voice-add", "btn-voice-download", "voice-count-badge", "btn-voice-stop", "btn-voice-cancel",
+        "btn-voice-delete", "btn-voice-send", "paste-chips", "media-file-input", "btn-attach-media",
+        "btn-record-voice", "slash-menu", "phrases-menu", "btn-paste-clipboard", "btn-quick-phrases",
+        "chat-input", "composer-size", "btn-slash-cmds", "btn-send", "btn-cancel",
+      ];
+      ids.forEach(id => { els[id] = makeEl("DIV", id); });
+      const winListeners = {};
+      const sandbox = {
+        console, Promise, Set, Map, Array, Object, JSON, Math, Number, String, Boolean, RegExp, Error, Date,
+        AbortController: class { constructor() { this.signal = {}; } abort() {} },
+        EventSource: class { constructor() {} addEventListener() {} close() {} },
+        navigator: { standalone: Boolean(opts.navStandalone) },
+        document: {
+          documentElement: makeEl("HTML", ""),
+          body: makeEl("BODY", ""),
+          head: makeEl("HEAD", ""),
+          visibilityState: "visible",
+          hidden: false,
+          getElementById: id => els[id] || null,
+          createElement: tag => makeEl(tag, ""),
+          querySelectorAll: () => [],
+          querySelector: () => null,
+          addEventListener() {},
+        },
+        window: {
+          localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+          matchMedia: q => ({ matches: standalone && q.includes("standalone"), addEventListener() {} }),
+          addEventListener(t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
+          scrollTo() {},
+        },
+        fetch: (url) => {
+          if (!authed) {
+            return Promise.resolve({ ok: false, status: 401, text: () => Promise.resolve("{}") });
+          }
+          const u = String(url || "");
+          if (u.includes("/api/auth/me")) {
+            return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ username: "ops" })) });
+          }
+          if (u.includes("/api/sessions") && !u.includes("/messages") && !u.includes("/events")) {
+            return Promise.resolve({
+              ok: true, status: 200,
+              text: () => Promise.resolve(JSON.stringify({
+                sessions: [{ session_id: "s1", title: "Chat One", harness: "brain", pinned: false, archived: false, updated_at: "2026-12-25T19:00:00Z" }],
+              })),
+            });
+          }
+          if (u.includes("/messages")) {
+            return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ messages: [], has_more: false })) });
+          }
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        },
+        setTimeout: (fn, ms) => {
+          if (opts.deferLongTimers && Number(ms) >= 500) {
+            const id = pendingTimers.length + 1;
+            pendingTimers.push({ id, fn, cleared: false });
+            return id;
+          }
+          fn();
+          return 1;
+        },
+        clearTimeout(id) {
+          const hit = pendingTimers.find(t => t.id === id);
+          if (hit) hit.cleared = true;
+        },
+        setInterval: () => 1,
+        clearInterval() {},
+        requestAnimationFrame: fn => { fn(); return 1; },
+        cancelAnimationFrame() {},
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+      return {
+        els,
+        fire: (t, ev) => (winListeners[t] || []).forEach(fn => fn(ev)),
+        flushPendingTimers: () => {
+          const copy = pendingTimers.splice(0);
+          copy.forEach(t => { if (!t.cleared) t.fn(); });
+        },
+      };
+    }
+
+    const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+
+    (async () => {
+      // Happy + Concurrency/Race: beforeinstallprompt reveals button; double-click calls prompt() exactly once
+      const app1 = runBoot(false);
+      assert.strictEqual(app1.els["btn-install-app"].hidden, true);
+      let promptCalls = 0;
+      let resolveChoice;
+      app1.fire("beforeinstallprompt", {
+        preventDefault() {},
+        prompt() { promptCalls += 1; return Promise.resolve(); },
+        userChoice: new Promise(r => { resolveChoice = r; }),
+      });
+      assert.strictEqual(app1.els["btn-install-app"].hidden, false);
+      app1.els["btn-install-app"].click();
+      app1.els["btn-install-app"].click();
+      assert.strictEqual(promptCalls, 1, "double-click calls prompt() once");
+      assert.strictEqual(app1.els["btn-install-app"].disabled, true);
+      resolveChoice({ outcome: "accepted" });
+      await flush();
+      assert.strictEqual(app1.els["btn-install-app"].hidden, true);
+      assert.ok(app1.els["bv-a11y-status"].textContent.includes("installed"));
+
+      // Boundary: standalone mode keeps install button hidden even if beforeinstallprompt fires
+      const app2 = runBoot(true);
+      app2.fire("beforeinstallprompt", { preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+      assert.strictEqual(app2.els["btn-install-app"].hidden, true);
+      const app2b = runBoot(false, false, { navStandalone: true });
+      app2b.fire("beforeinstallprompt", { preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+      assert.strictEqual(app2b.els["btn-install-app"].hidden, true, "navigator.standalone keeps install button hidden");
+
+      // Negative: appinstalled hides button cleanly
+      const app3 = runBoot(false);
+      app3.fire("beforeinstallprompt", { preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+      assert.strictEqual(app3.els["btn-install-app"].hidden, false);
+      app3.fire("appinstalled", {});
+      assert.strictEqual(app3.els["btn-install-app"].hidden, true);
+
+      // Dismissed outcome hides button without announcing "installed"
+      const app4 = runBoot(false);
+      app4.fire("beforeinstallprompt", {
+        preventDefault() {},
+        prompt() { return Promise.resolve(); },
+        userChoice: Promise.resolve({ outcome: "dismissed" }),
+      });
+      assert.strictEqual(app4.els["btn-install-app"].hidden, false);
+      app4.els["btn-install-app"].click();
+      await flush();
+      assert.strictEqual(app4.els["btn-install-app"].hidden, true);
+      assert.ok(!app4.els["bv-a11y-status"].textContent.includes("installed"), "dismissed must not announce installed");
+
+      // F3: dynamic icon DOM children on theme toggle, focus toggle, and session row actions
+      const assertIconBtn = (btn, name) => {
+        assert.ok(btn, `${name} must exist`);
+        assert.ok(btn.querySelector("i.bi"), `${name} must contain <i class="bi ...">`);
+        const sr = btn.querySelector(".sr-only");
+        assert.ok(sr && sr.textContent.length > 0, `${name} must contain non-empty .sr-only`);
+      };
+      const app5 = runBoot(false, true, { deferLongTimers: true });
+      await flush();
+      app5.els["btn-theme-toggle"].click();
+      assertIconBtn(app5.els["btn-theme-toggle"], "btn-theme-toggle after click");
+      app5.els["btn-focus-mode"].click();
+      assertIconBtn(app5.els["btn-focus-mode"], "btn-focus-mode after enter");
+      assert.ok(app5.els["btn-focus-mode"].querySelector("i.bi").classList.contains("bi-arrows-angle-contract"));
+      app5.els["btn-focus-mode"].click();
+      assertIconBtn(app5.els["btn-focus-mode"], "btn-focus-mode after exit");
+      assert.ok(app5.els["btn-focus-mode"].querySelector("i.bi").classList.contains("bi-arrows-angle-expand"));
+
+      const moreBtns = app5.els["session-tabs"].querySelectorAll(".session-more-btn");
+      assert.strictEqual(moreBtns.length, 1, "expected one rendered session more button");
+      assertIconBtn(moreBtns[0], "session moreBtn");
+      assert.strictEqual(moreBtns[0].getAttribute("aria-label"), "Actions for Chat One");
+      assert.strictEqual(moreBtns[0].getAttribute("title"), "Chat actions");
+
+      const actBtns = app5.els["session-tabs"].querySelectorAll(".session-act-btn");
+      assert.strictEqual(actBtns.length, 4, "expected pin, rename, archive, delete buttons");
+      actBtns.forEach((b, idx) => assertIconBtn(b, `session actBtn[${idx}]`));
+      const renameBtn = actBtns[1];
+      const deleteBtn = actBtns[3];
+      assert.strictEqual(renameBtn.getAttribute("aria-label"), "Rename Chat One");
+      assert.strictEqual(renameBtn.getAttribute("title"), "Rename chat");
+      assert.strictEqual(deleteBtn.getAttribute("aria-label"), "Delete Chat One");
+      assert.strictEqual(deleteBtn.getAttribute("title"), "Delete chat");
+
+      // First click arms confirm-delete state (bi-check-lg + Confirm delete <title>); disarm timer restores bi-trash.
+      deleteBtn.click();
+      const armedDeleteBtn = app5.els["session-tabs"].querySelectorAll(".session-act-btn")[3];
+      assertIconBtn(armedDeleteBtn, "session deleteBtn armed");
+      assert.ok(armedDeleteBtn.querySelector("i.bi").classList.contains("bi-check-lg"), "armed delete must show bi-check-lg");
+      assert.strictEqual(armedDeleteBtn.getAttribute("aria-label"), "Confirm delete Chat One");
+      assert.strictEqual(armedDeleteBtn.getAttribute("title"), "Click again to confirm delete");
+      app5.flushPendingTimers();
+      const disarmedDeleteBtn = app5.els["session-tabs"].querySelectorAll(".session-act-btn")[3];
+      assertIconBtn(disarmedDeleteBtn, "session deleteBtn disarmed");
+      assert.ok(disarmedDeleteBtn.querySelector("i.bi").classList.contains("bi-trash"), "disarmed delete must restore bi-trash");
+      assert.strictEqual(disarmedDeleteBtn.getAttribute("aria-label"), "Delete Chat One");
+      assert.strictEqual(disarmedDeleteBtn.getAttribute("title"), "Delete chat");
+
+      console.log("BRAIN_PWA_INSTALL_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "BRAIN_PWA_INSTALL_OK" in res.stdout, res.stderr + res.stdout

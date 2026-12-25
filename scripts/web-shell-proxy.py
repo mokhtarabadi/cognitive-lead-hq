@@ -26,6 +26,7 @@ import argparse
 import asyncio
 import base64
 import errno
+import functools
 import hmac
 import json
 import os
@@ -33,6 +34,8 @@ import pathlib
 import re
 import signal
 import socket
+import struct
+import zlib
 import stat
 import sys
 import urllib.parse
@@ -470,6 +473,149 @@ def _http_response_bytes(
         headers.extend(extra_headers)
     head_lines = [f"HTTP/1.1 {status} {reason}"] + [f"{k}: {v}" for k, v in headers]
     return ("\r\n".join(head_lines) + "\r\n\r\n").encode("iso-8859-1") + body
+
+
+WEB_SHELL_MANIFEST_DICT: dict[str, Any] = {
+    "id": "/?app=cognitive-web-shell",
+    "name": "Cognitive Lead Web Shell",
+    "short_name": "Web Shell",
+    "description": "Cognitive Lead tmux terminal web shell",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#0b0e14",
+    "theme_color": "#0b0e14",
+    "icons": [
+        {
+            "src": "/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": "/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": "/icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable",
+        },
+        {
+            "src": "/icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any",
+        },
+    ],
+}
+
+
+def build_web_shell_manifest_bytes() -> bytes:
+    """Return the canonical UTF-8 Web App Manifest JSON for Web Shell."""
+    return json.dumps(WEB_SHELL_MANIFEST_DICT, separators=(",", ":")).encode("utf-8")
+
+
+def build_web_shell_svg_icon() -> bytes:
+    """Return the scalable Graphite Desk terminal SVG icon (no scripts)."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        '<rect x="2" y="2" width="60" height="60" rx="12" fill="#0b0e14" stroke="#263141" stroke-width="4"/>'
+        '<polyline points="16,20 30,32 16,44" fill="none" stroke="#5eead4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<rect x="34" y="40" width="16" height="5" rx="2" fill="#e6ebf2"/>'
+        "</svg>"
+    )
+    return svg.encode("utf-8")
+
+
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    """Pack one PNG chunk with length prefix and IEEE CRC32."""
+    crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+
+@functools.lru_cache(maxsize=8)
+def build_web_shell_png_icon(size: int, *, maskable: bool = False) -> bytes:
+    """Render a deterministic RGBA PNG terminal icon (>_) using pure stdlib."""
+    bg = (0x0B, 0x0E, 0x14, 0xFF)
+    border = (0x26, 0x31, 0x41, 0xFF)
+    accent = (0x5E, 0xEA, 0xD4, 0xFF)
+    fg = (0xE6, 0xEB, 0xF2, 0xFF)
+    transparent = (0, 0, 0, 0)
+
+    if size >= 256 and size % 4 == 0:
+        scale = 4
+    elif size >= 180 and size % 2 == 0:
+        scale = 2
+    else:
+        scale = 1
+    base = size // scale
+
+    raw_rows = bytearray()
+    for by in range(base):
+        v = ((by + 0.5) / base) * 64.0
+        row_pixels = bytearray(base * scale * 4)
+        offset = 0
+        for bx in range(base):
+            u = ((bx + 0.5) / base) * 64.0
+            if maskable:
+                su = (u - 32.0) / 0.6 + 32.0
+                sv = (v - 32.0) / 0.6 + 32.0
+                if not (0.0 <= su <= 64.0 and 0.0 <= sv <= 64.0):
+                    px = bg
+                else:
+                    uu, vv = su, sv
+                    px = bg
+                    dx = uu - 16.0
+                    if 0.0 <= dx <= 14.0 and (abs((vv - 20.0) - dx) <= 2.6 or abs((44.0 - vv) - dx) <= 2.6):
+                        px = accent
+                    elif 34.0 <= uu <= 50.0 and 39.5 <= vv <= 45.0:
+                        px = fg
+            else:
+                # Rounded square border frame.
+                dx_r = max(0.0, max(12.0 - u, u - 52.0))
+                dy_r = max(0.0, max(12.0 - v, v - 52.0))
+                if dx_r * dx_r + dy_r * dy_r > 100.0:
+                    px = transparent
+                else:
+                    px = bg
+                    if dx_r * dx_r + dy_r * dy_r > 64.0:
+                        px = border
+                    elif (
+                        0.0 <= (u - 16.0) <= 14.0
+                        and (abs((v - 20.0) - (u - 16.0)) <= 2.6 or abs((44.0 - v) - (u - 16.0)) <= 2.6)
+                    ):
+                        px = accent
+                    elif 34.0 <= u <= 50.0 and 39.5 <= v <= 45.0:
+                        px = fg
+            chunk = bytes(px) * scale
+            row_pixels[offset : offset + len(chunk)] = chunk
+            offset += len(chunk)
+        for _ in range(scale):
+            raw_rows.append(0)
+            raw_rows.extend(row_pixels)
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_rows), level=6)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+_PUBLIC_PWA_ROUTES: dict[str, tuple[str, str, Any]] = {
+    "/manifest.webmanifest": ("application/manifest+json; charset=utf-8", "no-cache", build_web_shell_manifest_bytes),
+    "/icon.svg": ("image/svg+xml; charset=utf-8", "public, max-age=3600", build_web_shell_svg_icon),
+    "/apple-touch-icon.png": ("image/png", "public, max-age=3600", lambda: build_web_shell_png_icon(180)),
+    "/icon-192.png": ("image/png", "public, max-age=3600", lambda: build_web_shell_png_icon(192)),
+    "/icon-512.png": ("image/png", "public, max-age=3600", lambda: build_web_shell_png_icon(512)),
+    "/icon-maskable-512.png": ("image/png", "public, max-age=3600", lambda: build_web_shell_png_icon(512, maskable=True)),
+}
 
 
 def _json_response(
@@ -1569,6 +1715,27 @@ class WebShellProxy:
                 )
                 return
             method, target, _version, raw_headers, lower_headers, rest = head
+            parsed_url = urllib.parse.urlsplit(target)
+
+            # Public GET-only static PWA manifest & icons so Chrome/Android WebAPK fetchers succeed without 401.
+            pwa_entry = _PUBLIC_PWA_ROUTES.get(parsed_url.path)
+            if pwa_entry is not None:
+                if method != "GET":
+                    await self._send_and_close(
+                        writer, _json_response(405, {"error": "method not allowed"})
+                    )
+                    return
+                content_type, cache_control, builder = pwa_entry
+                await self._send_and_close(
+                    writer,
+                    _http_response_bytes(
+                        200,
+                        builder(),
+                        content_type=content_type,
+                        cache_control=cache_control,
+                    ),
+                )
+                return
 
             if not self._is_authorized(lower_headers):
                 await self._send_and_close(
@@ -1581,7 +1748,6 @@ class WebShellProxy:
                 )
                 return
 
-            parsed_url = urllib.parse.urlsplit(target)
             if parsed_url.path == "/sw.js":
                 # Service worker is same-origin only and must not be cached by the browser.
                 if method != "GET":

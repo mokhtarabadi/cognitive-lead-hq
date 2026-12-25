@@ -29,7 +29,7 @@ if str(_DIR) not in sys.path:
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from acp_bridge import AcpBridgeManager, _extract_selected_config
@@ -37,6 +37,11 @@ from audio import AudioTranscodeError, AudioTranscoder, normalize_media_mime
 from auth import LoginRateLimiter, UserStore, hash_session_token
 from clock import Clock, SystemClock
 from hub import ViewerHub
+from pwa_icons import (
+    build_brain_manifest_bytes,
+    build_brain_png_icon,
+    build_brain_svg_icon,
+)
 from store import ViewerStore
 
 SESSION_COOKIE = "bv_session"
@@ -57,9 +62,10 @@ _CSP = (
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
     "img-src 'self' data:; "
     "media-src 'self' blob:; "
-    "font-src 'self' data: https://fonts.gstatic.com; "
+    "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; "
     "connect-src 'self'; "
     "worker-src 'self'; "
+    "manifest-src 'self'; "
     "base-uri 'none'; "
     "form-action 'self'; "
     "frame-ancestors 'none'"
@@ -333,6 +339,54 @@ def create_app(
                 "Cache-Control": "no-cache",
                 "Service-Worker-Allowed": "/",
             },
+        )
+
+    async def manifest_asset(_request: Request) -> Response:
+        """Serve the Brain ACP Chat Web App Manifest for standalone installation."""
+        return Response(
+            content=build_brain_manifest_bytes(),
+            media_type="application/manifest+json; charset=utf-8",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    async def icon_svg_asset(_request: Request) -> Response:
+        """Serve the scalable Graphite Desk Brain ACP Chat SVG icon."""
+        return Response(
+            content=build_brain_svg_icon(),
+            media_type="image/svg+xml; charset=utf-8",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    async def icon_180_asset(_request: Request) -> Response:
+        """Serve the 180x180 Apple touch PNG icon."""
+        return Response(
+            content=build_brain_png_icon(180),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    async def icon_192_asset(_request: Request) -> Response:
+        """Serve the 192x192 PWA PNG icon."""
+        return Response(
+            content=build_brain_png_icon(192),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    async def icon_512_asset(_request: Request) -> Response:
+        """Serve the 512x512 PWA PNG icon."""
+        return Response(
+            content=build_brain_png_icon(512),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    async def icon_maskable_512_asset(_request: Request) -> Response:
+        """Serve the 512x512 maskable PWA PNG icon (20% safe-zone inset)."""
+        return Response(
+            content=build_brain_png_icon(512, maskable=True),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=3600"},
         )
 
     async def static_asset(request: Request) -> FileResponse | JSONResponse:
@@ -971,6 +1025,12 @@ def create_app(
         routes=[
             Route("/", index, methods=["GET"]),
             Route("/sw.js", sw_asset, methods=["GET"]),
+            Route("/manifest.webmanifest", manifest_asset, methods=["GET"]),
+            Route("/icon.svg", icon_svg_asset, methods=["GET"]),
+            Route("/apple-touch-icon.png", icon_180_asset, methods=["GET"]),
+            Route("/icon-192.png", icon_192_asset, methods=["GET"]),
+            Route("/icon-512.png", icon_512_asset, methods=["GET"]),
+            Route("/icon-maskable-512.png", icon_maskable_512_asset, methods=["GET"]),
             Route("/static/{name:path}", static_asset, methods=["GET"]),
             Route("/composer/{name:path}", composer_asset, methods=["GET"]),
             Route("/api/health", health, methods=["GET"]),

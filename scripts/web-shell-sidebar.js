@@ -311,6 +311,9 @@
     "body.clws-collapsed #web-shell-sidebar-open,body.clws-drawer #web-shell-sidebar-open{display:inline-flex}",
     "body.clws-drawer #web-shell-sidebar-open{min-width:44px;min-height:44px}",
     "#web-shell-sidebar .clws-head{display:flex;align-items:center;justify-content:space-between;gap:8px}",
+    "#web-shell-sidebar .clws-sr-only,.clws-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
+    "#web-shell-sidebar .clws-icon-btn,.clws-icon-btn{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;padding:4px 6px;line-height:1;text-align:center}",
+    "#web-shell-sidebar .clws-icon-btn .bi,.clws-icon-btn .bi{font-size:15px;line-height:1}",
     "#web-shell-sidebar .clws-title{font-weight:600;font-size:15px;line-height:1.3;color:var(--gd-text,#E6EBF2)}",
     "#web-shell-sidebar .clws-title-wrap{display:inline-flex;align-items:center;gap:6px;min-width:0}",
     "#web-shell-sidebar .clws-conn-dot{display:inline-block;width:8px;height:8px;border-radius:999px;flex:0 0 auto;background:var(--gd-success,#34D399)}",
@@ -470,6 +473,7 @@
     var backdropEl = null;
     var themeToggleBtn = null;
     var focusToggleBtn = null;
+    var fullscreenBtn = null;
     var focusRestoreBar = null;
     var exitFocusBtn = null;
     var focusFullscreenBtn = null;
@@ -493,13 +497,51 @@
       }
     }
 
+    /**
+     * Render a button as an icon-only control using Bootstrap Icons plus a
+     * visually hidden label span so screen readers and textContent lookups
+     * stay intact without raw HTML assignment.
+     */
+    function setIconButton(btn, iconClass, label, title) {
+      if (!btn) return;
+      var text = String(label || "");
+      var tip = title ? String(title) : text;
+      if (typeof btn.setAttribute === "function") {
+        btn.setAttribute("aria-label", tip);
+        btn.setAttribute("title", tip);
+      }
+      if (btn.classList && typeof btn.classList.add === "function") {
+        btn.classList.add("clws-icon-btn");
+      }
+      if (typeof doc.createElement === "function" && typeof btn.replaceChildren === "function") {
+        var icon = doc.createElement("i");
+        icon.className = "bi " + iconClass;
+        if (typeof icon.setAttribute === "function") icon.setAttribute("aria-hidden", "true");
+        var sr = doc.createElement("span");
+        sr.className = "clws-sr-only";
+        sr.textContent = text;
+        btn.replaceChildren(icon, sr);
+      } else {
+        btn.textContent = text;
+      }
+    }
+
     function applyTheme(theme, opts) {
       currentTheme = normalizeTheme(theme);
       var htmlEl = doc && doc.documentElement;
       if (htmlEl && htmlEl.setAttribute) htmlEl.setAttribute("data-bs-theme", currentTheme);
       var meta = doc && typeof doc.querySelector === "function" ? doc.querySelector('meta[name="theme-color"]') : null;
       if (meta && meta.setAttribute) meta.setAttribute("content", currentTheme === "light" ? "#F6F8FB" : "#0B0E14");
-      if (themeToggleBtn) themeToggleBtn.textContent = currentTheme === "light" ? "Dark" : "Light";
+      if (themeToggleBtn) {
+        setIconButton(
+          themeToggleBtn,
+          currentTheme === "light" ? "bi-moon-stars" : "bi-sun",
+          currentTheme === "light" ? "Dark" : "Light",
+          currentTheme === "light"
+            ? "Switch to dark theme (Alt+Shift+L)"
+            : "Switch to light theme (Alt+Shift+L)"
+        );
+      }
       if (!opts || opts.persist !== false) safeSetStorage(storage, THEME_STORAGE_KEY, currentTheme);
       var t = getTerm();
       if (t && t.options) {
@@ -515,7 +557,12 @@
       }
       if (focusRestoreBar) focusRestoreBar.hidden = !focusMode;
       if (focusToggleBtn) {
-        focusToggleBtn.textContent = focusMode ? "Exit focus" : "Focus";
+        setIconButton(
+          focusToggleBtn,
+          focusMode ? "bi-arrows-angle-contract" : "bi-arrows-angle-expand",
+          focusMode ? "Exit focus" : "Focus",
+          "Focus mode (Alt+Shift+F)"
+        );
         focusToggleBtn.setAttribute("aria-pressed", focusMode ? "true" : "false");
       }
       if (!opts || opts.persist !== false) safeSetStorage(storage, FOCUS_STORAGE_KEY, focusMode ? "1" : "0");
@@ -563,9 +610,13 @@
     }
 
     function handleFullscreenChange() {
-      if (focusFullscreenBtn && doc) {
+      if (doc) {
         var isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
-        focusFullscreenBtn.textContent = isFs ? "Exit FS" : "Fullscreen";
+        var fsIcon = isFs ? "bi-fullscreen-exit" : "bi-fullscreen";
+        var fsLabel = isFs ? "Exit FS" : "Fullscreen";
+        var fsTitle = isFs ? "Exit fullscreen" : "Toggle fullscreen";
+        if (fullscreenBtn) setIconButton(fullscreenBtn, fsIcon, fsLabel, fsTitle);
+        if (focusFullscreenBtn) setIconButton(focusFullscreenBtn, fsIcon, fsLabel, fsTitle);
       }
       fitTerm();
     }
@@ -955,7 +1006,7 @@
         var reconnect = doc.createElement("button");
         reconnect.id = "web-shell-sidebar-reconnect";
         reconnect.type = "button";
-        reconnect.textContent = "Reconnect";
+        setIconButton(reconnect, "bi-arrow-repeat", "Reconnect", "Reconnect");
         reconnect.addEventListener("click", function () {
           var liveRc = win && win.__clwsReconnect;
           if (liveRc && typeof liveRc.getState === "function") {
@@ -982,7 +1033,7 @@
         var retry = doc.createElement("button");
         retry.id = "web-shell-sidebar-retry";
         retry.type = "button";
-        retry.textContent = "Retry";
+        setIconButton(retry, "bi-arrow-clockwise", "Retry", "Retry loading sessions");
         retry.addEventListener("click", function () {
           actionError = "";
           refreshTree();
@@ -1062,8 +1113,7 @@
           var addWinBtn = doc.createElement("button");
           addWinBtn.type = "button";
           addWinBtn.className = "clws-add-win";
-          addWinBtn.setAttribute("aria-label", "New window in " + sess.name);
-          addWinBtn.textContent = "+";
+          setIconButton(addWinBtn, "bi-plus-lg", "+", "New window in " + sess.name);
           addWinBtn.addEventListener("click", function (ev) {
             if (ev && ev.stopPropagation) {
               ev.stopPropagation();
@@ -1086,21 +1136,14 @@
           if (isKilling) {
             killBtn.disabled = true;
             killBtn.setAttribute("aria-busy", "true");
-            killBtn.setAttribute("aria-label", "Closing session " + sess.name);
-            killBtn.title = "Closing session " + sess.name;
-            killBtn.textContent = "\u2026";
+            setIconButton(killBtn, "bi-hourglass-split", "\u2026", "Closing session " + sess.name);
           } else if (isArmed) {
+            setIconButton(killBtn, "bi-question-lg", "?", "Click again to close session " + sess.name);
             killBtn.setAttribute("aria-label", "Confirm close session " + sess.name);
-            killBtn.title = "Click again to close session " + sess.name;
-            killBtn.textContent = "?";
           } else if (isLastSession) {
-            killBtn.setAttribute("aria-label", "Cannot close the last remaining session");
-            killBtn.title = "Cannot close the last remaining session";
-            killBtn.textContent = "\u00d7";
+            setIconButton(killBtn, "bi-x-lg", "\u00d7", "Cannot close the last remaining session");
           } else {
-            killBtn.setAttribute("aria-label", "Close session " + sess.name);
-            killBtn.title = "Close session " + sess.name;
-            killBtn.textContent = "\u00d7";
+            setIconButton(killBtn, "bi-x-lg", "\u00d7", "Close session " + sess.name);
           }
           killBtn.addEventListener("click", function (ev) {
             if (ev && ev.stopPropagation) {
@@ -1335,30 +1378,26 @@
       var collapseBtn = doc.createElement("button");
       collapseBtn.id = "web-shell-sidebar-collapse";
       collapseBtn.type = "button";
-      collapseBtn.textContent = "Collapse";
-      collapseBtn.title = "Collapse sidebar";
+      setIconButton(collapseBtn, "bi-layout-sidebar-inset", "Collapse", "Collapse sidebar");
       head.appendChild(titleWrap);
       head.appendChild(collapseBtn);
 
-      // Compact controls: Focus / Fullscreen / Theme toggle (DESIGN.md unified shell chrome).
+      // Compact controls: Focus / Fullscreen / Theme / Alerts / Install (DESIGN.md unified shell chrome).
       var controls = doc.createElement("div");
       controls.className = "clws-controls";
       focusToggleBtn = doc.createElement("button");
       focusToggleBtn.id = "web-shell-focus-mode";
       focusToggleBtn.type = "button";
-      focusToggleBtn.textContent = "Focus";
+      setIconButton(focusToggleBtn, "bi-arrows-angle-expand", "Focus", "Focus mode (Alt+Shift+F)");
       focusToggleBtn.setAttribute("aria-pressed", "false");
-      focusToggleBtn.title = "Focus mode (Alt+Shift+F)";
-      var fullscreenBtn = doc.createElement("button");
+      fullscreenBtn = doc.createElement("button");
       fullscreenBtn.id = "web-shell-fullscreen-toggle";
       fullscreenBtn.type = "button";
-      fullscreenBtn.textContent = "Fullscreen";
-      fullscreenBtn.title = "Toggle fullscreen";
+      setIconButton(fullscreenBtn, "bi-fullscreen", "Fullscreen", "Toggle fullscreen");
       themeToggleBtn = doc.createElement("button");
       themeToggleBtn.id = "web-shell-theme-toggle";
       themeToggleBtn.type = "button";
-      themeToggleBtn.textContent = "Light";
-      themeToggleBtn.title = "Switch color theme (Alt+Shift+L)";
+      setIconButton(themeToggleBtn, "bi-sun", "Light", "Switch color theme (Alt+Shift+L)");
       controls.appendChild(focusToggleBtn);
       controls.appendChild(fullscreenBtn);
       controls.appendChild(themeToggleBtn);
@@ -1366,8 +1405,7 @@
       alertsBtn.id = "clws-notify-btn";
       alertsBtn.type = "button";
       alertsBtn.className = "clws-hdr-btn";
-      alertsBtn.textContent = "Alerts";
-      alertsBtn.title = "Notification settings";
+      setIconButton(alertsBtn, "bi-bell", "Alerts", "Notification settings");
       alertsBtn.setAttribute("aria-haspopup", "dialog");
       alertsBtn.addEventListener("click", function (ev) {
         // Keep the opening click from reaching the document outside-click closer.
@@ -1380,6 +1418,63 @@
       });
       controls.appendChild(alertsBtn);
 
+      // Chrome/Edge standalone PWA install trigger (hidden until beforeinstallprompt fires).
+      var installBtn = doc.createElement("button");
+      installBtn.id = "web-shell-install-app";
+      installBtn.type = "button";
+      installBtn.className = "clws-hdr-btn";
+      installBtn.hidden = true;
+      setIconButton(installBtn, "bi-download", "Install app", "Install Web Shell app");
+      var deferredShellInstall = null;
+      var shellInstallBusy = false;
+      function isShellStandalone() {
+        try {
+          if (win && win.matchMedia && win.matchMedia("(display-mode: standalone)").matches) return true;
+          if (win && win.navigator && win.navigator.standalone === true) return true;
+        } catch (_err) {}
+        return false;
+      }
+      if (win && typeof win.addEventListener === "function" && !isShellStandalone()) {
+        win.addEventListener("beforeinstallprompt", function (ev) {
+          if (isShellStandalone()) { installBtn.hidden = true; return; }
+          if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+          deferredShellInstall = ev;
+          installBtn.disabled = false;
+          installBtn.hidden = false;
+        });
+        win.addEventListener("appinstalled", function () {
+          deferredShellInstall = null;
+          shellInstallBusy = false;
+          installBtn.disabled = false;
+          installBtn.hidden = true;
+        });
+      }
+      installBtn.addEventListener("click", function () {
+        if (shellInstallBusy || !deferredShellInstall) return;
+        shellInstallBusy = true;
+        installBtn.disabled = true;
+        var promptEv = deferredShellInstall;
+        deferredShellInstall = null;
+        var res;
+        try {
+          res = promptEv.prompt();
+        } catch (_err) {
+          shellInstallBusy = false;
+          installBtn.disabled = false;
+          installBtn.hidden = true;
+          return;
+        }
+        Promise.resolve(res)
+          .then(function () { return promptEv.userChoice; })
+          .catch(function () {})
+          .then(function () {
+            shellInstallBusy = false;
+            installBtn.disabled = false;
+            installBtn.hidden = true;
+          });
+      });
+      controls.appendChild(installBtn);
+
       // Terminal font-size zoom controls persisted under clws_font_size_v1.
       var FONT_SIZE_KEY = "clws_font_size_v1";
       var FONT_SIZE_MIN = 10;
@@ -1391,8 +1486,7 @@
       var fontDecBtn = doc.createElement("button");
       fontDecBtn.id = "web-shell-font-dec";
       fontDecBtn.type = "button";
-      fontDecBtn.textContent = "A-";
-      fontDecBtn.title = "Decrease terminal font size";
+      setIconButton(fontDecBtn, "bi-dash-lg", "A-", "Decrease terminal font size");
       var fontResetBtn = doc.createElement("button");
       fontResetBtn.id = "web-shell-font-reset";
       fontResetBtn.type = "button";
@@ -1401,8 +1495,7 @@
       var fontIncBtn = doc.createElement("button");
       fontIncBtn.id = "web-shell-font-inc";
       fontIncBtn.type = "button";
-      fontIncBtn.textContent = "A+";
-      fontIncBtn.title = "Increase terminal font size";
+      setIconButton(fontIncBtn, "bi-plus-lg", "A+", "Increase terminal font size");
 
       function readZoomOverride() {
         try {
@@ -1490,18 +1583,18 @@
       exitFocusBtn = doc.createElement("button");
       exitFocusBtn.id = "web-shell-exit-focus";
       exitFocusBtn.type = "button";
-      exitFocusBtn.textContent = "Show controls";
+      setIconButton(exitFocusBtn, "bi-eye", "Show controls", "Show controls");
       focusFullscreenBtn = doc.createElement("button");
       focusFullscreenBtn.id = "web-shell-focus-fullscreen";
       focusFullscreenBtn.type = "button";
-      focusFullscreenBtn.textContent = "Fullscreen";
+      setIconButton(focusFullscreenBtn, "bi-fullscreen", "Fullscreen", "Toggle fullscreen");
       focusRestoreBar.appendChild(exitFocusBtn);
       focusRestoreBar.appendChild(focusFullscreenBtn);
 
       var openBtn = doc.createElement("button");
       openBtn.id = "web-shell-sidebar-open";
       openBtn.type = "button";
-      openBtn.textContent = "Sessions";
+      setIconButton(openBtn, "bi-layout-sidebar", "Sessions", "Open sessions sidebar");
       openBtn.setAttribute("aria-controls", "web-shell-sidebar");
 
       statusEl = doc.createElement("div");
@@ -1522,14 +1615,14 @@
       var submit = doc.createElement("button");
       submit.id = "web-shell-new-session-submit";
       submit.type = "submit";
-      submit.textContent = "+ New session";
+      setIconButton(submit, "bi-plus-lg", "+ New session", "Create new session");
       form.appendChild(inputEl);
       form.appendChild(submit);
 
       var pasteBtn = doc.createElement("button");
       pasteBtn.id = "web-shell-sidebar-paste";
       pasteBtn.type = "button";
-      pasteBtn.textContent = "Paste";
+      setIconButton(pasteBtn, "bi-clipboard-plus", "Paste", "Paste into terminal");
 
       backdropEl = doc.createElement("div");
       backdropEl.id = "web-shell-sidebar-backdrop";

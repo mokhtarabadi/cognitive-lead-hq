@@ -4,6 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Brain ACP Chat</title>
+    <meta name="theme-color" content="#0b0e14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Brain Chat" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,8 +24,14 @@
       integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=16" />
-    <link rel="stylesheet" href="/static/viewer.css?v=16" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+      integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/composer/theme.css?v=17" />
+    <link rel="stylesheet" href="/static/viewer.css?v=17" />
   </head>
   <body>
     <main class="app-root">
@@ -56,9 +70,12 @@
             <button
               type="button"
               id="btn-new-chat"
-              class="btn btn-sm btn-primary new-chat-btn"
+              class="btn btn-sm btn-primary new-chat-btn btn-icon-only"
+              title="New chat"
+              aria-label="New chat"
             >
-              + New Chat
+              <i class="bi bi-plus-lg" aria-hidden="true"></i>
+              <span class="sr-only">+ New Chat</span>
             </button>
           </div>
           <div class="inbox-search-wrap">
@@ -79,20 +96,33 @@
           >
             <button
               type="button"
-              class="inbox-filter-btn active"
+              class="inbox-filter-btn btn-icon-only active"
               data-filter="all"
+              title="All chats"
+              aria-label="All chats"
             >
-              All
-            </button>
-            <button type="button" class="inbox-filter-btn" data-filter="pinned">
-              Pinned
+              <i class="bi bi-chat-dots" aria-hidden="true"></i>
+              <span class="sr-only">All</span>
             </button>
             <button
               type="button"
-              class="inbox-filter-btn"
-              data-filter="archived"
+              class="inbox-filter-btn btn-icon-only"
+              data-filter="pinned"
+              title="Pinned chats"
+              aria-label="Pinned chats"
             >
-              Archived
+              <i class="bi bi-pin-angle" aria-hidden="true"></i>
+              <span class="sr-only">Pinned</span>
+            </button>
+            <button
+              type="button"
+              class="inbox-filter-btn btn-icon-only"
+              data-filter="archived"
+              title="Archived chats"
+              aria-label="Archived chats"
+            >
+              <i class="bi bi-archive" aria-hidden="true"></i>
+              <span class="sr-only">Archived</span>
             </button>
           </div>
           <nav
@@ -115,21 +145,23 @@
           <button
             type="button"
             id="btn-exit-focus"
-            class="btn btn-sm header-btn"
+            class="btn btn-sm header-btn btn-icon-only"
             title="Restore sidebar and header controls (Esc)"
             aria-label="Restore header and sidebar"
           >
-            Show controls
+            <i class="bi bi-eye" aria-hidden="true"></i>
+            <span class="sr-only">Show controls</span>
           </button>
           <button
             type="button"
             id="btn-focus-fullscreen"
-            class="btn btn-sm header-btn"
+            class="btn btn-sm header-btn btn-icon-only"
             title="Toggle browser fullscreen"
             aria-label="Toggle browser fullscreen"
             aria-pressed="false"
           >
-            Fullscreen
+            <i class="bi bi-fullscreen" aria-hidden="true"></i>
+            <span class="sr-only">Fullscreen</span>
           </button>
         </div>
 
@@ -143,10 +175,12 @@
           <button
             type="button"
             id="btn-selection-comment"
-            class="btn btn-sm btn-primary selection-comment-trigger"
+            class="btn btn-sm btn-primary selection-comment-trigger btn-icon-only"
+            title="Add review comment on selection"
             aria-label="Add review comment on selection"
           >
-            Comment
+            <i class="bi bi-chat-left-quote" aria-hidden="true"></i>
+            <span class="sr-only">Comment</span>
           </button>
           <div
             id="selection-comment-editor"
@@ -181,16 +215,22 @@
               <button
                 type="button"
                 id="btn-selection-comment-cancel"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Cancel comment"
+                aria-label="Cancel comment"
               >
-                Cancel
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+                <span class="sr-only">Cancel</span>
               </button>
               <button
                 type="button"
                 id="btn-selection-comment-save"
-                class="btn btn-sm btn-primary"
+                class="btn btn-sm btn-primary btn-icon-only"
+                title="Add comment"
+                aria-label="Add comment"
               >
-                Add
+                <i class="bi bi-check-lg" aria-hidden="true"></i>
+                <span class="sr-only">Add</span>
               </button>
             </div>
           </div>
@@ -201,11 +241,13 @@
             <button
               type="button"
               id="btn-sidebar-toggle"
-              class="btn btn-sm header-btn"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Toggle sidebar"
               aria-label="Toggle sidebar"
               aria-expanded="true"
             >
-              Chats
+              <i class="bi bi-layout-sidebar" aria-hidden="true"></i>
+              <span class="sr-only">Chats</span>
             </button>
             <h1>Brain ACP Chat</h1>
             <span
@@ -225,56 +267,76 @@
             >
             <div class="header-actions">
               <div class="font-zoom-group" role="group" aria-label="Chat text size">
-                <button type="button" id="btn-font-dec" class="btn-icon-sm font-zoom-btn" aria-label="Decrease text size" title="Decrease text size">A-</button>
+                <button type="button" id="btn-font-dec" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Decrease text size" title="Decrease text size"><i class="bi bi-dash-lg" aria-hidden="true"></i><span class="sr-only">A-</span></button>
                 <button type="button" id="btn-font-reset" class="btn-icon-sm font-zoom-reset" aria-label="Reset text size to 100%" title="Reset text size">100%</button>
-                <button type="button" id="btn-font-inc" class="btn-icon-sm font-zoom-btn" aria-label="Increase text size" title="Increase text size">A+</button>
+                <button type="button" id="btn-font-inc" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Increase text size" title="Increase text size"><i class="bi bi-plus-lg" aria-hidden="true"></i><span class="sr-only">A+</span></button>
               </div>
               <button
                 type="button"
+                id="btn-install-app"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Install Brain ACP Chat app"
+                aria-label="Install Brain ACP Chat app"
+                hidden
+              >
+                <i class="bi bi-download" aria-hidden="true"></i>
+                <span class="sr-only">Install app</span>
+              </button>
+              <button
+                type="button"
                 id="btn-focus-mode"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
                 title="Collapse surrounding controls (Alt+Shift+F)"
                 aria-label="Toggle focus mode"
                 aria-pressed="false"
               >
-                Focus
+                <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
+                <span class="sr-only">Focus</span>
               </button>
               <button
                 type="button"
                 id="btn-fullscreen-toggle"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
                 title="Toggle fullscreen focus mode"
                 aria-label="Toggle fullscreen mode"
                 aria-pressed="false"
               >
-                Fullscreen
+                <i class="bi bi-fullscreen" aria-hidden="true"></i>
+                <span class="sr-only">Fullscreen</span>
               </button>
               <button
                 type="button"
                 id="btn-notify-settings"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Notification settings"
                 aria-label="Notification settings"
                 aria-haspopup="dialog"
                 aria-expanded="false"
                 aria-controls="notify-popover"
               >
-                Alerts
+                <i class="bi bi-bell" aria-hidden="true"></i>
+                <span class="sr-only">Alerts</span>
               </button>
               <button
                 type="button"
                 id="btn-theme-toggle"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Switch color theme"
                 aria-label="Switch color theme"
               >
-                Light
+                <i class="bi bi-sun" aria-hidden="true"></i>
+                <span class="sr-only">Light</span>
               </button>
               <button
                 type="button"
                 id="btn-logout"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Logout"
+                aria-label="Logout"
                 hidden
               >
-                Logout
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                <span class="sr-only">Logout</span>
               </button>
             </div>
           </header>
@@ -340,9 +402,12 @@
               <button
                 type="button"
                 id="btn-retry-load"
-                class="btn btn-sm header-btn"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Retry loading session"
+                aria-label="Retry loading session"
               >
-                Retry
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                <span class="sr-only">Retry</span>
               </button>
             </div>
             <div id="waiting-state" class="waiting-state">
@@ -368,9 +433,12 @@
               <button
                 type="button"
                 id="btn-load-older"
-                class="btn btn-sm header-btn load-older-btn"
+                class="btn btn-sm header-btn load-older-btn btn-icon-only"
+                title="Load older messages"
+                aria-label="Load older messages"
               >
-                Load older messages
+                <i class="bi bi-clock-history" aria-hidden="true"></i>
+                <span class="sr-only">Load older messages</span>
               </button>
               <span
                 id="load-older-status"
@@ -379,8 +447,9 @@
               ></span>
             </div>
             <div id="feed" class="feed"></div>
-            <button type="button" id="jump-latest" class="jump-latest" hidden>
-              Jump to latest ↓
+            <button type="button" id="jump-latest" class="jump-latest btn-icon-only" title="Jump to latest" aria-label="Jump to latest" hidden>
+              <i class="bi bi-arrow-down" aria-hidden="true"></i>
+              <span class="sr-only">Jump to latest ↓</span>
             </button>
           </div>
 
@@ -421,52 +490,68 @@
                 <button
                   type="button"
                   id="btn-voice-add"
-                  class="btn btn-sm header-btn btn-secondary-sm"
+                  class="btn btn-sm header-btn btn-secondary-sm btn-icon-only"
+                  title="Record another voice clip"
                   aria-label="Record another voice clip"
                   hidden
                 >
-                  + Add voice
+                  <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                  <span class="sr-only">+ Add voice</span>
                 </button>
                 <button
                   type="button"
                   id="btn-voice-download"
-                  class="btn btn-sm header-btn btn-secondary-sm"
+                  class="btn btn-sm header-btn btn-secondary-sm btn-icon-only"
+                  title="Download recorded voice clip"
                   aria-label="Download recorded voice clip"
                   hidden
                 >
-                  Download
+                  <i class="bi bi-download" aria-hidden="true"></i>
+                  <span class="sr-only">Download</span>
                 </button>
                 <button
                   type="button"
                   id="btn-voice-stop"
-                  class="btn btn-sm btn-primary"
+                  class="btn btn-sm btn-primary btn-icon-only"
+                  title="Stop recording"
+                  aria-label="Stop recording"
                   hidden
                 >
-                  Stop
+                  <i class="bi bi-stop-fill" aria-hidden="true"></i>
+                  <span class="sr-only">Stop</span>
                 </button>
                 <button
                   type="button"
                   id="btn-voice-cancel"
-                  class="btn btn-sm header-btn"
+                  class="btn btn-sm header-btn btn-icon-only"
+                  title="Cancel recording"
+                  aria-label="Cancel recording"
                   hidden
                 >
-                  Cancel
+                  <i class="bi bi-x-lg" aria-hidden="true"></i>
+                  <span class="sr-only">Cancel</span>
                 </button>
                 <button
                   type="button"
                   id="btn-voice-delete"
-                  class="btn btn-sm header-btn voice-delete-btn"
+                  class="btn btn-sm header-btn voice-delete-btn btn-icon-only"
+                  title="Delete recorded voice"
+                  aria-label="Delete recorded voice"
                   hidden
                 >
-                  Delete
+                  <i class="bi bi-trash" aria-hidden="true"></i>
+                  <span class="sr-only">Delete</span>
                 </button>
                 <button
                   type="button"
                   id="btn-voice-send"
-                  class="btn btn-sm btn-primary"
+                  class="btn btn-sm btn-primary btn-icon-only"
+                  title="Send voice"
+                  aria-label="Send voice"
                   hidden
                 >
-                  Send voice
+                  <i class="bi bi-send-fill" aria-hidden="true"></i>
+                  <span class="sr-only">Send voice</span>
                 </button>
               </div>
             </div>
@@ -486,9 +571,12 @@
                 <button
                   type="button"
                   id="btn-clear-review-comments"
-                  class="btn btn-sm header-btn review-comments-clear"
+                  class="btn btn-sm header-btn review-comments-clear btn-icon-only"
+                  title="Clear all review comments"
+                  aria-label="Clear all review comments"
                 >
-                  Clear all
+                  <i class="bi bi-trash" aria-hidden="true"></i>
+                  <span class="sr-only">Clear all</span>
                 </button>
               </div>
               <div id="review-comments-list" class="review-comments-list"></div>
@@ -526,48 +614,59 @@
                 <button
                   type="button"
                   id="btn-attach-media"
-                  class="btn btn-sm header-btn"
+                  class="btn btn-sm header-btn btn-icon-only"
                   title="Attach image or audio"
+                  aria-label="Attach image or audio"
                   hidden
                 >
-                  + Media
+                  <i class="bi bi-paperclip" aria-hidden="true"></i>
+                  <span class="sr-only">+ Media</span>
                 </button>
                 <button
                   type="button"
                   id="btn-record-voice"
-                  class="btn btn-sm header-btn voice-record-btn"
+                  class="btn btn-sm header-btn voice-record-btn btn-icon-only"
                   title="Record voice message"
                   aria-label="Record voice message"
                   hidden
                 >
-                  Voice
+                  <i class="bi bi-mic" aria-hidden="true"></i>
+                  <span class="sr-only">Voice</span>
                   <span id="voice-count-badge" class="voice-badge-count" hidden></span>
                 </button>
                 <button
                   type="button"
                   id="btn-slash-cmds"
-                  class="btn btn-sm header-btn"
+                  class="btn btn-sm header-btn btn-icon-only"
                   title="ACP Slash Commands"
+                  aria-label="ACP Slash Commands"
                   hidden
                 >
-                  /
+                  <i class="bi bi-slash-square" aria-hidden="true"></i>
+                  <span class="sr-only">/</span>
                 </button>
-                <button id="btn-paste-clipboard" type="button" class="btn btn-sm header-btn" title="Paste from clipboard" aria-label="Paste from clipboard">Paste</button>
-                <button id="btn-quick-phrases" type="button" class="btn btn-sm header-btn" title="Insert workflow phrase" aria-label="Insert workflow phrase" aria-haspopup="menu" aria-expanded="false" aria-controls="phrases-menu">Phrases ▾</button>
+                <button id="btn-paste-clipboard" type="button" class="btn btn-sm header-btn btn-icon-only" title="Paste from clipboard" aria-label="Paste from clipboard"><i class="bi bi-clipboard-plus" aria-hidden="true"></i><span class="sr-only">Paste</span></button>
+                <button id="btn-quick-phrases" type="button" class="btn btn-sm header-btn btn-icon-only" title="Insert workflow phrase" aria-label="Insert workflow phrase" aria-haspopup="menu" aria-expanded="false" aria-controls="phrases-menu"><i class="bi bi-lightning-charge" aria-hidden="true"></i><span class="sr-only">Phrases ▾</span></button>
                 <button
                   type="button"
                   id="btn-cancel"
-                  class="btn btn-sm header-btn"
+                  class="btn btn-sm header-btn btn-icon-only"
+                  title="Stop generation"
+                  aria-label="Stop generation"
                   hidden
                 >
-                  Stop
+                  <i class="bi bi-stop-circle" aria-hidden="true"></i>
+                  <span class="sr-only">Stop</span>
                 </button>
                 <button
                   type="submit"
                   id="btn-send"
-                  class="btn btn-sm btn-primary"
+                  class="btn btn-sm btn-primary btn-icon-only"
+                  title="Send message"
+                  aria-label="Send message"
                 >
-                  Send
+                  <i class="bi bi-send-fill" aria-hidden="true"></i>
+                  <span class="sr-only">Send</span>
                 </button>
               </div>
             </div>
@@ -576,14 +675,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=16"></script>
-    <script src="/static/safe-markdown.js?v=16"></script>
-    <script src="/static/segmenter.js?v=16"></script>
+    <script src="/composer/openui-preview.js?v=17"></script>
+    <script src="/static/safe-markdown.js?v=17"></script>
+    <script src="/static/segmenter.js?v=17"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=16"></script>
+    <script src="/static/viewer.js?v=17"></script>
   </body>
 </html>

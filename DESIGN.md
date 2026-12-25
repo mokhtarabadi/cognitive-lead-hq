@@ -107,17 +107,18 @@ Line-height is `1.25` for display headings, `1.3` for section headings, `1.6` fo
 
 ## 4. Component Stylings
 
-### Implementation baseline — Bootstrap 5.3.3 (pinned jsDelivr CDN + SRI)
+### Implementation baseline — Bootstrap 5.3.3 & Bootstrap Icons 1.11.3 (pinned jsDelivr CDN + SRI)
 
-Surfaces load Bootstrap 5.3.3 CSS from pinned jsDelivr CDN with verified SHA-384 SRI (`crossorigin="anonymous"`) and local `theme.css`. Third-party scripts load from pinned jsDelivr URLs with SRI. No build step and no node toolchain. Zero vendored third-party CSS/font/JS files in `vendor/` directories. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
+Surfaces load Bootstrap 5.3.3 CSS and `bootstrap-icons@1.11.3` CSS (`https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css`, SHA-384 SRI `sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+`, zero JS execution) from pinned jsDelivr CDN with verified SHA-384 SRI (`crossorigin="anonymous"`) alongside Google Fonts v2 CDN (`Inter`, `Vazirmatn`, `JetBrains Mono`) and local `theme.css`. Third-party scripts load from pinned jsDelivr URLs with SRI. No build step and no node toolchain. Zero vendored third-party CSS/font/JS/PNG files in `vendor/` directories. `theme.css` maps the palette above onto Bootstrap's variables (`--bs-body-bg`, `--bs-border-color`, `--bs-primary`, `--bs-border-radius*`, `--bs-focus-ring-color`, `--bs-font-monospace`) and adds the few primitives Bootstrap lacks: `.chip`, `.page`, `.label`, `.gd-dialog`, `.mono`. Components below therefore name the Bootstrap class where one exists; only what Bootstrap has no equivalent for is a thin custom layer on the same tokens. A screen that needs a class outside this set is a design change, not an implementation detail.
 
-### Buttons
+### Buttons & Icon-Only Chrome Controls
 
 - `btn btn-primary` — accent fill, ink text, radius 6, height 32 (`btn-sm` inside cards).
 - `btn btn-outline-secondary` — hairline border, transparent fill, hover raises the surface.
 - `btn btn-outline-danger` — danger text and border, 12% danger fill on hover only.
 - Ghost actions are `btn btn-outline-secondary` without a fill; text links carry no underline until hover.
 - Transitions 120ms `ease-out` on background, border, color; `btn` never transforms.
+- **Icon-Only Chrome Buttons (`.btn-icon-only` / `.clws-icon-btn`):** Compact `32x32px` desktop (`44x44px` on coarse touch pointers / `<= 859px`), centered flex, `line-height: 1`, `font-size: 1rem` icon glyph, visible `2px solid var(--gd-accent)` `:focus-visible` outline. Every icon button carries `<i class="bi bi-..." aria-hidden="true"></i>` + `<span class="sr-only">Label</span>` (`.clws-sr-only` in Web Shell) + `aria-label` + `title` so screen readers, keyboard users, and existing `textContent` contracts stay intact. Visible text is kept only on auth form submit, notification consent dialog actions, literal mobile terminal keycaps, and live `100%` / `Auto` font-size readouts.
 
 ### Cards & Lanes
 
@@ -176,6 +177,14 @@ Both the **Multi-Voice Composer Tray** (`brain-viewer`) and the **Web Shell Reco
 | --- | --- | --- | --- | --- |
 | **Multi-Voice Composer Tray** (`#voice-tray`, `#voice-clips-list`) | Tray hidden; `#btn-record-voice` ready (`--gd-muted` icon, badge hidden). | Recording/requesting/sending: `--gd-danger` dot + `--gd-text` status + tabular-nums timer; `#voice-clips-list` shows active clip count (up to 4). | Inline `--gd-danger` border/text message; queued clips and `blob:` URLs stay preserved for Retry or Download. | Clips ready (`--gd-surface`/`--gd-raised`): single clip mirrors `#voice-preview-audio` + Download; 2–4 clips list rows with `<audio>`, Download, and Remove. |
 | **Web Shell Reconnect Banner** (`#web-shell-reconnect-banner`) | Hidden while WebSocket is `OPEN` and steady (`#web-shell-conn-dot` `--gd-success`). | `reconnecting` / `offline`: floating pill (`--gd-raised`, `--gd-warning` border) with attempt/countdown text, `Retry now`, and `Reload`. | `auth_required` / `failed`: `--gd-danger` border with clear action copy (`Reload` or `Retry now` + `Reload`). | Transient `Reconnected` notice (`--gd-success` border, auto-hides after `2s`) while syncing sidebar dot and tmux tree. |
+| **Icon Toolbars** (`.btn-icon-only`, `.clws-icon-btn`) | Hairline `--gd-border`, `--gd-muted`/`--gd-text` glyph, `aria-label` + `title` + `.sr-only` text. | Pressed/active (`aria-pressed="true"` / `.is-active`): `--gd-accent` border/text; recording mic uses `--gd-danger`. | Disabled/unavailable: `opacity: 0.45`, `cursor: not-allowed`; copy error swaps icon to `bi-exclamation-triangle`. | Transient confirmation swaps glyph (`bi-check2` / `bi-clipboard-check`) without shifting button width. |
+| **Install App Button** (`#btn-install-app`, `#web-shell-install-app`) | Hidden when already `display-mode: standalone` or before `beforeinstallprompt` fires. | Prompt in flight: button disabled (single-flight re-entrancy guard) while awaiting `userChoice`. | Dismissed or unavailable: button hides cleanly with zero thrown errors. | `accepted` / `appinstalled`: button hides and announces installation via polite live region. |
+
+### Graphite Desk App Icons & Dual Installable PWA
+
+- **Brain ACP Chat** (`id: "/?app=brain-acp-chat"`, `name: "Brain ACP Chat"`, `short_name: "Brain Chat"`): `#0b0e14` canvas, `#141a23`/`#263141` frame, `#5eead4` neural/chat spark emblem, `#e6ebf2` accent nodes.
+- **Web Shell** (`id: "/?app=cognitive-web-shell"`, `name: "Cognitive Lead Web Shell"`, `short_name: "Web Shell"`): `#0b0e14` canvas, `#263141` border, `#5eead4` `>` prompt chevron, `#e6ebf2` `_` cursor bar.
+- Both surfaces generate icons deterministically via pure Python stdlib (`struct` + `zlib`, zero committed binaries): `180x180` (`apple-touch-icon`), `192x192` (`any`), `512x512` (`any`), `512x512` (`maskable` with full-bleed `#0b0e14` background and 20% safe-zone inset), plus scalable `icon.svg`. Service workers remain zero-cache notification workers only (zero `fetch` handlers).
 
 ## 5. Layout Principles
 

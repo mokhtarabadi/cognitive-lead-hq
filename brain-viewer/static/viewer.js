@@ -89,6 +89,7 @@
   var toggleNotifyPreviewEl = document.getElementById("toggle-notify-preview");
   var btnNotifyTestEl = document.getElementById("btn-notify-test");
   var btnLogoutEl = document.getElementById("btn-logout");
+  var btnInstallAppEl = document.getElementById("btn-install-app");
   var btnFontDecEl = document.getElementById("btn-font-dec");
   var btnFontResetEl = document.getElementById("btn-font-reset");
   var btnFontIncEl = document.getElementById("btn-font-inc");
@@ -244,6 +245,134 @@
   var voiceClipSeq = 0;
   var currentFontScale = FONT_SCALE_DEFAULT;
   var voiceIdbPromise = null;
+  var deferredInstallPrompt = null;
+  var installPromptBusy = false;
+
+  /**
+   * Render a Bootstrap Icon + screen-reader label inside a button using pure DOM APIs.
+   * Never uses innerHTML; falls back to textContent for minimal test stubs.
+   */
+  function setButtonIcon(btn, iconClass, label, opts) {
+    if (!btn) return;
+    var text = String(label || "");
+    var titleText = opts && opts.title ? String(opts.title) : text;
+    // Allow row-level icon controls to carry unique context-qualified aria-labels while keeping concise tooltip titles.
+    var ariaText = opts && opts.ariaLabel ? String(opts.ariaLabel) : titleText;
+    if (typeof btn.setAttribute === "function") {
+      btn.setAttribute("aria-label", ariaText);
+      btn.setAttribute("title", titleText);
+    }
+    if (btn.classList && typeof btn.classList.add === "function") {
+      btn.classList.add("btn-icon-only");
+    }
+    if (typeof document.createElement === "function" && typeof btn.replaceChildren === "function") {
+      var icon = document.createElement("i");
+      icon.className = "bi " + iconClass;
+      if (typeof icon.setAttribute === "function") icon.setAttribute("aria-hidden", "true");
+      var sr = document.createElement("span");
+      sr.className = "sr-only";
+      sr.textContent = text;
+      btn.replaceChildren(icon, sr);
+    } else {
+      btn.textContent = text;
+    }
+  }
+
+  /** Toggle the mic icon inside #btn-record-voice without removing #voice-count-badge. */
+  function syncRecordVoiceIcon(isActive) {
+    if (!btnRecordVoiceEl) return;
+    var cls = "bi " + (isActive ? "bi-mic-fill" : "bi-mic");
+    if (typeof btnRecordVoiceEl.querySelector === "function") {
+      var existing = btnRecordVoiceEl.querySelector("i");
+      if (existing) {
+        existing.className = cls;
+        return;
+      }
+    }
+    if (Array.isArray(btnRecordVoiceEl.children)) {
+      for (var i = 0; i < btnRecordVoiceEl.children.length; i++) {
+        var child = btnRecordVoiceEl.children[i];
+        if (child && String(child.tagName || "").toUpperCase() === "I") {
+          child.className = cls;
+          return;
+        }
+      }
+    }
+  }
+
+  /** Return true when running inside an installed standalone PWA window. */
+  function isStandalonePwa() {
+    try {
+      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+        return true;
+      }
+      if (typeof navigator !== "undefined" && navigator.standalone === true) {
+        return true;
+      }
+    } catch (err) {
+      // Ignore matchMedia errors in older browsers or stubs.
+    }
+    return false;
+  }
+
+  /** Wire Chrome/Edge beforeinstallprompt and appinstalled events to #btn-install-app. */
+  function installBrainPwaPrompt() {
+    if (!btnInstallAppEl || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+    if (isStandalonePwa()) {
+      btnInstallAppEl.hidden = true;
+      return;
+    }
+    window.addEventListener("beforeinstallprompt", function (ev) {
+      if (isStandalonePwa()) {
+        btnInstallAppEl.hidden = true;
+        return;
+      }
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+      deferredInstallPrompt = ev;
+      btnInstallAppEl.disabled = false;
+      btnInstallAppEl.hidden = false;
+    });
+    window.addEventListener("appinstalled", function () {
+      deferredInstallPrompt = null;
+      installPromptBusy = false;
+      btnInstallAppEl.disabled = false;
+      btnInstallAppEl.hidden = true;
+      announceA11y("Brain ACP Chat installed");
+    });
+    btnInstallAppEl.addEventListener("click", function () {
+      if (installPromptBusy || !deferredInstallPrompt) return;
+      installPromptBusy = true;
+      btnInstallAppEl.disabled = true;
+      var promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      var p;
+      try {
+        p = promptEvent.prompt();
+      } catch (err) {
+        installPromptBusy = false;
+        btnInstallAppEl.disabled = false;
+        btnInstallAppEl.hidden = true;
+        return;
+      }
+      Promise.resolve(p)
+        .then(function () { return promptEvent.userChoice; })
+        .then(function (choice) {
+          if (choice && choice.outcome === "accepted") {
+            announceA11y("Brain ACP Chat installed");
+          }
+        })
+        .catch(function () {
+          // Dismissed or unavailable prompt must never throw.
+        })
+        .then(function () {
+          installPromptBusy = false;
+          btnInstallAppEl.disabled = false;
+          btnInstallAppEl.hidden = true;
+        });
+    });
+  }
 
   function safeGet(key) {
     try {
@@ -842,11 +971,11 @@
       btnLoadOlderEl.disabled = loadingOlder;
       btnLoadOlderEl.setAttribute("aria-busy", loadingOlder ? "true" : "false");
       if (olderLoadError) {
-        btnLoadOlderEl.textContent = "Retry loading older messages";
+        setButtonIcon(btnLoadOlderEl, "bi-arrow-clockwise", "Retry loading older messages");
       } else if (loadingOlder) {
-        btnLoadOlderEl.textContent = "Loading older messages...";
+        setButtonIcon(btnLoadOlderEl, "bi-hourglass-split", "Loading older messages...");
       } else {
-        btnLoadOlderEl.textContent = "Load older messages";
+        setButtonIcon(btnLoadOlderEl, "bi-clock-history", "Load older messages");
       }
     }
     if (loadOlderStatusEl) {
@@ -886,7 +1015,12 @@
       document.documentElement.setAttribute("data-bs-theme", currentTheme);
     }
     if (btnThemeToggleEl) {
-      btnThemeToggleEl.textContent = currentTheme === "light" ? "Dark" : "Light";
+      setButtonIcon(
+        btnThemeToggleEl,
+        currentTheme === "light" ? "bi-moon-stars" : "bi-sun",
+        currentTheme === "light" ? "Dark" : "Light",
+        { title: currentTheme === "light" ? "Switch to dark theme" : "Switch to light theme" }
+      );
     }
     if (feedEl && typeof feedEl.querySelectorAll === "function") {
       var diagrams = feedEl.querySelectorAll(".mermaid-body");
@@ -1112,12 +1246,22 @@
   function syncFullscreenButtons() {
     var isFs = isBrowserFullscreen();
     if (btnFullscreenToggleEl) {
-      btnFullscreenToggleEl.textContent = isFs ? "Exit FS" : "Fullscreen";
+      setButtonIcon(
+        btnFullscreenToggleEl,
+        isFs ? "bi-fullscreen-exit" : "bi-fullscreen",
+        isFs ? "Exit FS" : "Fullscreen",
+        { title: isFs ? "Exit fullscreen" : "Toggle fullscreen focus mode" }
+      );
       btnFullscreenToggleEl.setAttribute("aria-pressed", isFs ? "true" : "false");
       if (btnFullscreenToggleEl.classList) btnFullscreenToggleEl.classList.toggle("is-active", isFs);
     }
     if (btnFocusFullscreenEl) {
-      btnFocusFullscreenEl.textContent = isFs ? "Exit FS" : "Fullscreen";
+      setButtonIcon(
+        btnFocusFullscreenEl,
+        isFs ? "bi-fullscreen-exit" : "bi-fullscreen",
+        isFs ? "Exit FS" : "Fullscreen",
+        { title: isFs ? "Exit fullscreen" : "Toggle browser fullscreen" }
+      );
       btnFocusFullscreenEl.setAttribute("aria-pressed", isFs ? "true" : "false");
       if (btnFocusFullscreenEl.classList) btnFocusFullscreenEl.classList.toggle("is-active", isFs);
     }
@@ -1155,6 +1299,12 @@
     if (btnFocusModeEl) {
       btnFocusModeEl.setAttribute("aria-pressed", next ? "true" : "false");
       if (btnFocusModeEl.classList) btnFocusModeEl.classList.toggle("is-active", next);
+      setButtonIcon(
+        btnFocusModeEl,
+        next ? "bi-arrows-angle-contract" : "bi-arrows-angle-expand",
+        next ? "Exit focus" : "Focus",
+        { title: "Collapse surrounding controls (Alt+Shift+F)" }
+      );
     }
     if (!opts || !opts.ephemeral) {
       safeSet(FOCUS_STORAGE_KEY, next ? "1" : "0");
@@ -1262,23 +1412,25 @@
   function makeCopyButton(rawText, label) {
     var btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "copy-btn";
-    btn.textContent = label || "Copy";
+    btn.className = "copy-btn btn-icon-only";
+    var baseLabel = label || "Copy";
+    var baseIcon = baseLabel.toLowerCase().indexOf("fence") >= 0 ? "bi-code-square" : "bi-clipboard";
+    setButtonIcon(btn, baseIcon, baseLabel);
     btn.setAttribute("aria-live", "polite");
     btn.addEventListener("click", function (evt) {
       evt.stopPropagation();
       copyTextToClipboard(rawText)
         .then(function () {
-          btn.textContent = "Copied";
+          setButtonIcon(btn, "bi-check2", "Copied");
           setTimeout(function () {
-            btn.textContent = label || "Copy";
+            setButtonIcon(btn, baseIcon, baseLabel);
           }, 1600);
         })
         .catch(function () {
           // Non-blocking feedback: clipboard can fail in insecure contexts or denied permission.
-          btn.textContent = "Copy failed";
+          setButtonIcon(btn, "bi-exclamation-triangle", "Copy failed");
           setTimeout(function () {
-            btn.textContent = label || "Copy";
+            setButtonIcon(btn, baseIcon, baseLabel);
           }, 1600);
         });
     });
@@ -1620,15 +1772,19 @@
       if (details.length >= 2) {
         var toggleBtn = document.createElement("button");
         toggleBtn.type = "button";
-        toggleBtn.className = "msg-action-btn toggle-fences-btn";
-        toggleBtn.textContent = "Expand all";
-        toggleBtn.setAttribute("aria-label", "Expand or collapse all fenced blocks");
+        toggleBtn.className = "msg-action-btn toggle-fences-btn btn-icon-only";
+        setButtonIcon(toggleBtn, "bi-arrows-expand", "Expand all", { title: "Expand or collapse all fenced blocks" });
         toggleBtn.addEventListener("click", function (evt) {
           evt.stopPropagation();
           var allOpen = true;
           details.forEach(function (d) { if (!d.open) allOpen = false; });
           details.forEach(function (d) { d.open = !allOpen; });
-          toggleBtn.textContent = allOpen ? "Expand all" : "Collapse all";
+          setButtonIcon(
+            toggleBtn,
+            allOpen ? "bi-arrows-expand" : "bi-arrows-collapse",
+            allOpen ? "Expand all" : "Collapse all",
+            { title: allOpen ? "Expand all fenced blocks" : "Collapse all fenced blocks" }
+          );
         });
         actions.appendChild(toggleBtn);
       }
@@ -1641,9 +1797,8 @@
 
       var reuseBtn = document.createElement("button");
       reuseBtn.type = "button";
-      reuseBtn.className = "msg-action-btn reuse-prompt-btn";
-      reuseBtn.textContent = "Reuse";
-      reuseBtn.setAttribute("aria-label", "Edit prompt in composer");
+      reuseBtn.className = "msg-action-btn reuse-prompt-btn btn-icon-only";
+      setButtonIcon(reuseBtn, "bi-arrow-return-left", "Reuse", { title: "Edit prompt in composer" });
       reuseBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
         if (!chatInputEl) return;
@@ -1946,9 +2101,10 @@
   function flashPasteButtonLabel(label, ms) {
     if (!btnPasteClipboardEl) return;
     if (pasteFeedbackTimer) clearTimeout(pasteFeedbackTimer);
-    btnPasteClipboardEl.textContent = label;
+    var iconCls = label === "Pasted" || label === "Attached" ? "bi-clipboard-check" : "bi-clipboard-plus";
+    setButtonIcon(btnPasteClipboardEl, iconCls, label, { title: label });
     pasteFeedbackTimer = setTimeout(function () {
-      if (btnPasteClipboardEl) btnPasteClipboardEl.textContent = "Paste";
+      if (btnPasteClipboardEl) setButtonIcon(btnPasteClipboardEl, "bi-clipboard-plus", "Paste", { title: "Paste from clipboard" });
       pasteFeedbackTimer = null;
     }, ms);
   }
@@ -2271,9 +2427,10 @@
       var moreBtn = document.createElement("button");
       moreBtn.type = "button";
       moreBtn.className = "session-more-btn";
-      moreBtn.textContent = "⋯";
-      moreBtn.title = "Chat actions";
-      moreBtn.setAttribute("aria-label", "Actions for " + (sess.title || "chat"));
+      setButtonIcon(moreBtn, "bi-three-dots", "⋯", {
+        title: "Chat actions",
+        ariaLabel: "Actions for " + (sess.title || "chat"),
+      });
       moreBtn.setAttribute("aria-expanded", isActionsOpen ? "true" : "false");
       moreBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
@@ -2287,9 +2444,11 @@
       var pinBtn = document.createElement("button");
       pinBtn.type = "button";
       pinBtn.className = "session-act-btn";
-      pinBtn.title = sess.pinned ? "Unpin chat" : "Pin chat";
-      pinBtn.setAttribute("aria-label", pinBtn.title);
-      pinBtn.textContent = sess.pinned ? "★" : "☆";
+      var pinLabel = sess.pinned ? "Unpin chat" : "Pin chat";
+      setButtonIcon(pinBtn, sess.pinned ? "bi-pin-angle-fill" : "bi-pin-angle", sess.pinned ? "★" : "☆", {
+        title: pinLabel,
+        ariaLabel: pinLabel,
+      });
       pinBtn.tabIndex = isActionsOpen ? 0 : -1;
       pinBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
@@ -2300,9 +2459,10 @@
       var renameBtn = document.createElement("button");
       renameBtn.type = "button";
       renameBtn.className = "session-act-btn";
-      renameBtn.title = "Rename chat";
-      renameBtn.setAttribute("aria-label", "Rename " + sess.title);
-      renameBtn.textContent = "✎";
+      setButtonIcon(renameBtn, "bi-pencil", "✎", {
+        title: "Rename chat",
+        ariaLabel: "Rename " + sess.title,
+      });
       renameBtn.tabIndex = isActionsOpen ? 0 : -1;
       renameBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
@@ -2346,9 +2506,11 @@
       var archBtn = document.createElement("button");
       archBtn.type = "button";
       archBtn.className = "session-act-btn";
-      archBtn.title = sess.archived ? "Unarchive chat" : "Archive chat";
-      archBtn.setAttribute("aria-label", archBtn.title);
-      archBtn.textContent = sess.archived ? "↩" : "▤";
+      var archLabel = sess.archived ? "Unarchive chat" : "Archive chat";
+      setButtonIcon(archBtn, sess.archived ? "bi-arrow-counterclockwise" : "bi-archive", sess.archived ? "↩" : "▤", {
+        title: archLabel,
+        ariaLabel: archLabel,
+      });
       archBtn.tabIndex = isActionsOpen ? 0 : -1;
       archBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
@@ -2360,9 +2522,10 @@
       closeBtn.type = "button";
       var confirming = confirmDeleteId === sess.session_id;
       closeBtn.className = "session-act-btn" + (confirming ? " confirm-delete" : "");
-      closeBtn.setAttribute("aria-label", confirming ? "Confirm delete " + sess.title : "Delete " + sess.title);
-      closeBtn.title = confirming ? "Click again to confirm delete" : "Delete chat";
-      closeBtn.textContent = confirming ? "?" : "×";
+      setButtonIcon(closeBtn, confirming ? "bi-check-lg" : "bi-trash", confirming ? "?" : "×", {
+        title: confirming ? "Click again to confirm delete" : "Delete chat",
+        ariaLabel: confirming ? "Confirm delete " + sess.title : "Delete " + sess.title,
+      });
       closeBtn.tabIndex = isActionsOpen ? 0 : -1;
       closeBtn.addEventListener("click", function (evt) {
         evt.stopPropagation();
@@ -3876,6 +4039,7 @@
     if (btnRecordVoiceEl) {
       btnRecordVoiceEl.classList.toggle("is-active", isRec || isReq);
       btnRecordVoiceEl.disabled = isReq || isRec || isSend || totalMedia >= MAX_VOICE_MEDIA_TOTAL;
+      syncRecordVoiceIcon(isRec || isReq);
     }
     setBusy(sessionBusy);
     if (!voiceTrayEl) return;
@@ -3977,18 +4141,16 @@
             acts.className = "voice-clip-actions";
             var dlBtn = document.createElement("button");
             dlBtn.type = "button";
-            dlBtn.className = "btn btn-sm header-btn";
-            dlBtn.textContent = "Download";
-            dlBtn.setAttribute("aria-label", "Download " + (clip.filename || "voice clip"));
+            dlBtn.className = "btn btn-sm header-btn btn-icon-only";
+            setButtonIcon(dlBtn, "bi-download", "Download", { title: "Download " + (clip.filename || "voice clip") });
             dlBtn.addEventListener("click", function () {
               downloadVoiceClip(clip);
             });
             var rmBtn = document.createElement("button");
             rmBtn.type = "button";
-            rmBtn.className = "btn btn-sm header-btn voice-delete-btn";
-            rmBtn.textContent = "Remove";
+            rmBtn.className = "btn btn-sm header-btn voice-delete-btn btn-icon-only";
+            setButtonIcon(rmBtn, "bi-trash", "Remove", { title: "Remove " + (clip.filename || "voice clip") });
             rmBtn.disabled = isSend;
-            rmBtn.setAttribute("aria-label", "Remove " + (clip.filename || "voice clip"));
             rmBtn.addEventListener("click", function () {
               removeVoiceClipById(activeSessionId, clip.id);
             });
@@ -4027,12 +4189,12 @@
     if (btnVoiceDeleteEl) {
       btnVoiceDeleteEl.hidden = !(isPrev || isSend);
       btnVoiceDeleteEl.disabled = isSend;
-      btnVoiceDeleteEl.textContent = multiMode ? "Clear all (" + clips.length + ")" : "Delete";
+      setButtonIcon(btnVoiceDeleteEl, "bi-trash", multiMode ? "Clear all (" + clips.length + ")" : "Delete");
     }
     if (btnVoiceSendEl) {
       btnVoiceSendEl.hidden = !(isPrev || isSend);
       btnVoiceSendEl.disabled = isSend || sessionBusy;
-      btnVoiceSendEl.textContent = multiMode ? "Send " + clips.length + " clips" : "Send voice";
+      setButtonIcon(btnVoiceSendEl, "bi-send-fill", multiMode ? "Send " + clips.length + " clips" : "Send voice");
     }
   }
 
@@ -5041,18 +5203,16 @@
 
       var jumpBtn = document.createElement("button");
       jumpBtn.type = "button";
-      jumpBtn.className = "review-comment-act-btn";
-      jumpBtn.textContent = "Jump";
-      jumpBtn.setAttribute("aria-label", "Jump to commented message");
+      jumpBtn.className = "review-comment-act-btn btn-icon-only";
+      setButtonIcon(jumpBtn, "bi-box-arrow-in-up-right", "Jump", { title: "Jump to commented message" });
       jumpBtn.addEventListener("click", function () {
         jumpToCommentMessage(item.messageId, item.msgSeq);
       });
 
       var editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "review-comment-act-btn";
-      editBtn.textContent = "Edit";
-      editBtn.setAttribute("aria-label", "Edit review comment");
+      editBtn.className = "review-comment-act-btn btn-icon-only";
+      setButtonIcon(editBtn, "bi-pencil", "Edit", { title: "Edit review comment" });
       editBtn.addEventListener("click", function (evt) {
         if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
         var rect = reviewCommentsTrayEl && typeof reviewCommentsTrayEl.getBoundingClientRect === "function"
@@ -5449,6 +5609,7 @@
   showThoughts = safeGet(THOUGHT_STORAGE_KEY) === "1";
   toggleThoughtsEl.checked = showThoughts;
   installBrainNotifications();
+  installBrainPwaPrompt();
 
   fetchWithTimeout("/api/session", { credentials: "same-origin" })
     .then(function (resp) {

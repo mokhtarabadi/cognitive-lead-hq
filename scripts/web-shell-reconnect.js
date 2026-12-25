@@ -600,6 +600,7 @@
         "font:inherit;font-size:13px;cursor:pointer}" +
         "#web-shell-reconnect-banner button:hover{border-color:var(--gd-accent,#5eead4);color:var(--gd-accent,#5eead4)}" +
         "#web-shell-reconnect-banner button:focus-visible{outline:2px solid var(--gd-accent,#5eead4);outline-offset:2px}" +
+        ".clws-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}" +
         "@media (pointer:coarse){#web-shell-reconnect-banner button{min-height:44px}}";
       if (doc.head && typeof doc.head.appendChild === "function") {
         doc.head.appendChild(style);
@@ -621,14 +622,32 @@
       var retryBtn = doc.createElement("button");
       retryBtn.id = "web-shell-reconnect-retry";
       retryBtn.type = "button";
-      retryBtn.textContent = "Retry now";
+      retryBtn.setAttribute("aria-label", "Retry now");
+      retryBtn.setAttribute("title", "Retry now");
+      var retryIcon = doc.createElement("i");
+      retryIcon.className = "bi bi-arrow-repeat";
+      retryIcon.setAttribute("aria-hidden", "true");
+      var retrySr = doc.createElement("span");
+      retrySr.className = "clws-sr-only";
+      retrySr.textContent = "Retry now";
+      retryBtn.appendChild(retryIcon);
+      retryBtn.appendChild(retrySr);
       retryBtn.addEventListener("click", function () {
         controller.triggerNow();
       });
       var reloadBtn = doc.createElement("button");
       reloadBtn.id = "web-shell-reconnect-reload";
       reloadBtn.type = "button";
-      reloadBtn.textContent = "Reload";
+      reloadBtn.setAttribute("aria-label", "Reload page");
+      reloadBtn.setAttribute("title", "Reload page");
+      var reloadIcon = doc.createElement("i");
+      reloadIcon.className = "bi bi-arrow-clockwise";
+      reloadIcon.setAttribute("aria-hidden", "true");
+      var reloadSr = doc.createElement("span");
+      reloadSr.className = "clws-sr-only";
+      reloadSr.textContent = "Reload";
+      reloadBtn.appendChild(reloadIcon);
+      reloadBtn.appendChild(reloadSr);
       reloadBtn.addEventListener("click", function () {
         controller.reloadNow();
       });

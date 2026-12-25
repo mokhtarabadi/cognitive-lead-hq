@@ -21,6 +21,33 @@
   width: 1px;
 }
 
+.btn-icon-only {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.25rem;
+  justify-content: center;
+  line-height: 1;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0.3rem;
+}
+
+.btn-icon-only > .bi {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.voice-record-btn {
+  position: relative;
+}
+
+@media (max-width: 859px), (pointer: coarse) {
+  .btn-icon-only {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 .font-zoom-group {
   align-items: center;
   background: var(--gd-raised, #1b2430);

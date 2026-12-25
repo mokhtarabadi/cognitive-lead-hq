@@ -136,6 +136,13 @@
 - **Consequences:** Operators can copy or preview workspace files from the TUI without leaving the browser, while nested system directories, secret files, FIFOs, binaries, and path escapes fail closed. When `WEB_SHELL_SIDEBAR=0`, the proxy is absent and the client shows a proxy-required notice instead of throwing.
 - **Rollback:** Remove `scripts/web-shell-filelinks.js`, revert the launcher, proxy, and OSC 52 hook, and restart `web-shell.service`.
 
+## [2026-12-25] ADR-023: Web Shell Icon-Only Chrome (`bootstrap-icons@1.11.3` SRI) and Public HTTP PWA Routes
+
+- **Context:** Web Shell sidebar/toast/reconnect buttons consumed vertical space on mobile, and `data:` URI manifests lack reliable Chrome/Android WebAPK installability behind HTTP Basic Auth.
+- **Decision:** Add pure-stdlib Graphite Desk terminal icon and manifest builders (`180`/`192`/`512`/`maskable-512` PNG + SVG + `/manifest.webmanifest`, `id: "/?app=cognitive-web-shell"`) to `scripts/web-shell-proxy.py` on an exact `GET`-only `_PUBLIC_PWA_ROUTES` allowlist (leaving `/`, `/sw.js`, `/ws`, `/token`, `/api/tmux/*` 100% strictly behind `401` Basic Auth); inject `bootstrap-icons@1.11.3` CDN CSS with verified SHA-384 SRI plus `SIDEBAR=1` HTTP manifest / `SIDEBAR=0` upgraded `192`/`512`/`maskable-512` `data:` fallback in `scripts/web-shell.sh`; convert chrome buttons in `web-shell-{sidebar,filelinks,reconnect}.js` to `bi-*` + `.clws-sr-only` icon buttons (zero `innerHTML`, zero `</script`); and add `#web-shell-install-app` wired to `beforeinstallprompt` / `appinstalled`.
+- **Consequences:** Web Shell installs cleanly in Chrome as a standalone app while keeping every authenticated shell/API route strictly locked behind Basic Auth.
+- **Rollback:** Revert `scripts/web-shell-proxy.py`, `scripts/web-shell.sh`, and `scripts/web-shell-{sidebar,filelinks,reconnect}.js`.
+
 ## [2026-12-25] ADR-022: Two-Tier WebSocket Auto-Reconnect and Unified Terminal Typography Zoom
 
 - **Context:** `ttyd 1.7.7` has no reconnect delay/backoff option: any WebSocket `error` flips `doReconnect = false`, and after a single immediate failed reconnect it stops forever showing `"Press ⏎ to Reconnect"`. Separately, mobile portrait `12px` text was cramped and chrome scripts lacked unified `14px` sizing and runtime font zoom.

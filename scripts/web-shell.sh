@@ -457,34 +457,50 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
 
 
-def _build_terminal_png_icon(size: int = 180) -> bytes:
-    """Generate a deterministic 180x180 RGB PNG icon (Graphite Desk dark surface + >_ prompt) with stdlib only."""
+def _build_terminal_png_icon(size: int = 180, *, maskable: bool = False) -> bytes:
+    """Generate a deterministic RGB PNG icon (Graphite Desk dark surface + >_ prompt) with stdlib only."""
     bg = (0x0B, 0x0E, 0x14)
     border = (0x26, 0x31, 0x41)
     accent = (0x5E, 0xEA, 0xD4)
     fg = (0xE6, 0xEB, 0xF2)
 
+    scale = 4 if (size >= 256 and size % 4 == 0) else (2 if (size >= 180 and size % 2 == 0) else 1)
+    base = size // scale
     rows = bytearray()
-    for y in range(size):
-        rows.append(0)  # Filter type 0 (None)
-        for x in range(size):
+    for by in range(base):
+        v = ((by + 0.5) / base) * 64.0
+        row_pixels = bytearray(base * scale * 3)
+        offset = 0
+        for bx in range(base):
+            u = ((bx + 0.5) / base) * 64.0
             color = bg
-            # Subtle framed inset border inside the icon canvas.
-            if 12 <= x < size - 12 and 12 <= y < size - 12:
-                if x < 16 or x >= size - 16 or y < 16 or y >= size - 16:
-                    color = border
-            # Left chevron '>' glyph in Signal Mint accent.
-            dx = x - 46
-            if 0 <= dx <= 38:
-                if abs((y - 52) - dx) <= 6 or abs((128 - y) - dx) <= 6:
+            if maskable:
+                su = (u - 32.0) / 0.6 + 32.0
+                sv = (v - 32.0) / 0.6 + 32.0
+                if 0.0 <= su <= 64.0 and 0.0 <= sv <= 64.0:
+                    dx = su - 16.0
+                    if 0.0 <= dx <= 14.0 and (abs((sv - 20.0) - dx) <= 2.6 or abs((44.0 - sv) - dx) <= 2.6):
+                        color = accent
+                    elif 34.0 <= su <= 50.0 and 39.5 <= sv <= 45.0:
+                        color = fg
+            else:
+                if 4.0 <= u < 60.0 and 4.0 <= v < 60.0:
+                    if u < 6.0 or u >= 58.0 or v < 6.0 or v >= 58.0:
+                        color = border
+                dx = u - 16.0
+                if 0.0 <= dx <= 14.0 and (abs((v - 20.0) - dx) <= 2.6 or abs((44.0 - v) - dx) <= 2.6):
                     color = accent
-            # Right underscore '_' cursor glyph in high-contrast foreground.
-            if 96 <= x <= 138 and 118 <= y <= 130:
-                color = fg
-            rows.extend(color)
+                if 34.0 <= u <= 50.0 and 39.5 <= v <= 45.0:
+                    color = fg
+            chunk = bytes(color) * scale
+            row_pixels[offset : offset + len(chunk)] = chunk
+            offset += len(chunk)
+        for _ in range(scale):
+            rows.append(0)
+            rows.extend(row_pixels)
 
     ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
-    idat = zlib.compress(bytes(rows), level=9)
+    idat = zlib.compress(bytes(rows), level=6)
     return (
         b"\x89PNG\r\n\x1a\n"
         + _png_chunk(b"IHDR", ihdr)
@@ -493,8 +509,25 @@ def _build_terminal_png_icon(size: int = 180) -> bytes:
     )
 
 
-def _build_pwa_head() -> str:
-    """Build deterministic PWA <head> tags using data: URIs (ttyd -I serves one HTML document only)."""
+def _build_pwa_head(sidebar_enabled: str) -> str:
+    """Build PWA <head> tags: HTTP manifest/icons when proxied (SIDEBAR=1), upgraded data: URIs otherwise."""
+    meta_tags = (
+        '<meta name="theme-color" content="#0b0e14">',
+        '<meta name="mobile-web-app-capable" content="yes">',
+        '<meta name="apple-mobile-web-app-capable" content="yes">',
+        '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+        '<meta name="apple-mobile-web-app-title" content="Web Shell">',
+    )
+    if sidebar_enabled == "1":
+        return "\n".join(
+            meta_tags
+            + (
+                '<link rel="icon" type="image/svg+xml" href="/icon.svg">',
+                '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
+                '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">',
+            )
+        )
+
     svg_icon = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
         '<rect x="2" y="2" width="60" height="60" rx="12" fill="#0b0e14" stroke="#263141" stroke-width="4"/>'
@@ -503,9 +536,13 @@ def _build_pwa_head() -> str:
         "</svg>"
     )
     svg_b64 = base64.b64encode(svg_icon.encode("utf-8")).decode("ascii")
-    png_b64 = base64.b64encode(_build_terminal_png_icon(180)).decode("ascii")
+    png_180_b64 = base64.b64encode(_build_terminal_png_icon(180)).decode("ascii")
+    png_192_b64 = base64.b64encode(_build_terminal_png_icon(192)).decode("ascii")
+    png_512_b64 = base64.b64encode(_build_terminal_png_icon(512)).decode("ascii")
+    png_mask_512_b64 = base64.b64encode(_build_terminal_png_icon(512, maskable=True)).decode("ascii")
 
     manifest = {
+        "id": "/?app=cognitive-web-shell",
         "name": "Cognitive Lead Web Shell",
         "short_name": "Web Shell",
         "start_url": "/",
@@ -515,10 +552,22 @@ def _build_pwa_head() -> str:
         "theme_color": "#0b0e14",
         "icons": [
             {
-                "src": f"data:image/png;base64,{png_b64}",
-                "sizes": "180x180",
+                "src": f"data:image/png;base64,{png_192_b64}",
+                "sizes": "192x192",
                 "type": "image/png",
                 "purpose": "any",
+            },
+            {
+                "src": f"data:image/png;base64,{png_512_b64}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": f"data:image/png;base64,{png_mask_512_b64}",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
             },
             {
                 "src": f"data:image/svg+xml;base64,{svg_b64}",
@@ -532,14 +581,10 @@ def _build_pwa_head() -> str:
     ).decode("ascii")
 
     return "\n".join(
-        (
-            '<meta name="theme-color" content="#0b0e14">',
-            '<meta name="mobile-web-app-capable" content="yes">',
-            '<meta name="apple-mobile-web-app-capable" content="yes">',
-            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
-            '<meta name="apple-mobile-web-app-title" content="Web Shell">',
+        meta_tags
+        + (
             f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{svg_b64}">',
-            f'<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,{png_b64}">',
+            f'<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,{png_180_b64}">',
             f'<link rel="manifest" href="data:application/manifest+json;base64,{manifest_b64}">',
         )
     )
@@ -563,12 +608,13 @@ if not reconnect_path.is_file():
     raise SystemExit(f"error: missing reconnect script: {reconnect_path}")
 reconnect_src = reconnect_path.read_text(encoding="utf-8")
 sidebar_src = sidebar_path.read_text(encoding="utf-8") if sidebar_enabled == "1" else ""
-pwa_head = _build_pwa_head()
-# Google Fonts v2 CDN (display=swap) for both sidebar and non-sidebar modes.
+pwa_head = _build_pwa_head(sidebar_enabled)
+# Google Fonts v2 CDN (display=swap) + pinned Bootstrap Icons 1.11.3 CDN SRI for both sidebar modes.
 fonts_head = (
     '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-    '<link id="web-shell-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">'
+    '<link id="web-shell-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap">\n'
+    '<link id="web-shell-icons" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">'
 )
 
 injected_scripts = [

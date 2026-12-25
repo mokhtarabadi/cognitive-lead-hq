@@ -104,6 +104,13 @@
 - **Consequences:** Both Dark and Light themes render consistent Latin, Persian/RTL, and monospace typography with zero FOIT offline fallback (`display=swap`) and strict CSP compliance.
 - **Rollback:** Revert `DESIGN.md`, `tools/prompt-composer/theme.css`, `brain-viewer/server.py`, `brain-viewer/static/{index.html,viewer.css}`, and `tests/test_brain_viewer.py` font/CSP changes and bump asset query strings back to `?v=11`.
 
+## [2026-12-25] ADR-019: Icon-Only Chrome Buttons (`bootstrap-icons@1.11.3` SRI) and Chrome-Installable PWA
+
+- **Context:** Text-labeled chrome/toolbar/action buttons crowded narrow mobile and desktop viewports, and Brain ACP Chat lacked a Web App Manifest, app icons, and `beforeinstallprompt` install button for standalone Chrome installation.
+- **Decision:** Adopt Option O1: load `bootstrap-icons@1.11.3` from pinned jsDelivr CDN with verified SHA-384 SRI (`sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+`, zero vendoring), allow `https://cdn.jsdelivr.net` in `font-src` and add `manifest-src 'self'` in `_CSP`, convert chrome/toolbar/action buttons to compact `.btn-icon-only` controls with `<i class="bi ...">` + `<span class="sr-only">`, create pure-stdlib `brain-viewer/pwa_icons.py` (`180`/`192`/`512`/`maskable-512` PNG + SVG + `/manifest.webmanifest`), expose public `GET`-only PWA routes in `brain-viewer/server.py`, wire `#btn-install-app` (`beforeinstallprompt` / `appinstalled` with single-flight re-entrancy guard and standalone hide), keep `sw.js` zero-cache with zero `fetch` handlers, and bump assets to `?v=17`.
+- **Consequences:** Both desktop and mobile UIs are denser and installable as standalone Graphite Desk apps without vendored binaries or offline reply caching.
+- **Rollback:** Revert `brain-viewer/pwa_icons.py`, `brain-viewer/server.py`, `brain-viewer/static/{index.html,viewer.css,viewer.js}`, and `DESIGN.md`, and restore `?v=16`.
+
 ## [2026-12-25] ADR-018: Unified Typography Zoom, Multi-Voice Drafts (IndexedDB), and Client Download
 
 - **Context:** Switching chat sessions destroyed recorded draft voice clips (`pendingVoiceClip` was a singleton cleared inside `selectSession()`), users could not record multiple voice clips or download drafts locally before sending, and small `0.72–0.78rem` metadata labels hurt readability.

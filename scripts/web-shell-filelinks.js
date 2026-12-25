@@ -741,7 +741,8 @@
         "#clws-filelinks-toast,#clws-filelinks-drawer{font-family:var(--gd-sans, Inter, Vazirmatn, system-ui, sans-serif);font-size:14px;line-height:1.5;color:var(--gd-text, #e6ebf2);}" +
         "#clws-filelinks-toast{position:fixed;right:16px;bottom:16px;z-index:40;background:var(--gd-surface, #141a23);border:1px solid var(--gd-border, #263141);border-radius:8px;padding:8px 12px;}" +
         "#clws-filelinks-drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px, 100vw);z-index:41;background:var(--gd-surface, #141a23);border-left:1px solid var(--gd-border, #263141);padding:12px;overflow:auto;}" +
-        "#clws-filelinks-toast button,#clws-filelinks-drawer button{font-size:13px;min-height:32px;min-width:32px;margin-left:8px;}" +
+        "#clws-filelinks-toast button,#clws-filelinks-drawer button{font-size:13px;min-height:32px;min-width:32px;margin-left:8px;display:inline-flex;align-items:center;justify-content:center;}" +
+        ".clws-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}" +
         "@media (pointer: coarse){#clws-filelinks-toast button,#clws-filelinks-drawer button{min-height:44px;min-width:44px;}}" +
         "#clws-filelinks-toast button:focus,#clws-filelinks-drawer button:focus{outline:2px solid var(--gd-accent, #5eead4);}" +
         "#clws-filelinks-drawer pre{white-space:pre-wrap;font-family:var(--gd-mono, \"JetBrains Mono\", ui-monospace, monospace);font-size:13.5px;line-height:1.55;color:var(--gd-text, #e6ebf2);}";
@@ -752,10 +753,32 @@
       }
     }
 
+    function iconForLabel(label) {
+      var low = String(label || "").toLowerCase();
+      if (low.indexOf("preview") >= 0) return "bi-eye";
+      if (low.indexOf("path") >= 0) return "bi-link-45deg";
+      if (low.indexOf("copy") >= 0) return "bi-clipboard";
+      if (low.indexOf("close") >= 0 || low.indexOf("dismiss") >= 0) return "bi-x-lg";
+      return "bi-app";
+    }
+
     function button(label, onClick, className) {
       var btn = doc.createElement("button");
       btn.type = "button";
-      btn.textContent = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      if (typeof doc.createElement === "function" && typeof btn.appendChild === "function") {
+        var icon = doc.createElement("i");
+        icon.className = "bi " + iconForLabel(label);
+        if (typeof icon.setAttribute === "function") icon.setAttribute("aria-hidden", "true");
+        var sr = doc.createElement("span");
+        sr.className = "clws-sr-only";
+        sr.textContent = label;
+        btn.appendChild(icon);
+        btn.appendChild(sr);
+      } else {
+        btn.textContent = label;
+      }
       if (className) {
         btn.className = className;
       }

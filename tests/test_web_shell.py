@@ -898,41 +898,11 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
         in html
     )
     assert '<meta name="apple-mobile-web-app-title" content="Web Shell">' in html
-
-    manifest_match = re.search(
-        r'<link rel="manifest" href="data:application/manifest\+json;base64,([^"]+)">',
-        html,
-    )
-    assert manifest_match, "manifest link missing"
-    manifest = json.loads(base64.b64decode(manifest_match.group(1)))
-    assert manifest["display"] == "standalone"
-    assert manifest["start_url"] == "/"
-    assert manifest["scope"] == "/"
-    assert manifest["theme_color"] == "#0b0e14"
-    assert manifest["background_color"] == "#0b0e14"
-    assert {icon["type"] for icon in manifest["icons"]} == {
-        "image/png",
-        "image/svg+xml",
-    }
-
-    png_match = re.search(
-        r'<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,([^"]+)">',
-        html,
-    )
-    assert png_match, "apple-touch-icon missing"
-    png = base64.b64decode(png_match.group(1))
-    assert png.startswith(b"\x89PNG\r\n\x1a\n")
-    width, height = struct.unpack(">II", png[16:24])
-    assert (width, height) == (180, 180)
-
-    svg_match = re.search(
-        r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml;base64,([^"]+)">',
-        html,
-    )
-    assert svg_match, "favicon missing"
-    svg = base64.b64decode(svg_match.group(1)).decode("utf-8")
-    assert "<svg" in svg
-    assert "</script" not in svg
+    assert '<link rel="icon" type="image/svg+xml" href="/icon.svg">' in html
+    assert '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">' in html
+    assert '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">' in html
+    assert "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" in html
+    assert "sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" in html
 
     theme_pos = html.index('<meta name="theme-color"')
     osc52_pos = html.index('<script id="web-shell-osc52">')
@@ -952,6 +922,39 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
         < reconnect_pos
         < head_end
     )
+
+    # SIDEBAR=0 fallback emits upgraded data: URI manifest with 192/512/maskable icons and bootstrap-icons SRI.
+    _argv0, html0, _res0 = _launch_with_stub(tmp_path / "sidebar0", extra_overrides={"WEB_SHELL_SIDEBAR": "0"})
+    assert "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" in html0
+    manifest_match = re.search(
+        r'<link rel="manifest" href="data:application/manifest\+json;base64,([^"]+)">',
+        html0,
+    )
+    assert manifest_match, "SIDEBAR=0 data manifest missing"
+    manifest = json.loads(base64.b64decode(manifest_match.group(1)))
+    assert manifest["id"] == "/?app=cognitive-web-shell"
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/"
+    assert manifest["scope"] == "/"
+    assert manifest["theme_color"] == "#0b0e14"
+    assert manifest["background_color"] == "#0b0e14"
+    assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512", "any"}
+    assert any(icon.get("purpose") == "maskable" for icon in manifest["icons"])
+    png_match = re.search(
+        r'<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,([^"]+)">',
+        html0,
+    )
+    assert png_match, "SIDEBAR=0 apple-touch-icon missing"
+    png = base64.b64decode(png_match.group(1))
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", png[16:24]) == (180, 180)
+    svg_match = re.search(
+        r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml;base64,([^"]+)">',
+        html0,
+    )
+    assert svg_match, "SIDEBAR=0 favicon missing"
+    svg = base64.b64decode(svg_match.group(1)).decode("utf-8")
+    assert "<svg" in svg and "</script" not in svg
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
@@ -5086,7 +5089,15 @@ function makeEl(tag) {
     id: "",
     className: "",
     hidden: false,
-    textContent: "",
+    _text: "",
+    get textContent() {
+      if (this._text) return this._text;
+      return (this.children || []).map((c) => c.textContent || "").join("");
+    },
+    set textContent(v) {
+      this._text = String(v == null ? "" : v);
+      if (this._text) this.children = [];
+    },
     children: [],
     attributes: {},
     style: {},
@@ -5595,7 +5606,15 @@ function makeEl(tag) {
     id: "",
     className: "",
     hidden: false,
-    textContent: "",
+    _text: "",
+    get textContent() {
+      if (this._text) return this._text;
+      return (this.children || []).map((c) => c.textContent || "").join("");
+    },
+    set textContent(v) {
+      this._text = String(v == null ? "" : v);
+      if (this._text) this.children = [];
+    },
     children: [],
     attributes: {},
     style: {},
@@ -7091,4 +7110,392 @@ const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) =>
     )
     assert res.returncode == 0, f"reconnect matrix failed: {res.stdout}\n{res.stderr}"
     assert "RECONNECT_MATRIX_OK" in res.stdout
+
+
+def test_web_shell_proxy_public_pwa_routes_and_auth_lock(tmp_path: pathlib.Path) -> None:
+    """Public GET-only PWA manifest/icons return 200 without auth; POST returns 405; / and /sw.js stay 401."""
+    env = _isolated_tmux_env(tmp_path)
+    cred = "mgr:super-secret-pass"
+    env["WEB_SHELL_CREDENTIAL"] = cred
+    proxy_port = _free_loopback_port()
+    upstream_port, stop_ev, upstream_thread, _captured = _start_fake_upstream_ws_http()
+    proxy_proc: subprocess.Popen[str] | None = None
+    try:
+        proxy_proc = subprocess.Popen(
+            [
+                "python3",
+                str(PROXY_PY),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(proxy_port),
+                "--check-origin",
+                "1",
+                "--no-child",
+                "--upstream-port",
+                str(upstream_port),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        _wait_for_tcp(proxy_port)
+        auth = _basic_auth(cred)
+
+        # Unauthenticated GET succeeds on all public PWA manifest/icon routes.
+        code, hdrs, body = _http_raw(proxy_port, "GET", "/manifest.webmanifest")
+        assert code == 200
+        assert "application/manifest+json" in hdrs.get("content-type", "")
+        assert hdrs.get("cache-control") == "no-cache"
+        assert hdrs.get("x-content-type-options") == "nosniff"
+        manifest = json.loads(body.decode("utf-8"))
+        assert manifest["id"] == "/?app=cognitive-web-shell"
+        assert manifest["display"] == "standalone"
+        assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512", "any"}
+        assert any(icon.get("purpose") == "maskable" for icon in manifest["icons"])
+
+        for route, expected_dim in (
+            ("/apple-touch-icon.png", (180, 180)),
+            ("/icon-192.png", (192, 192)),
+            ("/icon-512.png", (512, 512)),
+            ("/icon-maskable-512.png", (512, 512)),
+        ):
+            c, h, b = _http_raw(proxy_port, "GET", route)
+            assert c == 200, route
+            assert h.get("content-type") == "image/png"
+            assert h.get("x-content-type-options") == "nosniff"
+            assert b.startswith(b"\x89PNG\r\n\x1a\n")
+            assert struct.unpack(">II", b[16:24]) == expected_dim
+
+        sc, sh, sb = _http_raw(proxy_port, "GET", "/icon.svg")
+        assert sc == 200
+        assert "image/svg+xml" in sh.get("content-type", "")
+        assert b"<svg" in sb and b"</script" not in sb.lower()
+
+        # Negative: POST rejected on GET-only PWA routes.
+        pc, _ph, _pb = _http_raw(proxy_port, "POST", "/manifest.webmanifest")
+        assert pc == 405
+        ic, _ih, _ib = _http_raw(proxy_port, "POST", "/icon-192.png")
+        assert ic == 405
+
+        # Security invariant: /, /sw.js, and /api/tmux/tree stay strictly 401 without auth.
+        for protected in ("/", "/sw.js", "/api/tmux/tree"):
+            uc, _uh, _ub = _http_raw(proxy_port, "GET", protected)
+            assert uc == 401, protected
+
+        # Authenticated GET /sw.js still returns zero-cache worker with no fetch handler.
+        ac, ah, ab = _http_raw(proxy_port, "GET", "/sw.js", headers={"Authorization": auth})
+        assert ac == 200
+        assert ah.get("cache-control") == "no-cache"
+        assert b'addEventListener("fetch"' not in ab
+        assert b"addEventListener('fetch'" not in ab
+    finally:
+        if proxy_proc is not None and proxy_proc.poll() is None:
+            proxy_proc.terminate()
+            try:
+                proxy_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proxy_proc.kill()
+        stop_ev.set()
+        upstream_thread.join(timeout=2)
+
+
+def test_web_shell_sidebar_icon_buttons_and_pwa_install_matrix() -> None:
+    """4-category Node matrix for sidebar icon retention (F1), PWA install & standalone (F2), and filelinks/reconnect icons."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const children = [];
+      const attrs = {};
+      const classes = new Set();
+      let rawText = "";
+      const el = {
+        tagName: (tag || "DIV").toUpperCase(),
+        get id() { return el._id; },
+        set id(v) { el._id = String(v || ""); },
+        _id: id || "",
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) {
+          classes.clear();
+          String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+        },
+        type: "",
+        hidden: false,
+        disabled: false,
+        value: "",
+        title: "",
+        dataset: {},
+        children,
+        style: { setProperty() {}, getPropertyValue() { return ""; }, removeProperty() {} },
+        classList: {
+          add(...cs) { cs.forEach(c => c && classes.add(c)); },
+          remove(...cs) { cs.forEach(c => classes.delete(c)); },
+          toggle(c, force) {
+            if (force === true) { classes.add(c); return true; }
+            if (force === false) { classes.delete(c); return false; }
+            if (classes.has(c)) { classes.delete(c); return false; }
+            classes.add(c); return true;
+          },
+          contains(c) { return classes.has(c); },
+        },
+        get textContent() {
+          return children.length ? children.map(c => c.textContent).join("") : rawText;
+        },
+        set textContent(v) {
+          children.length = 0;
+          rawText = String(v == null ? "" : v);
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        removeAttribute(k) { delete attrs[k]; },
+        appendChild(c) { children.push(c); return c; },
+        prepend(c) { children.unshift(c); },
+        removeChild(c) {
+          const i = children.indexOf(c);
+          if (i >= 0) children.splice(i, 1);
+        },
+        replaceChildren(...items) {
+          children.length = 0;
+          rawText = "";
+          items.forEach(x => children.push(x));
+        },
+        addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+        click() {
+          if (!el.disabled) (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} }));
+        },
+        querySelector(sel) {
+          if (sel === "i.bi" || sel === "i") return children.find(c => c.tagName === "I" && c.classList.contains("bi")) || null;
+          if (sel === ".clws-sr-only" || sel === "span.clws-sr-only") {
+            return children.find(c => c.tagName === "SPAN" && c.classList.contains("clws-sr-only")) || null;
+          }
+          for (const c of children) {
+            if (sel.startsWith("#") && c.id === sel.slice(1)) return c;
+            if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) return c;
+            const nested = c.querySelector(sel);
+            if (nested) return nested;
+          }
+          return null;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          for (const c of children) {
+            if (sel.startsWith("#") && c.id === sel.slice(1)) out.push(c);
+            else if (sel.startsWith(".") && c.classList.contains(sel.slice(1))) out.push(c);
+            else if (c.tagName === sel.toUpperCase()) out.push(c);
+            out.push(...c.querySelectorAll(sel));
+          }
+          return out;
+        },
+        focus() {},
+        contains(target) { return target === el || children.some(c => c.contains(target)); },
+      };
+      return el;
+    }
+
+    function assertIconBtn(btn, name) {
+      assert.ok(btn, `${name} must exist`);
+      const icon = btn.querySelector("i.bi");
+      const sr = btn.querySelector(".clws-sr-only");
+      assert.ok(icon, `${name} must retain <i class="bi ...">`);
+      assert.ok(sr && sr.textContent.length > 0, `${name} must retain non-empty .clws-sr-only`);
+      assert.ok(btn.getAttribute("aria-label"), `${name} must have aria-label`);
+      assert.ok(btn.getAttribute("title"), `${name} must have title`);
+    }
+
+    function bootSidebar({ displayStandalone = false, navStandalone = false, disconnected = false } = {}) {
+      const root = makeEl("HTML", "");
+      const head = makeEl("HEAD", "");
+      const body = makeEl("BODY", "");
+      const meta = makeEl("META", "");
+      meta.setAttribute("name", "theme-color");
+      head.appendChild(meta);
+      const winListeners = {};
+      const docListeners = {};
+      const doc = {
+        documentElement: root,
+        head,
+        body,
+        fullscreenElement: null,
+        webkitFullscreenElement: null,
+        createElement: tag => makeEl(tag, ""),
+        getElementById(id) {
+          return body.querySelector("#" + id) || head.querySelector("#" + id) || null;
+        },
+        querySelector(sel) {
+          if (sel === 'meta[name="theme-color"]') return meta;
+          return body.querySelector(sel) || head.querySelector(sel) || null;
+        },
+        addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); },
+        activeElement: null,
+      };
+      const store = new Map();
+      const win = {
+        document: doc,
+        navigator: { standalone: navStandalone },
+        location: { href: "http://127.0.0.1/", origin: "http://127.0.0.1", pathname: "/", reload() {} },
+        localStorage: {
+          getItem: k => store.has(k) ? store.get(k) : null,
+          setItem: (k, v) => store.set(k, String(v)),
+          removeItem: k => store.delete(k),
+        },
+        matchMedia: q => ({ matches: displayStandalone && q.includes("standalone"), addEventListener() {} }),
+        addEventListener(t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
+        removeEventListener() {},
+        term: { options: {}, fit() {}, focus() {} },
+        __clwsReconnect: disconnected
+          ? { getState: () => ({ state: "reconnecting", attempt: 2 }), triggerNow() {}, reloadNow() {} }
+          : { getState: () => ({ state: "connected", attempt: 0 }), triggerNow() {}, reloadNow() {} },
+      };
+      const sandbox = {
+        console, Promise, Set, Map, Array, Object, JSON, Math, Number, String, Boolean, RegExp, Error, Date,
+        window: win,
+        document: doc,
+        setTimeout: () => 1,
+        clearTimeout() {},
+        setInterval: () => 1,
+        clearInterval() {},
+        fetch: () => Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({
+            active_session: "main",
+            sessions: [
+              { name: "main", windows: [{ index: 0, name: "sh", active: true, panes: [{ id: "%0", active: true }] }] },
+              { name: "ops", windows: [{ index: 0, name: "log", active: true, panes: [{ id: "%1", active: true }] }] },
+            ],
+          }),
+        }),
+      };
+      sandbox.globalThis = sandbox;
+      vm.runInNewContext(fs.readFileSync("scripts/web-shell-sidebar.js", "utf8"), sandbox);
+      const api = win.__webShellSidebarController;
+      assert.ok(api, "sidebar API mounted");
+      return {
+        api, doc, win,
+        fireWin: (t, ev) => (winListeners[t] || []).forEach(fn => fn(ev)),
+        fireDoc: (t, ev) => (docListeners[t] || []).forEach(fn => fn(ev)),
+      };
+    }
+
+    const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+
+    (async () => {
+      // 1. Happy + Icon retention (F1) across theme, focus, fullscreen, tree, and reconnect
+      const s = bootSidebar();
+      await flush();
+      const themeBtn = s.doc.getElementById("web-shell-theme-toggle");
+      const focusBtn = s.doc.getElementById("web-shell-focus-mode");
+      const fsBtn = s.doc.getElementById("web-shell-fullscreen-toggle");
+      const focusFsBtn = s.doc.getElementById("web-shell-focus-fullscreen");
+      const installBtn = s.doc.getElementById("web-shell-install-app");
+      assertIconBtn(themeBtn, "theme initial");
+      assertIconBtn(focusBtn, "focus initial");
+      assertIconBtn(fsBtn, "fullscreen initial");
+      assertIconBtn(focusFsBtn, "focus-fullscreen initial");
+      assertIconBtn(installBtn, "install initial");
+
+      s.api.applyTheme("light");
+      assertIconBtn(themeBtn, "theme after applyTheme(light)");
+      assert.ok(themeBtn.querySelector("i.bi").classList.contains("bi-moon-stars"));
+      themeBtn.click();
+      assertIconBtn(themeBtn, "theme after toggle click");
+      assert.ok(themeBtn.querySelector("i.bi").classList.contains("bi-sun"));
+
+      focusBtn.click();
+      assertIconBtn(focusBtn, "focus after enter");
+      assert.ok(focusBtn.querySelector("i.bi").classList.contains("bi-arrows-angle-contract"));
+      focusBtn.click();
+      assertIconBtn(focusBtn, "focus after exit");
+      assert.ok(focusBtn.querySelector("i.bi").classList.contains("bi-arrows-angle-expand"));
+
+      s.doc.fullscreenElement = s.doc.documentElement;
+      s.fireDoc("fullscreenchange", {});
+      assertIconBtn(fsBtn, "fullscreen entered");
+      assertIconBtn(focusFsBtn, "focus-fullscreen entered");
+      assert.ok(fsBtn.querySelector("i.bi").classList.contains("bi-fullscreen-exit"));
+      s.doc.fullscreenElement = null;
+      s.fireDoc("fullscreenchange", {});
+      assertIconBtn(fsBtn, "fullscreen exited");
+      assert.ok(fsBtn.querySelector("i.bi").classList.contains("bi-fullscreen"));
+
+      // Verify tree buttons carry icons
+      const addWin = s.doc.querySelector(".clws-add-win");
+      const killBtn = s.doc.querySelector(".clws-kill-sess");
+      assertIconBtn(addWin, "tree add-win");
+      assertIconBtn(killBtn, "tree kill-sess");
+
+      // Verify reconnect button carries icon when disconnected
+      s.api.setFailed(true);
+      const rcBtn = s.doc.getElementById("web-shell-sidebar-reconnect");
+      assertIconBtn(rcBtn, "sidebar reconnect");
+
+      // 2. PWA Install (beforeinstallprompt + accepted + dismissed + appinstalled + F2 standalone)
+      assert.strictEqual(installBtn.hidden, true);
+      let promptCalls = 0;
+      let resolveChoice;
+      s.fireWin("beforeinstallprompt", {
+        preventDefault() {},
+        prompt() { promptCalls += 1; return Promise.resolve(); },
+        userChoice: new Promise(r => { resolveChoice = r; }),
+      });
+      assert.strictEqual(installBtn.hidden, false);
+      installBtn.click();
+      installBtn.click();
+      assert.strictEqual(promptCalls, 1, "double-click calls prompt() once");
+      assert.strictEqual(installBtn.disabled, true);
+      resolveChoice({ outcome: "accepted" });
+      await flush();
+      assert.strictEqual(installBtn.hidden, true);
+
+      // Dismissed outcome hides button cleanly
+      s.fireWin("beforeinstallprompt", {
+        preventDefault() {},
+        prompt() { return Promise.resolve(); },
+        userChoice: Promise.resolve({ outcome: "dismissed" }),
+      });
+      assert.strictEqual(installBtn.hidden, false);
+      installBtn.click();
+      await flush();
+      assert.strictEqual(installBtn.hidden, true);
+
+      // appinstalled hides button cleanly
+      s.fireWin("beforeinstallprompt", {
+        preventDefault() {},
+        prompt() { return Promise.resolve(); },
+        userChoice: Promise.resolve({ outcome: "dismissed" }),
+      });
+      assert.strictEqual(installBtn.hidden, false);
+      s.fireWin("appinstalled", {});
+      assert.strictEqual(installBtn.hidden, true);
+
+      // Boundary (F2): standalone via matchMedia AND via win.navigator.standalone
+      const sa1 = bootSidebar({ displayStandalone: true });
+      sa1.fireWin("beforeinstallprompt", { preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+      assert.strictEqual(sa1.doc.getElementById("web-shell-install-app").hidden, true);
+
+      const sa2 = bootSidebar({ navStandalone: true });
+      sa2.fireWin("beforeinstallprompt", { preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+      assert.strictEqual(sa2.doc.getElementById("web-shell-install-app").hidden, true);
+
+      // 3. Verify filelinks and reconnect scripts contain icon classes + .clws-sr-only and zero innerHTML
+      const flSrc = fs.readFileSync("scripts/web-shell-filelinks.js", "utf8");
+      const rcSrc = fs.readFileSync("scripts/web-shell-reconnect.js", "utf8");
+      assert.ok(flSrc.includes("clws-sr-only") && flSrc.includes("bi-"));
+      assert.ok(rcSrc.includes("clws-sr-only") && rcSrc.includes("bi-arrow-repeat") && rcSrc.includes("bi-arrow-clockwise"));
+      assert.ok(!flSrc.includes("innerHTML") && !rcSrc.includes("innerHTML"));
+
+      console.log("SIDEBAR_ICON_AND_PWA_MATRIX_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "SIDEBAR_ICON_AND_PWA_MATRIX_OK" in res.stdout, res.stderr + res.stdout
+
 
