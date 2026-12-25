@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -841,3 +842,94 @@ def test_acp_daemon_default_targets_and_clean_shutdown_matrix(tmp_path):
         for p in runtime_dir.glob("*"):
             p.unlink(missing_ok=True)
         runtime_dir.rmdir()
+
+
+def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
+    """Verify LLM.txt Global Upgrade Workflow bash blocks pass bash -n and avoid V1-V5 shell traps."""
+    text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    assert "\n## Global Upgrade Workflow (Existing Installs)\n" in text
+    upgrade_section = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[1].split(
+        "\n## Agent Prompts\n", 1
+    )[0]
+
+    # Every fenced bash block in the upgrade workflow must be valid bash syntax and forbid 2>/dev/null.
+    bash_blocks = re.findall(r"```bash\n(.*?)```", upgrade_section, re.DOTALL)
+    assert len(bash_blocks) >= 8, f"Expected >=8 bash blocks, got {len(bash_blocks)}"
+    assert "2>/dev/null" not in upgrade_section
+    for idx, block in enumerate(bash_blocks):
+        assert "set -euo pipefail" in block, f"Block {idx} missing strict mode"
+        res = subprocess.run(
+            ["bash", "-n"],
+            input=block,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert res.returncode == 0, f"Block {idx} bash -n failed: {res.stderr}"
+
+    # V1: zen-bridge/uv.lock must be copied in both §5 and U2 before uv sync --frozen.
+    s5_section = text.split("## 5. Copy MCP Servers", 1)[1].split("## 6. Install Agent Skills", 1)[0]
+    assert "zen-bridge/{proxy.py,pyproject.toml,uv.lock,README.md,DECISIONS.md}" in s5_section or (
+        "zen-bridge/uv.lock" in s5_section
+    ), "§5 must copy zen-bridge/uv.lock"
+    u2_section = upgrade_section.split("### U2.", 1)[1].split("### U3.", 1)[0]
+    assert "zen-bridge/uv.lock" in u2_section, "U2 must copy zen-bridge/uv.lock before uv sync --frozen"
+    assert u2_section.index("zen-bridge/uv.lock") < u2_section.index('zen-bridge" && uv sync --frozen')
+
+    # V2: U4 must never rm -f system-prompt.*.md blindly; execute its cleanup loop on tmp_path.
+    u4_section = upgrade_section.split("### U4.", 1)[1].split("### U5.", 1)[0]
+    assert "rm -f ~/.config/opencode/system-prompt.*.md" not in u4_section
+    assert "system-prompt.manual.md" in u4_section
+    # Run the actual cleanup logic against a synthetic directory to prove manual prompt survives while stage files go.
+    fake_root = tmp_path / "opencode"
+    fake_root.mkdir()
+    for fname in (
+        "system-prompt.md",
+        "system-prompt.manual.md",
+        "system-prompt.plan.md",
+        "system-prompt.qa.md",
+    ):
+        (fake_root / fname).write_text("x", encoding="utf-8")
+    loop_match = re.search(
+        r"(for stale_prompt in .*?done)",
+        u4_section,
+        re.DOTALL,
+    )
+    assert loop_match, "U4 must include an explicit stale_prompt loop skipping system-prompt.manual.md"
+    test_loop = loop_match.group(1).replace("~/.config/opencode", str(fake_root))
+    run_loop = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", test_loop],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_loop.returncode == 0, run_loop.stderr
+    assert (fake_root / "system-prompt.md").exists()
+    assert (fake_root / "system-prompt.manual.md").exists()
+    assert not (fake_root / "system-prompt.plan.md").exists()
+    assert not (fake_root / "system-prompt.qa.md").exists()
+
+    # V3: CLONED_TMP /tmp/cognitive-lead-hq cleanup must happen in U8 AFTER diff checks, never in U6.
+    u6_section = upgrade_section.split("### U6.", 1)[1].split("### U7.", 1)[0]
+    u8_section = upgrade_section.split("### U8.", 1)[1]
+    assert "rm -rf /tmp/cognitive-lead-hq" not in u6_section, "U6 must not delete REPO_ROOT before U7/U8"
+    assert "rm -rf /tmp/cognitive-lead-hq" in u8_section, "U8 must clean /tmp/cognitive-lead-hq when CLONED_TMP=1"
+    assert u8_section.rindex("diff -") < u8_section.index("rm -rf /tmp/cognitive-lead-hq")
+
+    # V4: U1 must generate gitignored build/stage-prompts/ via --stages BEFORE --check.
+    u1_section = upgrade_section.split("### U1.", 1)[1].split("### U2.", 1)[0]
+    assert 'assemble_system_prompt.py" --stages' in u1_section
+    assert 'assemble_system_prompt.py" --check' in u1_section
+    assert u1_section.index('assemble_system_prompt.py" --stages') < u1_section.index(
+        'assemble_system_prompt.py" --check'
+    )
+
+    # V5: U7 mcp-telegram restart must be gated on mcp-telegram-server/main.py;
+    #     U8 :8110 health curl must be gated on brain-viewer.service active;
+    #     all three skill_dir loops in U4/U5 must guard empty directories.
+    u7_section = upgrade_section.split("### U7.", 1)[1].split("### U8.", 1)[0]
+    assert "mcp-telegram-server/main.py" in u7_section
+    assert "systemctl --user restart mcp-lint mcp-context mcp-memory mcp-brain mcp-telegram" not in u7_section
+    assert "is-active --quiet brain-viewer.service" in u8_section
+    u4_u5 = upgrade_section.split("### U4.", 1)[1].split("### U6.", 1)[0]
+    assert u4_u5.count('[ -d "$skill_dir" ] || continue') >= 3

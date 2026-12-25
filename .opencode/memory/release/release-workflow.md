@@ -1,64 +1,54 @@
 ---
-created_at: "2026-09-12T13:45:55.442624+00:00"
-status: active
-tags: []
-updated_at: "2026-09-12T13:45:55.442839+00:00"
+tags: [release, prompts, stage-artifacts, changelog, zac]
 ---
 
-Release workflow for cognitive-lead-hq.
+# Release workflow for cognitive-lead-hq
 
-Purpose: standardize future releases and prevent forgotten release gates.
+Supersedes: release/stage-prompts-regenerate-every-release.
 
-Before every release:
+## Skills and SemVer
 
-- Load these skills: versioning-and-release, project-memory, verification-before-completion, task-lint.
-- Search project memory for release constraints and prior release decisions.
-- Confirm the release version against SemVer:
-  - PATCH: bug fixes, docs sync, formatting, metadata-only changes.
-  - MINOR: new skills, new workflow capabilities, non-breaking architectural upgrades.
-  - MAJOR: breaking workflow changes or full system prompt protocol rewrites.
+Before every release, load `versioning-and-release`, `project-memory`, `testing-verification`, and `kanban-lifecycle`.
 
-Archive-on-release (standing manager rule, 2026-09-12): every release must archive tasks/completed/ first via the archive-tasks skill (milestone summary in docs/history/, git mv to tasks/archive/). Never cut a release while completed tasks pile up; the release task's Acceptance Criteria must include the archive step.
+- PATCH: bug fixes, docs sync, formatting, metadata-only changes.
+- MINOR: new skills, new workflow capabilities, non-breaking architectural upgrades.
+- MAJOR: breaking workflow changes or full system prompt protocol rewrites.
 
-CHANGELOG rules:
+## Archive-on-Release
 
-- Use Keep a Changelog format.
-- Use Parse-Then-Append: never create duplicate version headers or duplicate category headers.
-- Categories: Added, Changed, Deprecated, Removed, Fixed, Security.
-- The [Unreleased] section MUST be empty after a release. Move all entries under the release version header before closing the release task.
-- If system-prompt.md behavior changes, bump prompts/fragments/01-system_version.md and reassemble via scripts/prompt-build/assemble_system_prompt.py.
-- If the release is metadata/docs-only, the CHANGELOG entry MUST explicitly state: system-prompt.md version unchanged.
+Every release must compact all files in `tasks/completed/` into `docs/history/milestone-<N>-summary.md` and `git mv` them to `tasks/archive/`, updating each `**File:**` header, via `kanban-lifecycle` `templates/04-archive.md`. Never cut a release while completed tasks pile up.
 
-Prompt source rules:
+## CHANGELOG
 
-- system-prompt.md is generated from prompts/fragments/ and prompts/shared/.
-- Never hand-edit system-prompt.md.
-- Before release staging, verify sync with lint_system_prompt_sync or by assembling to a temp path and diffing against system-prompt.md.
+- Keep a Changelog format.
+- Parse-Then-Append: zero duplicate version headers and zero duplicate category headings.
+- `## [Unreleased]` MUST be empty after release.
+- If prompt fragments did not change, the changelog entry MUST explicitly state `system-prompt.md version unchanged`.
 
-Verification gates before staging:
+## Prompt and harness regeneration
 
-- lint_task_file passes for the active release task.
-- lint_markdown passes for edited Markdown files.
-- lint_system_prompt_sync reports in sync.
-- python3 -m py_compile passes for prompt-build scripts and lint server.
-- full pytest suite passes.
-- scripts/check_docs_sync.py passes (deny-table sync strict, orphan scan warn-only).
+Whenever prompt fragments change:
 
-ZAC-safe commit rules:
+1. Bump `prompts/fragments/01-system_version.md`.
+2. Run `python3 scripts/prompt-build/assemble_system_prompt.py`, `--mode manual`, `--stages`, and `--check`.
+3. Run `python3 scripts/build_antigravity_plugin.py`, `--check`, and `agy plugin validate --strict harnesses/cognitive-lead-agy`.
 
-- Hands MUST NOT run git add, git commit, git push, git tag, or gh release create.
-- Hands stage only via custom_context_stage_and_inject_diff.
-- Hands commit only via custom_context_commit_and_clean_task after explicit Manager closure approval.
-- Public tag/release publication is a separate manual Manager step after closure.
+Full prompt, manual prompt, all 8 stage artifacts, and all 8 harness bundles (`248` files) must stay in sync. A release with a stale stage artifact is incomplete because Brain Bridge prefers stage artifacts when present.
 
-Push-script generation (since v9.8.0 — Task 157):
+## Verification gates before QA staging
 
-- On every future `create release` request, Hands MUST also create an executable push script at `/tmp/cognitive-lead-push-release.sh` for manual Manager execution.
-- Script MUST start with `set -euo pipefail`, detect repo root via `git rev-parse --show-toplevel`, define `VERSION="vX.Y.Z"` for the release, verify clean working tree and `gh auth status`, create annotated tag if missing (`git tag -a vX.Y.Z -m "release vX.Y.Z"`), push commits (`git push origin <branch>`) and tags (`git push origin --tags`), then create or verify GitHub Release (`gh release view vX.Y.Z` check → `gh release create vX.Y.Z --title "Cognitive Lead AI HQ vX.Y.Z" --generate-notes`), and print verification (`git ls-remote --tags origin` + `gh release view` URL).
-- Script MUST be `chmod +x` and documented in the release task's Acceptance Criteria and CHANGELOG entry.
-- This workflow is ZAC-compliant: Hands generate the script but never execute `git push`/`gh release create` themselves; Manager runs `/tmp/cognitive-lead-push-release.sh` manually after closure.
+- `lint_task_file`
+- `lint_markdown`
+- `lint_system_prompt_sync`
+- `assemble_system_prompt.py --check`
+- `build_antigravity_plugin.py --check`
+- `py_compile`
+- `bash -n /tmp/cognitive-lead-push-release.sh`
+- `scripts/check_docs_sync.py`
+- full `rtk test` pytest suite
 
-Memory rule:
+## ZAC and push script
 
-- This memory lives at release/release-workflow.
-- Future release tasks must retrieve and follow this memory before making release decisions.
+Hands NEVER runs `git add`, `git commit`, `git tag`, `git push`, or `gh release create`.
+
+On every release, Hands generates executable `/tmp/cognitive-lead-push-release.sh` for manual Manager execution after closure. The script uses `set -euo pipefail`, no `2>/dev/null` error masking, a clean-tree check, `gh auth status`, idempotent annotated tag + push + `gh release create --generate-notes`, and remote tag plus release URL verification.

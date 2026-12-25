@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-25] ADR-029: Release `v9.104.2` and Milestone 28 Archive
+
+- **Context:** Thirty-three completed tasks (`471`–`503`) accumulated in `tasks/completed/`, `CHANGELOG.md` held unreleased entries through prompt version `9.104.2`, and `.opencode/memory/` held 42 shards with obsolete duplicates.
+- **Decision:** Compact tasks `471`–`503` into `docs/history/milestone-28-summary.md` and move them via `git mv` to `tasks/archive/`, consolidate `.opencode/memory/` from 42 shards to 31, roll `CHANGELOG.md` `[Unreleased]` into `## [9.104.2] - 2026-12-25`, keep `system-prompt.md` unchanged at `9.104.2`, and generate `/tmp/cognitive-lead-push-release.sh` for manual Manager execution. The same release also folds a dual-entry `LLM.txt` (Fresh Install Path A and an 8-step Global Upgrade Workflow) and a `README.md` cleanup, and restores `workflows/global-install-upgrade` as the standing invariant checklist whose executable commands live in `LLM.txt`.
+- **Consequences:** `tasks/completed/` is empty, the memory index lists 31 shards, agents can choose Fresh Install or Global Upgrade from `LLM.txt`, and ZAC push/tag boundaries remain intact.
+- **Rollback:** Move archived tasks back from `tasks/archive/` to `tasks/completed/`, remove `docs/history/milestone-28-summary.md` and `/tmp/cognitive-lead-push-release.sh`, and restore prior `CHANGELOG.md`, `LLM.txt`, `README.md`, and `.opencode/memory/` from git.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

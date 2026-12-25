@@ -8,14 +8,22 @@ Cognitive Lead AI HQ is the single source of truth for a multi-agent AI software
 
 ## Quick Start (One-Prompt Install)
 
-Paste this prompt into any AI coding agent inside your cloned repository to configure all MCP singletons, skills, and services automatically:
+Paste one prompt into any AI coding agent inside your cloned repository.
+
+Fresh Install:
 
 ```text
-Read LLM.txt in this repository and follow its instructions step by step to automatically configure the Cognitive Lead AI environment on this system.
+Please read the LLM.txt file in this project and follow its instructions to auto-configure everything for me.
 ```
 
-- **Initial setup:** [`LLM.txt`](LLM.txt) handles first-time host installation.
-- **Ongoing upgrades:** `project-memory` (`workflows/global-install-upgrade` and `workflows/upstream-upgrade-dep-sync`) governs post-install syncs and dependency updates.
+Global Upgrade:
+
+```text
+Please read LLM.txt in this repository and follow its Global Upgrade Workflow step by step to sync all servers, Telegram, skills, agents, prompts, harnesses, prune leftovers, and restart systemd services.
+```
+
+- **Path A — Fresh Install:** [`LLM.txt`](LLM.txt) sections `## 1.` through `## 10.` handle first-time host installation.
+- **Path B — Global Upgrade:** [`LLM.txt`](LLM.txt) `## Global Upgrade Workflow (Existing Installs)` is the step-by-step sync runbook. Standing invariants live in `project-memory` (`workflows/global-install-upgrade` and `workflows/upstream-upgrade-dep-sync`).
 
 ---
 
@@ -49,14 +57,14 @@ flowchart LR
 
 ## Primary Workspaces & Tools
 
-| Workspace / Tool | Port / Socket | Purpose | Guide |
-| --- | --- | --- | --- |
-| **Brain ACP Chat** (`brain-viewer/`) | `127.0.0.1:8110` | Multi-tab zero-tool Brain chat with CDN-first typography, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen mode, and inline Markdown & OpenUI review commenting (`> **MANAGER REVIEW:**`) | [`docs/brain-viewer.md`](docs/brain-viewer.md) |
-| **Web Shell** (`scripts/web-shell-proxy.py`) | `127.0.0.1:7681` | Loopback `ttyd` + `tmux` terminal with in-place `Ctrl+b s` tree sidebar, Light/Dark theme, Focus/Fullscreen mode, and UTF-8 rendering | [`docs/web-shell.md`](docs/web-shell.md) |
-| **Browser IDE + Hands Terminal** (`code-server`) | `127.0.0.1:8080` | VS Code in the browser (`services/code-server.service`) with code/diffs on the left and `agy-hands` / `oc-hands` / `grok-hands` in the right terminal | [`docs/code-server.md`](docs/code-server.md) |
-| **Zed + Persistent ACP Daemons** | `0600` Unix sockets | Five `systemd --user` daemons (`acp-opencode`, `acp-agy`, `acp-grok`, `acp-cursor`, `acp-gemini`) managed by `scripts/acp-hands.sh` | [`docs/zed-acp.md`](docs/zed-acp.md) |
-| **Planner Dashboard** (`mcp-planner-server/`) | `127.0.0.1:8108` | Capacity-aware Kanban board, lead-time metrics, and QA budget enforcement | [`docs/kanban-board-manager-guide.md`](docs/kanban-board-manager-guide.md) |
-| **Prompt Composer** (`tools/prompt-composer/`) | Static / local | Structured XML prompt and `DESIGN.md` token preview workbench | [`tools/prompt-composer/README.md`](tools/prompt-composer/README.md) |
+| Workspace / Tool                                 | Port / Socket       | Purpose                                                                                                                                                                                                                                                                                                                                          | Guide                                                                      |
+| ------------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| **Brain ACP Chat** (`brain-viewer/`)             | `127.0.0.1:8110`    | Multi-tab zero-tool Brain chat with CDN-first typography, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen mode, inline Markdown and OpenUI review commenting (`> **MANAGER REVIEW:**`), browser notifications (`Alerts` popover, zero-cache `/sw.js`), one-click Paste, insert-only Golden Phrases, and settled session-switch scroll | [`docs/brain-viewer.md`](docs/brain-viewer.md)                             |
+| **Web Shell** (`scripts/web-shell-proxy.py`)     | `127.0.0.1:7681`    | Loopback `ttyd` + `tmux` terminal with in-place `Ctrl+b s` tree sidebar, Light/Dark theme, Focus/Fullscreen mode, UTF-8 rendering, two-click session close, clickable TUI file links (`~/`, wrapped rows, preview drawer), and browser notifications (`Alerts` popover, tmux bell badges, zero-cache `/sw.js`)                                   | [`docs/web-shell.md`](docs/web-shell.md)                                   |
+| **Browser IDE + Hands Terminal** (`code-server`) | `127.0.0.1:8080`    | VS Code in the browser (`services/code-server.service`) with code/diffs on the left and `agy-hands` / `oc-hands` / `grok-hands` in the right terminal                                                                                                                                                                                            | [`docs/code-server.md`](docs/code-server.md)                               |
+| **Zed + Persistent ACP Daemons**                 | `0600` Unix sockets | Five `systemd --user` daemons (`acp-opencode`, `acp-agy`, `acp-grok`, `acp-cursor`, `acp-gemini`) managed by `scripts/acp-hands.sh`                                                                                                                                                                                                              | [`docs/zed-acp.md`](docs/zed-acp.md)                                       |
+| **Planner Dashboard** (`mcp-planner-server/`)    | `127.0.0.1:8108`    | Capacity-aware Kanban board, lead-time metrics, and QA budget enforcement                                                                                                                                                                                                                                                                        | [`docs/kanban-board-manager-guide.md`](docs/kanban-board-manager-guide.md) |
+| **Prompt Composer** (`tools/prompt-composer/`)   | Static / local      | Structured XML prompt and `DESIGN.md` token preview workbench                                                                                                                                                                                                                                                                                    | [`tools/prompt-composer/README.md`](tools/prompt-composer/README.md)       |
 
 ---
 
@@ -67,7 +75,7 @@ cognitive-lead-hq/
 ├── agents/                 # Canonical Hands personas (cognitive-executor, cognitive-discovery)
 ├── brain-viewer/           # Loopback ACP Brain Chat bridge + responsive web UI
 ├── docs/                   # Architecture, conventions, harness guides, and runbooks
-├── harnesses/              # Generated multi-harness bundles (8 targets, never hand-edited)
+├── harnesses/              # Generated multi-harness bundles (8 targets, 248 files, never hand-edited)
 ├── mcp-brain-bridge/       # Brain turn MCP server (:8105)
 ├── mcp-browser-server/     # Local headless Chromium UI/a11y QA MCP (:8109)
 ├── mcp-common/             # Shared stdlib .env & configuration utilities
@@ -77,7 +85,7 @@ cognitive-lead-hq/
 ├── mcp-planner-server/     # Kanban capacity & QA-budget MCP + dashboard (:8108)
 ├── prompts/                # Fragment sources assembled into system-prompt*.md
 ├── scripts/                # Build, harness sync, ACP daemon, and shell-alias scripts
-├── services/               # systemd --user units, launchd plists, and Windows templates
+├── services/               # 16 systemd --user units, launchd plists, and Windows templates
 ├── skill-templates/        # 27 canonical reusable skills synced to all harnesses
 ├── tasks/                  # Decentralized Kanban truth (backlog, in-progress, qa, completed, archive)
 ├── tests/                  # Pytest + Node VM regression suite
@@ -91,18 +99,18 @@ cognitive-lead-hq/
 
 All **27** canonical skills live in `skill-templates/` and sync into **28** global skill directories for Cursor, Grok, and Gemini CLI (27 HQ skills + `cognitive-executor`).
 
-| Category | Skills |
-| --- | --- |
-| **Workflow & Governance** | `brain-orchestration`, `code-search`, `doc-coauthoring`, `github`, `governance`, `kanban-lifecycle`, `project-memory`, `prompt-refactor`, `testing-verification`, `versioning-and-release` |
-| **Operations & Tooling** | `blowsh`, `browser-qa`, `database-migration`, `debug-instrumentation`, `design-md`, `telegram-suite` |
-| **Backend & APIs** | `flask-python`, `nestjs-prisma-vertical`, `node-hexagonal-api`, `python-fastapi`, `spring-boot` |
-| **Frontend, Mobile & GenUI** | `android-kotlin`, `nextjs`, `openui`, `react-native-expo`, `react-vite`, `vue-nuxt` |
+| Category                     | Skills                                                                                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Workflow & Governance**    | `brain-orchestration`, `code-search`, `doc-coauthoring`, `github`, `governance`, `kanban-lifecycle`, `project-memory`, `prompt-refactor`, `testing-verification`, `versioning-and-release` |
+| **Operations & Tooling**     | `blowsh`, `browser-qa`, `database-migration`, `debug-instrumentation`, `design-md`, `telegram-suite`                                                                                       |
+| **Backend & APIs**           | `flask-python`, `nestjs-prisma-vertical`, `node-hexagonal-api`, `python-fastapi`, `spring-boot`                                                                                            |
+| **Frontend, Mobile & GenUI** | `android-kotlin`, `nextjs`, `openui`, `react-native-expo`, `react-vite`, `vue-nuxt`                                                                                                        |
 
 ---
 
 ## Multi-Harness Generation & Shell Launchers
 
-`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies zero drift).
+`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies 248 generated files across 8 harnesses). The platform runs 8 loopback MCP singletons on `127.0.0.1:8101`–`:8103` and `:8105`–`:8109`, and ships 16 systemd units under `services/`. Cursor, Grok, and Gemini CLI install 28 skills (27 canonical skills plus `cognitive-executor`).
 
 Source `scripts/shell-aliases.sh` in `~/.bash_aliases` for role-locked launchers:
 
@@ -118,7 +126,14 @@ Source `scripts/shell-aliases.sh` in `~/.bash_aliases` for role-locked launchers
 - [`docs/architecture.md`](docs/architecture.md) — Dual-mode topology, MCP ports, and prompt assembly
 - [`docs/conventions.md`](docs/conventions.md) — SOLID, DateTime, DSP, and multi-harness sync rules
 - [`docs/brain-viewer.md`](docs/brain-viewer.md) — Brain ACP Chat setup, voice transcoding, Focus mode, and inline comments
+- [`docs/web-shell.md`](docs/web-shell.md) — Loopback web shell, session close, file links, and notifications
+- [`docs/zen-bridge.md`](docs/zen-bridge.md) — Loopback LiteLLM provider gateway on `127.0.0.1:8081`
+- [`docs/telegram-setup.md`](docs/telegram-setup.md) — Telegram MCP credentials, accounts, and allowed roots
 - [`docs/code-server.md`](docs/code-server.md) — `code-server` browser IDE + side-by-side Hands workflow
 - [`docs/services.md`](docs/services.md) — Complete loopback MCP, ACP, and sidecar port map
 - [`docs/zed-acp.md`](docs/zed-acp.md) — Zed Remote + persistent ACP daemon runbook
+- [`docs/antigravity.md`](docs/antigravity.md) — Antigravity plugin install and permission grants
+- [`docs/cursor.md`](docs/cursor.md) — Cursor Hands adapter, hooks, and MCP permissions
+- [`docs/grok.md`](docs/grok.md) — Grok Build Terminal UI adapter and brain profile
+- [`docs/gemini-cli.md`](docs/gemini-cli.md) — Gemini CLI extension link and brain settings
 - [`docs/README.md`](docs/README.md) — Full `docs/` slice index
