@@ -53,6 +53,9 @@ downloads/
 # Tracked task transcripts (runtime audit trail for Brain sessions)
 tasks/.sessions/
 
+# Runtime relay inbox XML handoffs (never tracked)
+tasks/.relay/
+
 # Python/pytest runtime caches (never committed)
 .pytest_cache/
 .ruff_cache/

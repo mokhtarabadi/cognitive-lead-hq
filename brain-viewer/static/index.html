@@ -30,8 +30,8 @@
       integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=17" />
-    <link rel="stylesheet" href="/static/viewer.css?v=17" />
+    <link rel="stylesheet" href="/composer/theme.css?v=18" />
+    <link rel="stylesheet" href="/static/viewer.css?v=18" />
   </head>
   <body>
     <main class="app-root">
@@ -319,6 +319,19 @@
               </button>
               <button
                 type="button"
+                id="btn-relay-settings"
+                class="btn btn-sm header-btn btn-icon-only"
+                title="Project and Relay settings"
+                aria-label="Project & Relay settings"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+                aria-controls="relay-popover"
+              >
+                <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                <span class="sr-only">Project & Relay settings</span>
+              </button>
+              <button
+                type="button"
                 id="btn-theme-toggle"
                 class="btn btn-sm header-btn btn-icon-only"
                 title="Switch color theme"
@@ -340,6 +353,14 @@
               </button>
             </div>
           </header>
+          <div
+            id="relay-status-bar"
+            class="relay-status-bar"
+            aria-live="polite"
+          >
+            <span id="relay-project-badge" class="relay-project-badge">Manual · Unbound</span>
+            <span id="relay-gate-badge" class="relay-gate-badge" hidden></span>
+          </div>
           <div
             id="notify-popover"
             class="notify-popover"
@@ -378,6 +399,46 @@
             >
               Send test notification
             </button>
+          </div>
+          <div
+            id="relay-popover"
+            class="relay-popover"
+            role="dialog"
+            aria-label="Project binding and Relay settings"
+            hidden
+          >
+            <label for="relay-project-root">Project root</label>
+            <input id="relay-project-root" type="text" autocomplete="off" spellcheck="false" />
+            <label for="relay-mode-select">Relay mode</label>
+            <select id="relay-mode-select">
+              <option value="manual">manual</option>
+              <option value="assisted">assisted</option>
+              <option value="auto">auto</option>
+            </select>
+            <label for="relay-tmux-session">tmux session</label>
+            <input id="relay-tmux-session" type="text" autocomplete="off" spellcheck="false" />
+            <label for="relay-hands-cli">Hands CLI</label>
+            <select id="relay-hands-cli">
+              <option value="">(default)</option>
+              <option value="cursor-hands">cursor-hands</option>
+              <option value="agy-hands">agy-hands</option>
+              <option value="oc-hands">oc-hands</option>
+              <option value="grok-hands">grok-hands</option>
+              <option value="gemini-hands">gemini-hands</option>
+            </select>
+            <label class="relay-toggle">
+              <input type="checkbox" id="relay-auto-spawn" />
+              <span>Auto-spawn Hands</span>
+            </label>
+            <label class="relay-toggle">
+              <input type="checkbox" id="relay-telegram-ping" />
+              <span>Telegram ping</span>
+            </label>
+            <p id="relay-error" class="relay-error" role="status" aria-live="polite" hidden></p>
+            <button type="button" id="btn-relay-save" class="btn btn-sm header-btn">Save binding</button>
+            <button type="button" id="btn-relay-unbind" class="btn btn-sm header-btn">Unbind</button>
+            <button type="button" id="btn-relay-create-token" class="btn btn-sm header-btn">Create API token</button>
+            <input id="relay-token-output" type="text" readonly hidden />
           </div>
           <div
             id="bv-a11y-status"
@@ -675,14 +736,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=17"></script>
-    <script src="/static/safe-markdown.js?v=17"></script>
-    <script src="/static/segmenter.js?v=17"></script>
+    <script src="/composer/openui-preview.js?v=18"></script>
+    <script src="/static/safe-markdown.js?v=18"></script>
+    <script src="/static/segmenter.js?v=18"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=17"></script>
+    <script src="/static/viewer.js?v=18"></script>
   </body>
 </html>

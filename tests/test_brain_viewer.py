@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=17" in index_html
-    assert "/composer/theme.css?v=17" in index_html
-    assert "/static/viewer.css?v=17" in index_html
-    assert "/static/viewer.js?v=17" in index_html
+    assert "?v=18" in index_html
+    assert "/composer/theme.css?v=18" in index_html
+    assert "/static/viewer.css?v=18" in index_html
+    assert "/static/viewer.js?v=18" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5294,7 +5294,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=17" in index_html
+    assert "?v=18" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -7016,3 +7016,1077 @@ def test_node_viewer_js_pwa_install_prompt_matrix() -> None:
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
     assert "BRAIN_PWA_INSTALL_OK" in res.stdout, res.stderr + res.stdout
+
+
+def _login_cookie(client: TestClient) -> None:
+    """Authenticate a TestClient with the seeded admin cookie session."""
+    login = client.post("/api/login", json={"username": "admin", "password": "secret-pass"})
+    assert login.status_code == 200, login.text
+
+
+def _make_bound_project(tmp_path: Path, name: str = "relay-proj") -> Path:
+    """Create a temp project root with a real tasks/ directory."""
+    root = tmp_path / name
+    (root / "tasks").mkdir(parents=True)
+    return root
+
+
+def test_gate_classifier_xml_extraction_and_approval_literals() -> None:
+    """Happy/Boundary/Negative matrix for Hands XML extraction and approval literals."""
+    from gate_classifier import (
+        classify_assistant_message,
+        extract_xml_blocks,
+        is_closure_approval_literal,
+        is_plan_approval_literal,
+    )
+
+    fenced = (
+        "Plan body\n"
+        "```xml\n"
+        "<hands_implementation_task>\n"
+        "<execution_phase>do work</execution_phase>\n"
+        "</hands_implementation_task>\n"
+        "```\n"
+    )
+    blocks, diags = extract_xml_blocks(fenced)
+    assert diags == []
+    assert len(blocks) == 1
+    assert blocks[0]["tag"] == "hands_implementation_task"
+    classified = classify_assistant_message(fenced)
+    assert classified["kind"] == "HANDS_IMPLEMENTATION"
+    assert classified["required_approval"] == "plan"
+    assert classified["xml_count"] == 1
+
+    discovery = (
+        "<hands_discovery_task>\n"
+        "<context_phase>map</context_phase>\n"
+        "</hands_discovery_task>\n"
+    )
+    assert classify_assistant_message(discovery)["kind"] == "HANDS_DISCOVERY"
+
+    closure = (
+        "<hands_implementation_task>\n"
+        "call custom_context_commit_and_clean_task then tasks/completed/ closed\n"
+        "</hands_implementation_task>\n"
+    )
+    assert classify_assistant_message(closure)["kind"] == "HANDS_CLOSURE"
+
+    hotfix = (
+        "VERDICT: QA_REJECTED\n"
+        "```xml\n"
+        "<hands_implementation_task>\n"
+        "<execution_phase>hotfix</execution_phase>\n"
+        "</hands_implementation_task>\n"
+        "```\n"
+    )
+    assert classify_assistant_message(hotfix)["kind"] == "HANDS_HOTFIX"
+
+    python_fence = "```python\n<hands_implementation_task>\n</hands_implementation_task>\n```\n"
+    hidden, _ = extract_xml_blocks(python_fence)
+    assert hidden == []
+
+    truncated = "<hands_implementation_task>\nno closer\n"
+    trunc_blocks, trunc_diags = extract_xml_blocks(truncated)
+    assert trunc_blocks == []
+    assert "truncated_xml" in trunc_diags
+
+    four_tick = (
+        "````xml\n"
+        "<hands_discovery_task>\n"
+        "```python\nprint(1)\n```\n"
+        "</hands_discovery_task>\n"
+        "````\n"
+    )
+    four_blocks, four_diags = extract_xml_blocks(four_tick)
+    assert four_diags == []
+    assert four_blocks[0]["tag"] == "hands_discovery_task"
+
+    early_close = (
+        "```xml\n"
+        "<hands_implementation_task>\n"
+        "```python\n"
+        "print('inner')\n"
+        "```\n"
+        "</hands_implementation_task>\n"
+    )
+    recovered, _ = extract_xml_blocks(early_close)
+    assert recovered and recovered[0]["tag"] == "hands_implementation_task"
+
+    assert is_plan_approval_literal("approved")
+    assert is_plan_approval_literal(" Approved. ")
+    assert not is_plan_approval_literal("please approve")
+    assert not is_plan_approval_literal("approved for closure")
+    assert is_closure_approval_literal("Approved for closure")
+    assert is_closure_approval_literal("Close task!")
+    assert not is_closure_approval_literal("approved")
+
+    assert classify_assistant_message("PO_REVIEW_PENDING technical approval")["kind"] == (
+        "HUMAN_GATE_PO_REVIEW"
+    )
+    assert classify_assistant_message("please clarify the scope?")["kind"] == "HUMAN_GATE_CLARIFY"
+    assert classify_assistant_message("hello there")["kind"] == "CONVERSATION"
+
+
+def test_brain_viewer_api_v2_auth_csrf_and_loopback_bearer(tmp_path: Path) -> None:
+    """Happy/Boundary/Negative matrix for cookie CSRF and loopback Bearer tokens."""
+    from auth import extract_bearer_token, is_loopback_direct_request, mint_api_token
+
+    raw, digest = mint_api_token()
+    assert raw.startswith("bv_tok_")
+    assert digest
+    assert extract_bearer_token("Bearer " + raw) == raw
+    assert extract_bearer_token("bearer " + raw) == raw
+    assert extract_bearer_token("Bearer") is None
+    assert extract_bearer_token("Basic abc") is None
+    assert is_loopback_direct_request("testclient", {})
+    assert not is_loopback_direct_request("testclient", {"X-Forwarded-For": "1.1.1.1"})
+    assert not is_loopback_direct_request("8.8.8.8", {})
+
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        missing_header = client.post("/api/tokens", json={"label": "cli"})
+        assert missing_header.status_code == 403
+
+        created = client.post(
+            "/api/tokens",
+            json={"label": "cli", "scopes": ["read"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert created.status_code == 201, created.text
+        token = created.json()["token"]
+        token_id = created.json()["record"]["token_id"]
+        assert "token_hash" not in created.json()["record"]
+
+        listed = client.get("/api/tokens", headers={"X-Requested-With": "brain-viewer"})
+        assert listed.status_code == 200
+        assert all("token_hash" not in row for row in listed.json()["tokens"])
+
+        cross = client.post(
+            "/api/login",
+            json={"username": "admin", "password": "secret-pass"},
+            headers={"Origin": "https://evil.example", "Host": "127.0.0.1:8110"},
+        )
+        assert cross.status_code == 403
+
+        fetch_site = client.post(
+            "/api/sessions",
+            json={"harness": "agy"},
+            headers={"Sec-Fetch-Site": "cross-site"},
+        )
+        assert fetch_site.status_code == 403
+
+        bearer_list = client.get(
+            "/api/sessions", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert bearer_list.status_code == 200
+
+        cookie_tokens = client.get(
+            "/api/tokens",
+            headers={"Authorization": f"Bearer {token}", "X-Requested-With": "brain-viewer"},
+        )
+        assert cookie_tokens.status_code == 403
+
+        sess = client.post("/api/sessions", json={"harness": "agy", "title": "Bearer chat"})
+        sid = sess.json()["session"]["session_id"]
+        scoped = client.post(
+            f"/api/sessions/{sid}/prompt",
+            json={"text": "hello"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert scoped.status_code == 403
+
+        forwarded = client.get(
+            "/api/sessions",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Forwarded-For": "203.0.113.9",
+            },
+        )
+        assert forwarded.status_code == 403
+
+        # F1: Host without an explicit port uses the Origin scheme default (80/443).
+        port_mismatch = client.post(
+            "/api/login",
+            json={"username": "admin", "password": "secret-pass"},
+            headers={"Origin": "http://127.0.0.1:9999", "Host": "127.0.0.1"},
+        )
+        assert port_mismatch.status_code == 403
+        default_port_ok = client.post(
+            "/api/login",
+            json={"username": "admin", "password": "secret-pass"},
+            headers={"Origin": "http://127.0.0.1", "Host": "127.0.0.1"},
+        )
+        assert default_port_ok.status_code == 200, default_port_ok.text
+
+        chat_created = client.post(
+            "/api/tokens",
+            json={"label": "hands", "scopes": ["read", "chat", "relay"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert chat_created.status_code == 201, chat_created.text
+        chat_token = chat_created.json()["token"]
+        manager_spoof = client.post(
+            f"/api/sessions/{sid}/prompt",
+            json={"text": "Approved", "sender": "manager"},
+            headers={"Authorization": f"Bearer {chat_token}"},
+        )
+        assert manager_spoof.status_code == 403
+        assert manager_spoof.json()["error"] == "bearer tokens cannot send as manager"
+        hands_prompt = client.post(
+            f"/api/sessions/{sid}/prompt",
+            json={"text": "from hands"},
+            headers={"Authorization": f"Bearer {chat_token}"},
+        )
+        assert hands_prompt.status_code == 202, hands_prompt.text
+        persisted = client.get(f"/api/sessions/{sid}")
+        assert persisted.status_code == 200
+        user_msgs = [m for m in persisted.json()["messages"] if m.get("role") == "user"]
+        assert user_msgs
+        assert user_msgs[-1]["sender"] == "hands"
+        assert "active_gate" in persisted.json()
+
+        users_path = tmp_path / "planner-users.json"
+        users_doc = json.loads(users_path.read_text(encoding="utf-8"))
+        users_doc["users"][0]["enabled"] = False
+        users_path.write_text(json.dumps(users_doc), encoding="utf-8")
+        disabled = client.get(
+            "/api/sessions", headers={"Authorization": f"Bearer {chat_token}"}
+        )
+        assert disabled.status_code == 401
+        users_doc["users"][0]["enabled"] = True
+        users_path.write_text(json.dumps(users_doc), encoding="utf-8")
+        restored = client.get(
+            "/api/sessions", headers={"Authorization": f"Bearer {chat_token}"}
+        )
+        assert restored.status_code == 200
+
+        revoked = client.delete(
+            f"/api/tokens/{token_id}",
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert revoked.status_code == 200
+        after = client.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
+        assert after.status_code == 401
+
+        from auth import hash_session_token
+
+        raw_cookie = client.cookies.get("bv_session")
+        assert raw_cookie
+        store = app.state.store
+        with store._lock:
+            store._conn.execute(
+                "UPDATE sessions SET expires_at = 0 WHERE token_hash = ?",
+                (hash_session_token(raw_cookie),),
+            )
+            store._conn.commit()
+        expired_logout = client.post("/api/logout")
+        assert expired_logout.status_code == 200, expired_logout.text
+        set_cookie = expired_logout.headers.get("set-cookie", "")
+        assert "bv_session=" in set_cookie
+        assert "Max-Age=0" in set_cookie or "max-age=0" in set_cookie.lower()
+
+        _login_cookie(client)
+        cross_logout = client.post(
+            "/api/logout",
+            headers={"Origin": "https://evil.example", "Host": "127.0.0.1:8110"},
+        )
+        assert cross_logout.status_code == 403
+
+        db_path = tmp_path / "acp-chat.sqlite"
+        users_path = tmp_path / "planner-users.json"
+        tok_file = tmp_path / "cli-boot.token"
+        cli = subprocess.run(
+            [
+                sys.executable,
+                "brain-viewer/server.py",
+                "--create-token",
+                "cli-boot",
+                "--token-scopes",
+                "read,chat",
+                "--db-path",
+                str(db_path),
+                "--users-path",
+                str(users_path),
+                "--out-file",
+                str(tok_file),
+            ],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+        )
+        assert cli.returncode == 0, cli.stderr + cli.stdout
+        assert oct(tok_file.stat().st_mode & 0o777) == "0o600"
+        minted = tok_file.read_text(encoding="utf-8").strip()
+        assert minted.startswith("bv_tok_")
+        listed = client.get("/api/sessions", headers={"Authorization": f"Bearer {minted}"})
+        assert listed.status_code == 200, listed.text
+
+    db_path = tmp_path / "acp-chat.sqlite"
+    users_path = tmp_path / "planner-users.json"
+    link_target = tmp_path / "cli-boot-real.token"
+    link_target.write_text("placeholder\n", encoding="utf-8")
+    link_path = tmp_path / "cli-boot-link.token"
+    link_path.symlink_to(link_target)
+    refused = subprocess.run(
+        [
+            sys.executable,
+            "brain-viewer/server.py",
+            "--create-token",
+            "cli-boot",
+            "--token-scopes",
+            "read,chat",
+            "--db-path",
+            str(db_path),
+            "--users-path",
+            str(users_path),
+            "--out-file",
+            str(link_path),
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert refused.returncode != 0
+    assert link_target.read_text(encoding="utf-8") == "placeholder\n"
+
+
+def test_brain_viewer_project_binding_worktrees_and_turns_api(tmp_path: Path) -> None:
+    """Happy/Boundary/Negative/Concurrency matrix for 1-to-1 project binding and turns."""
+    from relay import validate_project_root
+
+    root_a = _make_bound_project(tmp_path, "proj-a")
+    root_b = _make_bound_project(tmp_path, "proj-b")
+    (root_a / ".git").mkdir()
+    (root_a / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    gitdir_b = tmp_path / "proj-b-gitdir"
+    gitdir_b.mkdir()
+    (gitdir_b / "HEAD").write_text("ref: refs/heads/feat-auth\n", encoding="utf-8")
+    (root_b / ".git").write_text(f"gitdir: {gitdir_b}\n", encoding="utf-8")
+    missing_tasks = tmp_path / "no-tasks"
+    missing_tasks.mkdir()
+    assert validate_project_root(str(root_a))[0] == root_a.resolve()
+    assert validate_project_root("relative/path")[0] is None
+    assert validate_project_root(str(missing_tasks))[0] is None
+    assert validate_project_root("/tmp")[0] is None
+    assert validate_project_root("/etc")[0] is None
+
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        s1 = client.post("/api/sessions", json={"harness": "agy", "title": "One"})
+        s2 = client.post("/api/sessions", json={"harness": "agy", "title": "Two"})
+        sid1 = s1.json()["session"]["session_id"]
+        sid2 = s2.json()["session"]["session_id"]
+
+        bound = client.patch(
+            f"/api/sessions/{sid1}",
+            json={
+                "project_root": str(root_a),
+                "relay_mode": "assisted",
+                "hands_target": {"driver": "inbox", "hands_cli": "grok-hands"},
+            },
+        )
+        assert bound.status_code == 200, bound.text
+        assert bound.json()["session"]["project_root"] == str(root_a.resolve())
+        assert bound.json()["session"]["relay_mode"] == "assisted"
+        assert bound.json()["session"]["project_slug"] == "proj-a@main"
+
+        bound_b = client.patch(
+            f"/api/sessions/{sid2}", json={"project_root": str(root_b)}
+        )
+        assert bound_b.status_code == 200, bound_b.text
+        assert bound_b.json()["session"]["project_root"] == str(root_b.resolve())
+        assert bound_b.json()["session"]["project_slug"] == "proj-b@feat-auth"
+        still_a = client.get(f"/api/sessions/{sid1}")
+        assert still_a.json()["session"]["project_root"] == str(root_a.resolve())
+        assert still_a.json()["session"]["project_slug"] == "proj-a@main"
+
+        conflict = client.patch(
+            f"/api/sessions/{sid2}", json={"project_root": str(root_a)}
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["existing_session_id"] == sid1
+
+        rebound = client.patch(
+            f"/api/sessions/{sid2}",
+            json={"project_root": str(root_a), "force_rebind": True},
+        )
+        assert rebound.status_code == 200, rebound.text
+        first = client.get(f"/api/sessions/{sid1}")
+        assert first.json()["session"]["project_root"] == ""
+
+        bad_root = client.patch(
+            f"/api/sessions/{sid2}", json={"project_root": str(missing_tasks)}
+        )
+        assert bad_root.status_code == 400
+
+        unbound = client.patch(f"/api/sessions/{sid2}", json={"project_root": ""})
+        assert unbound.status_code == 200
+        assert unbound.json()["session"]["project_root"] == ""
+        assert unbound.json()["session"]["relay_mode"] == "manual"
+
+        client.patch(f"/api/sessions/{sid1}", json={"project_root": str(root_b)})
+        projects = client.get("/api/projects")
+        assert projects.status_code == 200
+        roots = [row["project_root"] for row in projects.json()["projects"]]
+        assert str(root_b.resolve()) in roots
+
+        resolved = client.get(
+            "/api/projects/resolve", params={"project_root": str(root_b)}
+        )
+        assert resolved.status_code == 200
+        assert resolved.json()["session"]["session_id"] == sid1
+
+        missing = client.get(
+            "/api/projects/resolve", params={"project_root": str(root_a)}
+        )
+        assert missing.status_code == 404
+
+        prompt = client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Hello Brain"})
+        assert prompt.status_code == 202
+        turn_id = prompt.json()["turn_id"]
+        assert turn_id
+        # Allow the fake ACP turn to finish before reading the turn row.
+        deadline = __import__("time").time() + 3
+        turn_payload = None
+        while __import__("time").time() < deadline:
+            got = client.get(f"/api/sessions/{sid1}/turns/{turn_id}")
+            if got.status_code == 200 and got.json()["turn"]["status"] == "done":
+                turn_payload = got.json()
+                break
+            __import__("time").sleep(0.05)
+        assert turn_payload is not None
+        assert turn_payload["assistant_message"]["role"] == "assistant"
+        msg_id = turn_payload["assistant_message"]["message_id"]
+        fetched = client.get(f"/api/sessions/{sid1}/messages/{msg_id}")
+        assert fetched.status_code == 200
+        assert fetched.json()["message"]["message_id"] == msg_id
+
+        bad_slug = client.patch(
+            f"/api/sessions/{sid1}", json={"project_slug": "bad slug!!"}
+        )
+        assert bad_slug.status_code == 400
+
+        # F3: archive sid2 on root_a after sid1 reclaims that root, then rename the archive.
+        client.patch(f"/api/sessions/{sid2}", json={"project_root": str(root_a)})
+        archived = client.patch(f"/api/sessions/{sid2}", json={"archived": True})
+        assert archived.status_code == 200, archived.text
+        reclaim = client.patch(
+            f"/api/sessions/{sid1}", json={"project_root": str(root_a)}
+        )
+        assert reclaim.status_code == 200, reclaim.text
+        renamed = client.patch(
+            f"/api/sessions/{sid2}", json={"title": "Archived rename"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        live = client.get(f"/api/sessions/{sid1}")
+        assert live.json()["session"]["project_root"] == str(root_a.resolve())
+        assert live.json()["session"]["title"] != "Archived rename"
+
+    cancel_root = tmp_path / "cancel-turn"
+    cancel_root.mkdir()
+    cancel_app, _users2, _conns2, _procs2, _mods2 = _make_test_app(
+        cancel_root, stop_reason_sequence=["cancelled"]
+    )
+    with TestClient(cancel_app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Cancel"})
+        sid = created.json()["session"]["session_id"]
+        prompt = client.post(f"/api/sessions/{sid}/prompt", json={"text": "stop now"})
+        assert prompt.status_code == 202
+        turn_id = prompt.json()["turn_id"]
+        deadline = __import__("time").time() + 3
+        turn_payload = None
+        while __import__("time").time() < deadline:
+            got = client.get(f"/api/sessions/{sid}/turns/{turn_id}")
+            if got.status_code == 200 and got.json()["turn"]["status"] in (
+                "done",
+                "cancelled",
+                "error",
+            ):
+                turn_payload = got.json()
+                break
+            __import__("time").sleep(0.05)
+        assert turn_payload is not None
+        assert turn_payload["turn"]["status"] == "cancelled"
+
+
+def test_brain_viewer_relay_inbox_provenance_gates_and_symlink_safety(tmp_path: Path) -> None:
+    """Happy/Boundary/Negative/Concurrency matrix for provenance-locked inbox export."""
+    from relay import InboxFileDelivery, verify_export_provenance
+    from gate_classifier import classify_assistant_message
+
+    project = _make_bound_project(tmp_path, "inbox-proj")
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    store = None
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Relay"})
+        sid = created.json()["session"]["session_id"]
+        store = app.state.store
+
+        unbound = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert unbound.status_code == 400
+
+        bound = client.patch(
+            f"/api/sessions/{sid}", json={"project_root": str(project)}
+        )
+        assert bound.status_code == 200, bound.text
+
+        impl_xml = (
+            "<hands_implementation_task>\n"
+            "<execution_phase>wire</execution_phase>\n"
+            "</hands_implementation_task>"
+        )
+        store.append_message(sid, "user", "please implement", sender="manager")
+        impl_msg = store.append_message(
+            sid,
+            "assistant",
+            impl_xml,
+            sender="system",
+            gate_state="HANDS_IMPLEMENTATION",
+            xml_count=1,
+        )
+        denied = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": impl_msg["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert denied.status_code == 409
+
+        store.append_message(sid, "user", "approved", sender="hands")
+        hands_approved = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": impl_msg["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert hands_approved.status_code == 409
+
+        approval = store.append_message(sid, "user", "Approved.", sender="manager")
+        impl_msg2 = store.append_message(
+            sid,
+            "assistant",
+            impl_xml,
+            sender="system",
+            gate_state="HANDS_IMPLEMENTATION",
+            xml_count=1,
+        )
+        exported = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": impl_msg2["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert exported.status_code == 200, exported.text
+        payload = exported.json()
+        assert payload["ok"] is True
+        inbox = project / payload["inbox_relpath"]
+        assert inbox.is_file()
+        assert oct(inbox.stat().st_mode & 0o777) == "0o600"
+        assert payload["trigger_text"].startswith("Execute relay handoff tasks/.relay/inbox/")
+
+        no_header = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": impl_msg2["message_id"]},
+        )
+        assert no_header.status_code == 403
+
+        discovery = store.append_message(
+            sid,
+            "assistant",
+            "<hands_discovery_task>\n<context_phase>map</context_phase>\n</hands_discovery_task>",
+            sender="system",
+            gate_state="HANDS_DISCOVERY",
+            xml_count=1,
+        )
+        disc = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": discovery["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert disc.status_code == 200, disc.text
+
+        po = store.append_message(
+            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
+        )
+        closure_xml = (
+            "<hands_implementation_task>\n"
+            "custom_context_commit_and_clean_task tasks/completed/ closed\n"
+            "</hands_implementation_task>"
+        )
+        blocked_msg = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        blocked_close = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": blocked_msg["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert blocked_close.status_code == 409
+        # A later closure XML needs PO_REVIEW_PENDING and Manager approval after the last Hands XML.
+        store.append_message(
+            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
+        )
+        store.append_message(sid, "user", "Close task", sender="manager")
+        closure_msg = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        ok_close = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": closure_msg["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert ok_close.status_code == 200, ok_close.text
+        _ = po
+
+        closure_msg_2 = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        replay_close = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": closure_msg_2["message_id"]},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert replay_close.status_code == 409
+
+        ack = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": payload["handoff"]["handoff_id"], "status": "acked"},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert ack.status_code == 200
+        bad_ack = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": payload["handoff"]["handoff_id"], "status": "nope"},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert bad_ack.status_code == 400
+
+        relay_state = client.get(f"/api/sessions/{sid}/relay")
+        assert relay_state.status_code == 200
+        assert relay_state.json()["project_root"] == str(project.resolve())
+
+    # Provenance helper fail-closed cases.
+    classification = classify_assistant_message(impl_xml)
+    ok, reason, _approved = verify_export_provenance(
+        classification,
+        [{"message_id": "a1", "role": "assistant", "content": impl_xml, "sender": "system"}],
+        "a1",
+    )
+    assert ok is False
+    assert "Approved" in (reason or "")
+
+    # Symlink refusal and concurrent inbox writes.
+    link_root = _make_bound_project(tmp_path, "link-proj")
+    relay_dir = link_root / "tasks" / ".relay"
+    relay_dir.mkdir()
+    target = tmp_path / "outside"
+    target.mkdir()
+    (relay_dir / "inbox").symlink_to(target)
+    delivery = InboxFileDelivery()
+    try:
+        delivery.deliver(
+            project_root=link_root,
+            handoff_id="hoff_symlink",
+            xml_text="<hands_discovery_task>\n</hands_discovery_task>",
+            metadata={},
+        )
+        raise AssertionError("symlink inbox must be refused")
+    except PermissionError as exc:
+        assert "Symlink refused" in str(exc)
+
+    safe_root = _make_bound_project(tmp_path, "race-proj")
+    errors: list[str] = []
+
+    def _write(hid: str) -> None:
+        try:
+            delivery.deliver(
+                project_root=safe_root,
+                handoff_id=hid,
+                xml_text="<hands_discovery_task>\n</hands_discovery_task>",
+                metadata={},
+            )
+        except Exception as exc:  # noqa: BLE001
+            errors.append(str(exc))
+
+    import threading
+
+    threads = [
+        threading.Thread(target=_write, args=(f"hoff_race_{i}",)) for i in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    written = list((safe_root / "tasks" / ".relay" / "inbox").glob("hoff_race_*.xml"))
+    assert len(written) == 4
+
+
+def test_node_viewer_js_relay_strip_export_and_gate_notifications() -> None:
+    """Happy/Boundary/Negative/Concurrency Node VM matrix for the relay strip and export UI."""
+    node = shutil.which("node")
+    assert node, "node required"
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+    assert 'id="btn-relay-settings"' in index_html
+    assert 'id="relay-status-bar"' in index_html
+    assert 'id="relay-popover"' in index_html
+    assert 'id="relay-token-output"' in index_html
+    assert "Manual · Unbound" in index_html
+    assert "btn-relay-export" in viewer_js
+    assert "relay_gate" in viewer_js
+    assert "X-Requested-With" in viewer_js
+    assert "textContent" in viewer_js
+    assert "#relay-status-bar" in viewer_css
+    assert ".btn-relay-export" in viewer_css
+
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+    process.on("unhandledRejection", (e) => { throw e; });
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const attrs = {};
+      const classes = new Set();
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        textContent: "",
+        innerHTML: "",
+        innerHTMLWrites: 0,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        removeEventListener() {},
+        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
+        replaceChildren(...nodes) { el.children = nodes; },
+        querySelector(sel) {
+          const want = String(sel || "");
+          const walk = (node) => {
+            if (!node) return null;
+            const cls = String(node.className || "");
+            if (want.charAt(0) === "." && cls.split(/\s+/).indexOf(want.slice(1)) >= 0) return node;
+            const kids = node.children || [];
+            for (let i = 0; i < kids.length; i++) {
+              const hit = walk(kids[i]);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          return walk(el);
+        },
+        querySelectorAll(sel) {
+          const hits = [];
+          const want = String(sel || "");
+          const walk = (node) => {
+            if (!node) return;
+            const cls = String(node.className || "");
+            if (want.indexOf("details.fence-block") >= 0 && String(node.tagName || "") === "DETAILS" && cls.indexOf("fence-block") >= 0) hits.push(node);
+            (node.children || []).forEach(walk);
+          };
+          (el.children || []).forEach(walk);
+          return hits;
+        },
+        closest() { return null; },
+        focus() {},
+        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
+        dispatch(ev, extra) { (listeners[ev] || []).forEach(fn => fn(Object.assign({ preventDefault() {}, stopPropagation() {}, target: el }, extra || {}))); },
+        scrollHeight: 48,
+      };
+      Object.defineProperty(el, "innerHTML", {
+        get() { return ""; },
+        set() { el.innerHTMLWrites += 1; },
+      });
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
+      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
+      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
+      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
+      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
+      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
+      "relay-gate-badge","relay-project-root","relay-mode-select","relay-tmux-session","relay-hands-cli",
+      "relay-auto-spawn","relay-telegram-ping","relay-error","btn-relay-save","btn-relay-unbind",
+      "btn-relay-create-token","relay-token-output","bv-a11y-status","btn-install-app",
+      "btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment","selection-comment-editor",
+      "selection-comment-location","selection-comment-quote","selection-comment-input","selection-comment-error",
+      "btn-selection-comment-save","btn-selection-comment-cancel","review-comments-tray","review-comments-count",
+      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
+      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add","btn-voice-download",
+      "voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete","btn-voice-send"
+    ].forEach(id => { elements[id] = makeEl("div", id); });
+    elements["relay-popover"].hidden = true;
+    elements["relay-gate-badge"].hidden = true;
+    elements["relay-token-output"].hidden = true;
+    elements["relay-project-badge"].textContent = "Manual · Unbound";
+    elements["notify-popover"].hidden = true;
+    elements["jump-latest"].hidden = true;
+    elements["phrases-menu"].hidden = true;
+    elements["slash-menu"].hidden = true;
+
+    const fetches = [];
+    const notes = [];
+    const copied = [];
+    const esInstances = [];
+    const docListeners = {};
+    let exportStatus = 200;
+    let s1Bound = false;
+    const sessions = [
+      { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "", project_slug: "", relay_mode: "manual", hands_target: {} },
+      { session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "", project_slug: "", relay_mode: "manual", hands_target: {} },
+    ];
+    const boundSession = { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "/tmp/proj", project_slug: "proj", relay_mode: "manual", hands_target: {} };
+    const xmlMessage = { message_id: "m-xml", role: "assistant", content: "<hands_implementation_task></hands_implementation_task>", xml_count: 1, sender: "system", seq: 1 };
+    function Notification(title, opts) { notes.push({ title: String(title), body: opts && opts.body }); }
+    Notification.permission = "granted";
+    const sandbox = {
+      console,
+      URL,
+      URLSearchParams,
+      Map,
+      Set,
+      Date,
+      Promise,
+      JSON,
+      encodeURIComponent,
+      TextEncoder,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval() {},
+      requestAnimationFrame: fn => { fn(); return 1; },
+      cancelAnimationFrame() {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      addEventListener() {},
+      navigator: {
+        clipboard: { writeText: (t) => { copied.push(String(t)); return Promise.resolve(); } },
+        serviceWorker: { register: () => Promise.resolve({}) },
+      },
+      Notification,
+      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
+      BrainViewerMarkdown: {
+        renderSafeMarkdown: (c) => String(c || ""),
+        sanitizeHtmlAllowlist: (h) => String(h || ""),
+        detectTextDirection: () => "ltr",
+      },
+      document: {
+        title: "Brain ACP Chat",
+        hidden: true,
+        visibilityState: "hidden",
+        hasFocus() { return false; },
+        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
+        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
+        getElementById: id => elements[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: (tag) => makeEl(tag),
+        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
+        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+        hidden: true,
+      },
+      window: null,
+      fetch: (url, opts) => {
+        fetches.push({ url: String(url), opts: opts || {} });
+        const path = String(url);
+        if (path === "/api/session") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        }
+        if (path === "/api/harnesses") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        }
+        if (path === "/api/sessions") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
+        }
+        if (path === "/api/logout") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        }
+        if (path === "/api/tokens") {
+          return Promise.resolve({ ok: true, status: 201, text: () => Promise.resolve(JSON.stringify({ ok: true, token: "bv_tok_test" })) });
+        }
+        if (path.indexOf("/relay/export") >= 0) {
+          if (exportStatus === 409) {
+            return Promise.resolve({ ok: false, status: 409, text: () => Promise.resolve(JSON.stringify({ error: "Implementation XML requires explicit Manager 'Approved' turn" })) });
+          }
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ ok: true, trigger_text: "Execute relay handoff tasks/.relay/inbox/hoff_1.xml" })) });
+        }
+        if (path.indexOf("/api/sessions/") >= 0 && opts && opts.method === "PATCH") {
+          s1Bound = true;
+          sessions[0] = boundSession;
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: boundSession })) });
+        }
+        if (path.indexOf("/api/sessions/s2") === 0) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessions[1], messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
+        }
+        if (path.indexOf("/api/sessions/s1") === 0) {
+          const session = s1Bound ? boundSession : sessions[0];
+          const messages = s1Bound ? [xmlMessage] : [];
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session, messages, commands: [], has_more: false, oldest_seq: null, total_messages: messages.length, in_flight: false, active_gate: s1Bound ? { gate_required: true, gate_label: "Plan ready for approval" } : null })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      EventSource: function EventSource() {
+        this.listeners = {};
+        esInstances.push(this);
+        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
+        this.close = function () {};
+      },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.window.localStorage = sandbox.localStorage;
+    sandbox.window.addEventListener = sandbox.addEventListener;
+    sandbox.window.matchMedia = sandbox.matchMedia;
+    sandbox.window.Notification = Notification;
+    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+    function findByClass(root, cls) {
+      const hits = [];
+      const walk = (node) => {
+        if (!node) return;
+        const names = String(node.className || "").split(/\s+/);
+        if (names.indexOf(cls) >= 0) hits.push(node);
+        (node.children || []).forEach(walk);
+      };
+      walk(root);
+      return hits;
+    }
+    function emitSse(name, data) {
+      const es = esInstances[esInstances.length - 1];
+      assert(es, "sse missing");
+      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
+    }
+
+    (async () => {
+      await flush();
+      assert.strictEqual(elements["relay-project-badge"].textContent, "Manual · Unbound");
+      elements["btn-relay-settings"].click();
+      assert.strictEqual(elements["relay-popover"].hidden, false);
+      assert.strictEqual(elements["btn-relay-settings"].getAttribute("aria-expanded"), "true");
+
+      elements["relay-project-root"].value = "/tmp/proj";
+      elements["btn-relay-save"].click();
+      await flush();
+      const patch = fetches.find(f => f.opts && f.opts.method === "PATCH");
+      assert.ok(patch, "save binding must PATCH the session");
+      assert.strictEqual(patch.opts.headers["X-Requested-With"], "brain-viewer");
+
+      elements["btn-relay-create-token"].click();
+      await flush();
+      const tokenPost = fetches.find(f => String(f.url) === "/api/tokens" && f.opts && f.opts.method === "POST");
+      assert.ok(tokenPost, "create token must POST /api/tokens");
+      assert.strictEqual(tokenPost.opts.headers["X-Requested-With"], "brain-viewer");
+      assert.strictEqual(elements["relay-token-output"].hidden, false);
+      assert.strictEqual(elements["relay-token-output"].value, "bv_tok_test");
+
+      const exportBtn = findByClass(elements["feed"], "btn-relay-export")[0];
+      assert.ok(exportBtn, ".btn-relay-export must render on a bound XML card");
+      exportBtn.click();
+      await flush();
+      const exportPost = fetches.find(f => String(f.url).indexOf("/api/sessions/s1/relay/export") >= 0);
+      assert.ok(exportPost, "export must POST /api/sessions/s1/relay/export");
+      assert.strictEqual(exportPost.opts.headers["X-Requested-With"], "brain-viewer");
+      assert.ok(copied.indexOf("Execute relay handoff tasks/.relay/inbox/hoff_1.xml") >= 0);
+      const exportIcon = (exportBtn.children || []).find(c => String(c.className || "").indexOf("bi-check2") >= 0);
+      assert.ok(exportIcon, "successful export swaps the icon to bi-check2");
+
+      exportStatus = 409;
+      exportBtn.click();
+      await flush();
+      assert.strictEqual(elements["relay-error"].hidden, false);
+      assert.strictEqual(elements["relay-error"].textContent, "Implementation XML requires explicit Manager 'Approved' turn");
+      assert.strictEqual(exportBtn.classList.contains("is-error"), true);
+      assert.strictEqual(exportBtn.disabled, false);
+
+      elements["toggle-notify-enabled"].checked = true;
+      elements["toggle-notify-enabled"].dispatch("change");
+      const notesBefore = notes.length;
+      emitSse("done", { session_id: "s1", stop_reason: "end_turn", classification: { gate_required: true, gate_label: "Plan ready for approval" }, message: { message_id: "m-gate", role: "assistant", content: "plan", seq: 2 } });
+      emitSse("relay_gate", { session_id: "s1", project_slug: "proj", gate_label: "Plan ready for approval", classification: { gate_required: true, gate_label: "Plan ready for approval" } });
+      await flush();
+      assert.strictEqual(notes.length, notesBefore + 1);
+      assert.strictEqual(notes[notes.length - 1].title, "[proj] Plan ready for approval");
+      assert.strictEqual(elements["relay-gate-badge"].hidden, false);
+
+      const s2Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("Two") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "Two"));
+      assert.ok(s2Btn, "second session tab must render");
+      s2Btn.click();
+      await flush();
+      assert.strictEqual(elements["relay-gate-badge"].hidden, true);
+
+      elements["btn-relay-settings"].click();
+      elements["btn-relay-create-token"].click();
+      await flush();
+      assert.strictEqual(elements["relay-token-output"].value, "bv_tok_test");
+      elements["btn-notify-settings"].click();
+      assert.strictEqual(elements["notify-popover"].hidden, false);
+      assert.strictEqual(elements["relay-popover"].hidden, false);
+      (docListeners.keydown || []).forEach(fn => fn({ key: "Escape", preventDefault() {}, stopPropagation() {} }));
+      assert.strictEqual(elements["relay-popover"].hidden, true);
+      assert.strictEqual(elements["notify-popover"].hidden, false);
+      assert.strictEqual(elements["relay-token-output"].value, "");
+      assert.strictEqual(elements["relay-token-output"].hidden, true);
+
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(elements["relay-token-output"].value, "");
+      assert.strictEqual(elements["relay-popover"].hidden, true);
+
+      assert.strictEqual(elements["relay-project-badge"].innerHTMLWrites, 0);
+      console.log("BRAIN_RELAY_STRIP_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "BRAIN_RELAY_STRIP_OK" in res.stdout, res.stderr + res.stdout

@@ -34,15 +34,34 @@ from starlette.routing import Route
 
 from acp_bridge import AcpBridgeManager, _extract_selected_config
 from audio import AudioTranscodeError, AudioTranscoder, normalize_media_mime
-from auth import LoginRateLimiter, UserStore, hash_session_token
+from auth import (
+    LoginRateLimiter,
+    UserStore,
+    check_same_origin_request,
+    extract_bearer_token,
+    hash_session_token,
+    is_loopback_direct_request,
+    mint_api_token,
+)
 from clock import Clock, SystemClock
+from gate_classifier import classify_assistant_message
 from hub import ViewerHub
 from pwa_icons import (
     build_brain_manifest_bytes,
     build_brain_png_icon,
     build_brain_svg_icon,
 )
-from store import ViewerStore
+from relay import (
+    VALID_RELAY_MODES,
+    HandsDeliveryPort,
+    InboxFileDelivery,
+    derive_project_slug,
+    validate_hands_target,
+    validate_project_root,
+    validate_project_slug,
+    verify_export_provenance,
+)
+from store import ProjectBindingConflictError, ViewerStore
 
 SESSION_COOKIE = "bv_session"
 SESSION_TTL_SECONDS = 12 * 3600
@@ -291,6 +310,7 @@ def create_app(
     workspace_root: Path | None = None,
     bridge: AcpBridgeManager | None = None,
     audio_transcoder: AudioTranscoder | None = None,
+    delivery_port: HandsDeliveryPort | None = None,
 ) -> Starlette:
     """Build the Starlette ACP Brain chat application."""
     live_clock = clock or SystemClock()
@@ -303,9 +323,11 @@ def create_app(
         workspace_root=repo_root, publish_fn=hub.publish
     )
     transcoder = audio_transcoder or AudioTranscoder()
+    delivery = delivery_port or InboxFileDelivery()
     active_turns: dict[str, asyncio.Task] = {}
 
-    def _current_user(request: Request) -> str | None:
+    def _cookie_username(request: Request) -> str | None:
+        """Validate the bv_session cookie and return the active username."""
         token = request.cookies.get(SESSION_COOKIE)
         if not token:
             return None
@@ -317,6 +339,150 @@ def create_app(
             store.delete_session(hash_session_token(token))
             return None
         return username
+
+    def _authenticate(request: Request) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+        """Accept a loopback Bearer token or fall back to the session cookie."""
+        raw_tok = extract_bearer_token(request.headers.get("authorization"))
+        if request.headers.get("authorization") and raw_tok is None:
+            return None, JSONResponse({"error": "unauthorized"}, status_code=401)
+        if raw_tok is not None:
+            client_host = request.client.host if request.client else None
+            if not is_loopback_direct_request(client_host, request.headers):
+                return None, JSONResponse(
+                    {"error": "bearer auth requires direct loopback"}, status_code=403
+                )
+            tok = store.verify_api_token(hash_session_token(raw_tok))
+            if tok is None or not user_store.is_user_active(str(tok.get("created_by") or "")):
+                return None, JSONResponse({"error": "unauthorized"}, status_code=401)
+            return {
+                "kind": "bearer",
+                "username": tok["created_by"],
+                "scopes": set(tok.get("scopes") or []),
+                "token_id": tok["token_id"],
+            }, None
+        username = _cookie_username(request)
+        if not username:
+            return None, JSONResponse({"error": "unauthorized"}, status_code=401)
+        return {
+            "kind": "cookie",
+            "username": username,
+            "scopes": {"read", "chat", "relay", "admin"},
+            "token_id": None,
+        }, None
+
+    def _require_auth(
+        request: Request,
+        *,
+        scope: str | None = None,
+        cookie_only: bool = False,
+        check_csrf: bool = False,
+        require_explicit_header: bool = False,
+    ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+        """Enforce cookie-only, scope, and same-origin CSRF gates."""
+        principal, err = _authenticate(request)
+        if err is not None:
+            return None, err
+        assert principal is not None
+        if cookie_only and principal["kind"] != "cookie":
+            return None, JSONResponse({"error": "cookie auth required"}, status_code=403)
+        if scope and scope not in principal["scopes"]:
+            return None, JSONResponse({"error": "insufficient scope"}, status_code=403)
+        mutating = request.method in {"POST", "PATCH", "DELETE"}
+        if principal["kind"] == "cookie" and (check_csrf or mutating or require_explicit_header):
+            ok, csrf_err = check_same_origin_request(
+                request.headers, require_explicit_header=require_explicit_header
+            )
+            if not ok:
+                return None, JSONResponse({"error": csrf_err}, status_code=403)
+        return principal, None
+
+    def _current_user(request: Request) -> str | None:
+        """Return the authenticated username for cookie or Bearer callers."""
+        principal, err = _authenticate(request)
+        if err is not None or principal is None:
+            return None
+        return str(principal["username"])
+
+    def _classification_summary(classification: dict[str, Any]) -> dict[str, Any]:
+        """Drop bulky XML bodies from SSE while keeping gate metadata."""
+        return {
+            "kind": classification.get("kind"),
+            "handoff_kind": classification.get("handoff_kind"),
+            "gate_required": classification.get("gate_required"),
+            "gate_label": classification.get("gate_label"),
+            "verdict": classification.get("verdict"),
+            "xml_count": classification.get("xml_count"),
+            "xml_types": classification.get("xml_types"),
+        }
+
+    def _active_gate_for_session(session_id: str) -> dict[str, Any] | None:
+        """Return the latest assistant gate classification, if a gate is open."""
+        messages = store.list_messages(session_id)
+        for msg in reversed(messages):
+            if msg.get("role") != "assistant":
+                continue
+            classification = classify_assistant_message(str(msg.get("content") or ""))
+            if classification.get("gate_required"):
+                return _classification_summary(classification)
+            return None
+        return None
+
+    def _parse_binding_payload(
+        body: dict[str, Any], *, creating: bool
+    ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+        """Validate optional project binding fields from create/patch bodies."""
+        parsed: dict[str, Any] = {}
+        if "project_root" in body:
+            raw_root = body.get("project_root")
+            if raw_root is None:
+                raw_root = ""
+            if not isinstance(raw_root, str):
+                return None, JSONResponse({"error": "project_root must be a string"}, status_code=400)
+            if raw_root == "":
+                parsed["project_root"] = ""
+                parsed["project_slug"] = ""
+                if "relay_mode" not in body:
+                    parsed["relay_mode"] = "manual"
+            else:
+                resolved, root_err = validate_project_root(raw_root)
+                if resolved is None:
+                    return None, JSONResponse({"error": root_err}, status_code=400)
+                parsed["project_root"] = str(resolved)
+                explicit_slug = body.get("project_slug") if "project_slug" in body else ""
+                if explicit_slug is None:
+                    explicit_slug = ""
+                if not isinstance(explicit_slug, str):
+                    return None, JSONResponse({"error": "project_slug must be a string"}, status_code=400)
+                try:
+                    parsed["project_slug"] = derive_project_slug(resolved, explicit_slug)
+                except ValueError as exc:
+                    return None, JSONResponse({"error": str(exc)}, status_code=400)
+        elif "project_slug" in body and not creating:
+            slug = body.get("project_slug")
+            if not isinstance(slug, str):
+                return None, JSONResponse({"error": "project_slug must be a string"}, status_code=400)
+            if slug == "":
+                parsed["project_slug"] = ""
+            else:
+                try:
+                    parsed["project_slug"] = validate_project_slug(slug)
+                except ValueError as exc:
+                    return None, JSONResponse({"error": str(exc)}, status_code=400)
+        if "relay_mode" in body:
+            mode = body.get("relay_mode")
+            if mode not in VALID_RELAY_MODES:
+                return None, JSONResponse({"error": "invalid relay_mode"}, status_code=400)
+            parsed["relay_mode"] = mode
+        if "hands_target" in body:
+            target, target_err = validate_hands_target(body.get("hands_target"))
+            if target is None:
+                return None, JSONResponse({"error": target_err}, status_code=400)
+            parsed["hands_target"] = target
+        if "force_rebind" in body:
+            if not isinstance(body.get("force_rebind"), bool):
+                return None, JSONResponse({"error": "force_rebind must be a boolean"}, status_code=400)
+            parsed["force_rebind"] = body["force_rebind"]
+        return parsed, None
 
     async def index(_request: Request) -> FileResponse:
         return FileResponse(
@@ -417,12 +583,19 @@ def create_app(
         return JSONResponse({"ok": True, "mode": "acp-chat"})
 
     async def session_info(request: Request) -> JSONResponse:
-        user = _current_user(request)
-        if not user:
+        principal, auth_err = _authenticate(request)
+        if auth_err is not None:
+            # Forwarded Bearer tokens fail closed with 403 instead of a generic 401.
+            if auth_err.status_code == 403:
+                return auth_err
             return JSONResponse({"authenticated": False}, status_code=401)
-        return JSONResponse({"authenticated": True, "username": user})
+        assert principal is not None
+        return JSONResponse({"authenticated": True, "username": principal["username"]})
 
     async def login(request: Request) -> JSONResponse:
+        ok, csrf_err = check_same_origin_request(request.headers)
+        if not ok:
+            return JSONResponse({"error": csrf_err}, status_code=403)
         body = await _read_json_object(request)
         if body is None:
             return JSONResponse({"error": "invalid json"}, status_code=400)
@@ -455,26 +628,33 @@ def create_app(
         return resp
 
     async def logout(request: Request) -> JSONResponse:
+        ok, csrf_err = check_same_origin_request(request.headers)
+        if not ok:
+            return JSONResponse({"error": csrf_err}, status_code=403)
         token = request.cookies.get(SESSION_COOKIE)
         if token:
+            # Clear any stored hash even when the cookie session is already expired.
             store.delete_session(hash_session_token(token))
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp
 
     async def list_harnesses(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
         return JSONResponse({"harnesses": acp_bridge.list_harnesses()})
 
     async def list_sessions(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
         return JSONResponse({"sessions": store.list_chat_sessions()})
 
     async def create_session(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
         body = await _read_json_object(request, allow_empty=True)
         if body is None:
             return JSONResponse({"error": "invalid json"}, status_code=400)
@@ -491,6 +671,9 @@ def create_app(
                     and v.strip()
                 ):
                     saved_config[k.strip()] = v.strip()
+        binding, bind_err = _parse_binding_payload(body, creating=True)
+        if bind_err is not None:
+            return bind_err
         local_id = f"chat_{uuid.uuid4().hex[:12]}"
         try:
             acp_sid, config_options = await acp_bridge.open_session(
@@ -507,20 +690,36 @@ def create_app(
         commands = acp_bridge.get_available_commands(local_id)
         if commands:
             sess_meta["commands"] = commands
-        sess = store.create_chat_session(
-            harness=harness,
-            title=title or f"{harness} chat",
-            acp_session_id=acp_sid,
-            config_options=config_options,
-            selected_config=merged_selected,
-            meta=sess_meta,
-            session_id=local_id,
-        )
+        try:
+            sess = store.create_chat_session(
+                harness=harness,
+                title=title or f"{harness} chat",
+                acp_session_id=acp_sid,
+                config_options=config_options,
+                selected_config=merged_selected,
+                meta=sess_meta,
+                session_id=local_id,
+                project_root=str((binding or {}).get("project_root") or ""),
+                project_slug=str((binding or {}).get("project_slug") or ""),
+                relay_mode=str((binding or {}).get("relay_mode") or "manual"),
+                hands_target=(binding or {}).get("hands_target") or {},
+                force_rebind=bool((binding or {}).get("force_rebind")),
+            )
+        except ProjectBindingConflictError as exc:
+            await acp_bridge.close_session(local_id)
+            return JSONResponse(
+                {
+                    "error": "project_root already bound",
+                    "existing_session_id": exc.existing_session_id,
+                },
+                status_code=409,
+            )
         return JSONResponse({"session": sess, "commands": commands}, status_code=201)
 
     async def get_session(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         sess = store.get_chat_session(sid)
         if sess is None:
@@ -580,13 +779,15 @@ def create_app(
                 "commands": commands,
                 "in_flight": in_flight,
                 "pending": pending,
+                "active_gate": _active_gate_for_session(sid),
             }
         )
 
     async def list_session_messages(request: Request) -> JSONResponse:
         """Serve paginated historical or delta messages for one authenticated session."""
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         if store.get_chat_session(sid) is None:
             return JSONResponse({"error": "not found"}, status_code=404)
@@ -628,9 +829,10 @@ def create_app(
         return JSONResponse(page)
 
     async def patch_session(request: Request) -> JSONResponse:
-        """Update session title, pinned flag, or archived flag with strict validation."""
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        """Update session title, pinned flag, archived flag, or project binding."""
+        _principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         body = await _read_json_object(request)
         if body is None:
@@ -667,23 +869,47 @@ def create_app(
                 )
             new_archived = body["archived"]
 
-        if new_title is None and new_pinned is None and new_archived is None:
+        binding, bind_err = _parse_binding_payload(body, creating=False)
+        if bind_err is not None:
+            return bind_err
+
+        if (
+            new_title is None
+            and new_pinned is None
+            and new_archived is None
+            and not binding
+        ):
             return JSONResponse({"error": "no valid fields to update"}, status_code=400)
 
-        updated = store.update_chat_session(
-            sid,
-            title=new_title,
-            pinned=new_pinned,
-            archived=new_archived,
-            touch_updated=False,
-        )
+        try:
+            updated = store.update_chat_session(
+                sid,
+                title=new_title,
+                pinned=new_pinned,
+                archived=new_archived,
+                touch_updated=False,
+                project_root=None if "project_root" not in (binding or {}) else binding.get("project_root"),
+                project_slug=None if "project_slug" not in (binding or {}) else binding.get("project_slug"),
+                relay_mode=None if "relay_mode" not in (binding or {}) else binding.get("relay_mode"),
+                hands_target=None if "hands_target" not in (binding or {}) else binding.get("hands_target"),
+                force_rebind=bool((binding or {}).get("force_rebind")),
+            )
+        except ProjectBindingConflictError as exc:
+            return JSONResponse(
+                {
+                    "error": "project_root already bound",
+                    "existing_session_id": exc.existing_session_id,
+                },
+                status_code=409,
+            )
         if updated is None:
             return JSONResponse({"error": "not found"}, status_code=404)
         return JSONResponse({"ok": True, "session": updated})
 
     async def delete_session(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         task = active_turns.pop(sid, None)
         if task is not None and not task.done():
@@ -697,8 +923,10 @@ def create_app(
         return JSONResponse({"ok": True})
 
     async def send_prompt(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
+        assert principal is not None
         sid = str(request.path_params.get("session_id") or "")
         sess = store.get_chat_session(sid)
         if sess is None:
@@ -709,6 +937,16 @@ def create_app(
         body = await _read_json_object(request)
         if body is None:
             return JSONResponse({"error": "invalid json"}, status_code=400)
+
+        requested_sender = body.get("sender")
+        if principal["kind"] == "bearer":
+            if requested_sender == "manager":
+                return JSONResponse(
+                    {"error": "bearer tokens cannot send as manager"}, status_code=403
+                )
+            sender = "relay" if requested_sender == "relay" else "hands"
+        else:
+            sender = "manager"
 
         raw_text = body.get("text")
         if raw_text is not None and not isinstance(raw_text, str):
@@ -789,7 +1027,16 @@ def create_app(
             }
             for a in attachments
         ]
-        user_msg = store.append_message(sid, "user", user_text, pastes=stored_chips)
+        user_msg = store.append_message(
+            sid, "user", user_text, pastes=stored_chips, sender=sender
+        )
+        turn = store.create_relay_turn(
+            session_id=sid,
+            user_message_id=user_msg["message_id"],
+            sender=sender,
+            status="running",
+        )
+        turn_id = str(turn.get("turn_id") or "")
         if (
             sess["title"].endswith(" chat")
             and user_text.strip()
@@ -815,22 +1062,43 @@ def create_app(
                         attachments=attachments or None,
                     )
                 except asyncio.CancelledError:
+                    store.update_relay_turn(turn_id, status="cancelled", finished=True)
                     raise
                 except Exception as exc:
-                    hub.publish("turn_error", {"session_id": sid, "error": str(exc)})
+                    store.update_relay_turn(
+                        turn_id, status="error", error=str(exc), finished=True
+                    )
+                    hub.publish(
+                        "turn_error",
+                        {"session_id": sid, "turn_id": turn_id, "error": str(exc)},
+                    )
                     return
 
                 if store.get_chat_session(sid) is None:
                     return
+                classification = classify_assistant_message(str(result.get("reply") or ""))
                 try:
                     assistant_msg = store.append_message(
                         sid,
                         "assistant",
                         result["reply"],
                         thoughts=result["thoughts"],
+                        sender="system",
+                        gate_state=str(classification.get("kind") or ""),
+                        xml_count=int(classification.get("xml_count") or 0),
                     )
                 except sqlite3.IntegrityError:
                     return
+                turn_status = (
+                    "cancelled" if result.get("stop_reason") == "cancelled" else "done"
+                )
+                store.update_relay_turn(
+                    turn_id,
+                    assistant_message_id=assistant_msg["message_id"],
+                    status=turn_status,
+                    gate_state=str(classification.get("kind") or ""),
+                    finished=True,
+                )
 
                 synced_cfg = {
                     **saved_cfg,
@@ -844,6 +1112,7 @@ def create_app(
                     selected_config=synced_cfg,
                     meta=turn_meta,
                 )
+                summary = _classification_summary(classification)
                 hub.publish(
                     "done",
                     {
@@ -853,8 +1122,21 @@ def create_app(
                         "config_options": result["config_options"],
                         "meta": (updated_sess or {}).get("meta", turn_meta),
                         "stop_reason": result["stop_reason"],
+                        "turn_id": turn_id,
+                        "classification": summary,
                     },
                 )
+                if classification.get("gate_required") and result.get("stop_reason") != "cancelled":
+                    hub.publish(
+                        "relay_gate",
+                        {
+                            "session_id": sid,
+                            "turn_id": turn_id,
+                            "project_slug": (updated_sess or sess).get("project_slug") or "",
+                            "gate_label": classification.get("gate_label") or "",
+                            "classification": summary,
+                        },
+                    )
             finally:
                 if active_turns.get(sid) is asyncio.current_task():
                     active_turns.pop(sid, None)
@@ -866,13 +1148,15 @@ def create_app(
                 "accepted": True,
                 "session": sess,
                 "user_message": user_msg,
+                "turn_id": turn_id,
             },
             status_code=202,
         )
 
     async def set_config(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         sess = store.get_chat_session(sid)
         if sess is None:
@@ -913,8 +1197,9 @@ def create_app(
         return JSONResponse({"ok": True, "session": updated, "config_options": options})
 
     async def cancel_turn(request: Request) -> JSONResponse:
-        if not _current_user(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        _principal, auth_err = _require_auth(request, scope="chat", check_csrf=True)
+        if auth_err is not None:
+            return auth_err
         sid = str(request.path_params.get("session_id") or "")
         if store.get_chat_session(sid) is None:
             return JSONResponse({"error": "not found"}, status_code=404)
@@ -922,10 +1207,16 @@ def create_app(
         return JSONResponse({"ok": True, "cancelled": cancelled})
 
     async def sse_events(request: Request) -> StreamingResponse | JSONResponse:
-        if not _current_user(request):
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            payload = {"error": "unauthorized"}
+            try:
+                payload = json.loads(auth_err.body.decode("utf-8"))
+            except Exception:
+                payload = {"error": "unauthorized"}
             return JSONResponse(
-                {"error": "unauthorized"},
-                status_code=401,
+                payload,
+                status_code=auth_err.status_code,
                 headers={"Cache-Control": "no-store"},
             )
         session_filter = request.query_params.get("session_id") or None
@@ -957,7 +1248,8 @@ def create_app(
                                 queue.get(), timeout=10.0
                             )
                         except asyncio.TimeoutError:
-                            if not _current_user(request):
+                            live, live_err = _require_auth(request, scope="read")
+                            if live_err is not None or live is None:
                                 break
                             yield "event: ping\ndata: {}\n\n"
                             continue
@@ -994,7 +1286,8 @@ def create_app(
                         if len(merged_parts) > 1:
                             payload = {**payload, "text": "".join(merged_parts)}
 
-                    if not _current_user(request):
+                    live, live_err = _require_auth(request, scope="read")
+                    if live_err is not None or live is None:
                         break
                     yield f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
             finally:
@@ -1005,6 +1298,252 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
+
+    async def list_tokens(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(
+            request, cookie_only=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        return JSONResponse({"tokens": store.list_api_tokens()})
+
+    async def create_token(request: Request) -> JSONResponse:
+        principal, auth_err = _require_auth(
+            request, cookie_only=True, check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        assert principal is not None
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        label = str(body.get("label") or "").strip()
+        if not label or len(label) > 80:
+            return JSONResponse({"error": "label must be 1 to 80 characters"}, status_code=400)
+        raw_scopes = body.get("scopes", ["read", "chat", "relay"])
+        if not isinstance(raw_scopes, list) or not raw_scopes:
+            return JSONResponse({"error": "scopes must be a non-empty list"}, status_code=400)
+        scopes: list[str] = []
+        for item in raw_scopes:
+            if item not in {"read", "chat", "relay"}:
+                return JSONResponse({"error": "invalid token scope"}, status_code=400)
+            if item not in scopes:
+                scopes.append(str(item))
+        raw, token_hash = mint_api_token()
+        record = store.create_api_token(
+            token_hash=token_hash,
+            label=label,
+            scopes=scopes,
+            created_by=str(principal["username"]),
+        )
+        return JSONResponse({"ok": True, "token": raw, "record": record}, status_code=201)
+
+    async def delete_token(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(
+            request, cookie_only=True, check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        token_id = str(request.path_params.get("token_id") or "")
+        if not store.revoke_api_token(token_id):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse({"ok": True})
+
+    async def list_projects(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
+        return JSONResponse({"projects": store.list_bound_projects()})
+
+    async def resolve_project(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
+        raw_root = request.query_params.get("project_root")
+        resolved, root_err = validate_project_root(raw_root)
+        if resolved is None:
+            return JSONResponse({"error": root_err}, status_code=400)
+        sess = store.resolve_project_session(str(resolved))
+        if sess is None:
+            return JSONResponse({"error": "project_root is unbound"}, status_code=404)
+        sid = sess["session_id"]
+        in_flight = sid in active_turns and not active_turns[sid].done()
+        return JSONResponse(
+            {
+                "session": sess,
+                "relay_status": {
+                    "relay_mode": sess.get("relay_mode"),
+                    "in_flight": in_flight,
+                    "project_slug": sess.get("project_slug"),
+                },
+                "active_gate": _active_gate_for_session(sid),
+            }
+        )
+
+    async def get_turn(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        turn_id = str(request.path_params.get("turn_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        turn = store.get_relay_turn(turn_id)
+        if turn is None or turn.get("session_id") != sid:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        assistant = None
+        classification = None
+        xml_blocks: list[dict[str, str]] = []
+        amid = str(turn.get("assistant_message_id") or "")
+        if amid:
+            assistant = store.get_message(amid)
+            if assistant is not None:
+                classification = classify_assistant_message(str(assistant.get("content") or ""))
+                xml_blocks = list(classification.get("xml_blocks") or [])
+        return JSONResponse(
+            {
+                "turn": turn,
+                "assistant_message": assistant,
+                "classification": classification,
+                "xml_blocks": xml_blocks,
+            }
+        )
+
+    async def get_message(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        mid = str(request.path_params.get("message_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        msg = store.get_message(mid)
+        if msg is None or msg.get("session_id") != sid:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        classification = None
+        xml_blocks: list[dict[str, str]] = []
+        if msg.get("role") == "assistant":
+            classification = classify_assistant_message(str(msg.get("content") or ""))
+            xml_blocks = list(classification.get("xml_blocks") or [])
+        return JSONResponse(
+            {"message": msg, "classification": classification, "xml_blocks": xml_blocks}
+        )
+
+    async def get_relay(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(request, scope="read")
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        sess = store.get_chat_session(sid)
+        if sess is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return JSONResponse(
+            {
+                "session_id": sid,
+                "project_root": sess.get("project_root") or "",
+                "project_slug": sess.get("project_slug") or "",
+                "relay_mode": sess.get("relay_mode") or "manual",
+                "hands_target": sess.get("hands_target") or {},
+                "active_gate": _active_gate_for_session(sid),
+                "handoffs": store.list_relay_handoffs(sid),
+            }
+        )
+
+    async def export_relay(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(
+            request, scope="relay", check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        sess = store.get_chat_session(sid)
+        if sess is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        if not (sess.get("project_root") or "").strip():
+            return JSONResponse({"error": "session is unbound"}, status_code=400)
+        body = await _read_json_object(request, allow_empty=True)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        messages = store.list_messages(sid)
+        message_id = str(body.get("message_id") or "").strip()
+        target = None
+        if message_id:
+            target = store.get_message(message_id)
+            if target is None or target.get("session_id") != sid:
+                return JSONResponse({"error": "message not found"}, status_code=404)
+        else:
+            for msg in reversed(messages):
+                if msg.get("role") == "assistant":
+                    target = msg
+                    break
+        if target is None or target.get("role") != "assistant":
+            return JSONResponse({"error": "no assistant message to export"}, status_code=400)
+        classification = classify_assistant_message(str(target.get("content") or ""))
+        if not classification.get("xml_blocks"):
+            return JSONResponse({"error": "assistant message has no Hands XML"}, status_code=409)
+        ok, reason, approved_by = verify_export_provenance(
+            classification, messages, str(target.get("message_id") or "")
+        )
+        if not ok:
+            return JSONResponse({"error": reason}, status_code=409)
+        xml_text = "\n\n".join(block["xml"] for block in classification["xml_blocks"])
+        handoff_id = f"hoff_{uuid.uuid4().hex[:12]}"
+        try:
+            delivered = delivery.deliver(
+                project_root=Path(str(sess["project_root"])),
+                handoff_id=handoff_id,
+                xml_text=xml_text,
+                metadata={
+                    "session_id": sid,
+                    "message_id": target["message_id"],
+                    "kind": classification.get("kind"),
+                },
+            )
+        except PermissionError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        handoff = store.create_relay_handoff(
+            session_id=sid,
+            message_id=str(target["message_id"]),
+            project_root=str(sess["project_root"]),
+            kind=str(classification.get("kind") or ""),
+            status="exported",
+            inbox_path=str(delivered.get("inbox_path") or ""),
+            approved_by_message_id=str(approved_by or ""),
+            handoff_id=handoff_id,
+        )
+        return JSONResponse(
+            {
+                "ok": True,
+                "handoff": handoff,
+                "inbox_relpath": delivered.get("inbox_relpath"),
+                "trigger_text": delivered.get("trigger_text"),
+            }
+        )
+
+    async def ack_relay(request: Request) -> JSONResponse:
+        _principal, auth_err = _require_auth(
+            request, scope="relay", check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await _read_json_object(request)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        handoff_id = str(body.get("handoff_id") or "").strip()
+        status = str(body.get("status") or "").strip()
+        error = str(body.get("error") or "")
+        if status not in {"acked", "failed"}:
+            return JSONResponse({"error": "invalid status"}, status_code=400)
+        existing = store.get_relay_handoff(handoff_id)
+        if existing is None or existing.get("session_id") != sid:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        updated = store.ack_relay_handoff(handoff_id, status=status, error=error)
+        return JSONResponse({"ok": True, "handoff": updated})
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
@@ -1051,6 +1590,28 @@ def create_app(
             Route("/api/sessions/{session_id}/prompt", send_prompt, methods=["POST"]),
             Route("/api/sessions/{session_id}/config", set_config, methods=["POST"]),
             Route("/api/sessions/{session_id}/cancel", cancel_turn, methods=["POST"]),
+            Route("/api/tokens", list_tokens, methods=["GET"]),
+            Route("/api/tokens", create_token, methods=["POST"]),
+            Route("/api/tokens/{token_id}", delete_token, methods=["DELETE"]),
+            Route("/api/projects", list_projects, methods=["GET"]),
+            Route("/api/projects/resolve", resolve_project, methods=["GET"]),
+            Route(
+                "/api/sessions/{session_id}/turns/{turn_id}",
+                get_turn,
+                methods=["GET"],
+            ),
+            Route(
+                "/api/sessions/{session_id}/messages/{message_id}",
+                get_message,
+                methods=["GET"],
+            ),
+            Route("/api/sessions/{session_id}/relay", get_relay, methods=["GET"]),
+            Route(
+                "/api/sessions/{session_id}/relay/export",
+                export_relay,
+                methods=["POST"],
+            ),
+            Route("/api/sessions/{session_id}/relay/ack", ack_relay, methods=["POST"]),
             Route("/api/events", sse_events, methods=["GET"]),
             Route("/events", sse_events, methods=["GET"]),
         ],
@@ -1061,8 +1622,84 @@ def create_app(
     app.state.user_store = user_store
     app.state.active_turns = active_turns
     app.state.audio_transcoder = transcoder
+    app.state.delivery_port = delivery
     app.add_middleware(_SecurityHeadersMiddleware)
     return app
+
+
+def _active_usernames(users_path: Path) -> list[str]:
+    """Return enabled usernames from planner-users.json, or an empty list."""
+    data = UserStore(users_path).load()
+    if not data.get("auth_enabled"):
+        return []
+    names: list[str] = []
+    for user in data.get("users") or []:
+        if isinstance(user, dict) and user.get("enabled") is not False:
+            name = str(user.get("username") or "").strip()
+            if name:
+                names.append(name)
+    return names
+
+
+def _write_secret_file(path: Path, raw_token: str) -> None:
+    """Atomically write a 0600 token file and refuse symlink targets."""
+    if path.exists() and path.is_symlink():
+        raise SystemExit("Refusing to write token to a symlink")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(str(tmp), flags, 0o600)
+    try:
+        os.write(fd, (raw_token + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(str(tmp), str(path))
+    os.chmod(path, 0o600)
+
+
+def _create_token_cli(
+    *,
+    label: str,
+    scopes_raw: str,
+    token_user: str | None,
+    out_file: Path | None,
+    db_path: Path | None,
+    users_path: Path | None,
+) -> None:
+    """Mint one API token and exit without starting Uvicorn."""
+    resolved_users = users_path or _default_users_path()
+    active = _active_usernames(resolved_users)
+    if token_user:
+        if token_user not in active:
+            raise SystemExit("token user is missing, disabled, or auth is off")
+        created_by = token_user
+    elif len(active) == 1:
+        created_by = active[0]
+    else:
+        raise SystemExit("token user is ambiguous; pass --token-user")
+    scopes = [part.strip() for part in scopes_raw.split(",") if part.strip()]
+    if not scopes or any(scope not in {"read", "chat", "relay"} for scope in scopes):
+        raise SystemExit("invalid --token-scopes")
+    store = ViewerStore(db_path or _default_db_path())
+    try:
+        raw, token_hash = mint_api_token()
+        record = store.create_api_token(
+            token_hash=token_hash,
+            label=label,
+            scopes=scopes,
+            created_by=created_by,
+        )
+    finally:
+        store.close()
+    if out_file is not None:
+        _write_secret_file(out_file, raw)
+        print(
+            f"token_id={record['token_id']} label={record['label']} "
+            f"user={created_by} scopes={','.join(scopes)} out_file={out_file}"
+        )
+        return
+    print(raw)
 
 
 def main() -> None:
@@ -1072,7 +1709,21 @@ def main() -> None:
     parser.add_argument("--db-path", type=Path, default=None)
     parser.add_argument("--users-path", type=Path, default=None)
     parser.add_argument("--secure-cookies", action="store_true")
+    parser.add_argument("--create-token", default=None, metavar="LABEL")
+    parser.add_argument("--token-scopes", default="read,chat,relay")
+    parser.add_argument("--token-user", default=None)
+    parser.add_argument("--out-file", type=Path, default=None)
     args = parser.parse_args()
+    if args.create_token:
+        _create_token_cli(
+            label=str(args.create_token),
+            scopes_raw=str(args.token_scopes),
+            token_user=args.token_user,
+            out_file=args.out_file,
+            db_path=args.db_path,
+            users_path=args.users_path,
+        )
+        raise SystemExit(0)
     if args.host not in {"127.0.0.1", "::1", "localhost"}:
         raise SystemExit("Refusing non-loopback bind; tunnel handles external TLS.")
     app = create_app(

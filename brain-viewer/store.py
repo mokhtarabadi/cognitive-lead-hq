@@ -13,6 +13,16 @@ from typing import Any
 from clock import Clock, SystemClock
 
 MAX_SQLITE_INT = (1 << 63) - 1
+LAST_USED_THROTTLE_MS = 60_000
+
+
+class ProjectBindingConflictError(ValueError):
+    """Raised when an active session already owns the requested project_root."""
+
+    def __init__(self, existing_session_id: str) -> None:
+        super().__init__("project_root already bound")
+        self.existing_session_id = existing_session_id
+
 
 _SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -29,6 +39,10 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     meta_json TEXT NOT NULL DEFAULT '{}',
     pinned INTEGER NOT NULL DEFAULT 0,
     archived INTEGER NOT NULL DEFAULT 0,
+    project_root TEXT NOT NULL DEFAULT '',
+    project_slug TEXT NOT NULL DEFAULT '',
+    relay_mode TEXT NOT NULL DEFAULT 'manual',
+    hands_target_json TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -40,6 +54,9 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     content TEXT NOT NULL,
     thoughts TEXT NOT NULL DEFAULT '',
     pastes_json TEXT NOT NULL DEFAULT '[]',
+    sender TEXT NOT NULL DEFAULT 'manager',
+    gate_state TEXT NOT NULL DEFAULT '',
+    xml_count INTEGER NOT NULL DEFAULT 0,
     created_seq INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
@@ -53,6 +70,50 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+    token_id TEXT PRIMARY KEY,
+    token_hash TEXT UNIQUE NOT NULL,
+    label TEXT NOT NULL,
+    scopes_json TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS relay_turns (
+    turn_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+    user_message_id TEXT NOT NULL,
+    assistant_message_id TEXT NOT NULL DEFAULT '',
+    sender TEXT NOT NULL,
+    status TEXT NOT NULL,
+    gate_state TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_relay_turns_session_created
+    ON relay_turns (session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS relay_handoffs (
+    handoff_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL,
+    project_root TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    inbox_path TEXT NOT NULL DEFAULT '',
+    approved_by_message_id TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    acked_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_relay_handoffs_session_created
+    ON relay_handoffs (session_id, created_at);
 """
 
 
@@ -89,6 +150,87 @@ class ViewerStore:
                 self._conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"
                 )
+            if "project_root" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN project_root TEXT NOT NULL DEFAULT ''"
+                )
+            if "project_slug" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN project_slug TEXT NOT NULL DEFAULT ''"
+                )
+            if "relay_mode" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN relay_mode TEXT NOT NULL DEFAULT 'manual'"
+                )
+            if "hands_target_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN hands_target_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            msg_cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(chat_messages)").fetchall()
+            }
+            if "sender" not in msg_cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_messages ADD COLUMN sender TEXT NOT NULL DEFAULT 'manager'"
+                )
+            if "gate_state" not in msg_cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_messages ADD COLUMN gate_state TEXT NOT NULL DEFAULT ''"
+                )
+            if "xml_count" not in msg_cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_messages ADD COLUMN xml_count INTEGER NOT NULL DEFAULT 0"
+                )
+            self._conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_sessions_active_project_root
+                    ON chat_sessions (project_root) WHERE project_root != '' AND archived = 0
+                """
+            )
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS api_tokens (
+                    token_id TEXT PRIMARY KEY,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    label TEXT NOT NULL,
+                    scopes_json TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    last_used_at INTEGER,
+                    revoked_at INTEGER
+                );
+                CREATE TABLE IF NOT EXISTS relay_turns (
+                    turn_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+                    user_message_id TEXT NOT NULL,
+                    assistant_message_id TEXT NOT NULL DEFAULT '',
+                    sender TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    gate_state TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    finished_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_relay_turns_session_created
+                    ON relay_turns (session_id, created_at);
+                CREATE TABLE IF NOT EXISTS relay_handoffs (
+                    handoff_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+                    message_id TEXT NOT NULL,
+                    project_root TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    inbox_path TEXT NOT NULL DEFAULT '',
+                    approved_by_message_id TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    acked_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_relay_handoffs_session_created
+                    ON relay_handoffs (session_id, created_at);
+                """
+            )
 
     def close(self) -> None:
         with self._lock:
@@ -105,6 +247,12 @@ class ViewerStore:
             "meta": json.loads(row["meta_json"] or "{}"),
             "pinned": bool(row["pinned"]),
             "archived": bool(row["archived"]),
+            "project_root": row["project_root"] if "project_root" in row.keys() else "",
+            "project_slug": row["project_slug"] if "project_slug" in row.keys() else "",
+            "relay_mode": row["relay_mode"] if "relay_mode" in row.keys() else "manual",
+            "hands_target": json.loads(
+                (row["hands_target_json"] if "hands_target_json" in row.keys() else "{}") or "{}"
+            ),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -117,6 +265,9 @@ class ViewerStore:
             "content": row["content"],
             "thoughts": row["thoughts"],
             "pastes": json.loads(row["pastes_json"] or "[]"),
+            "sender": row["sender"] if "sender" in row.keys() else "manager",
+            "gate_state": row["gate_state"] if "gate_state" in row.keys() else "",
+            "xml_count": int(row["xml_count"]) if "xml_count" in row.keys() else 0,
             "created_seq": row["created_seq"],
             "created_at": row["created_at"],
         }
@@ -130,6 +281,11 @@ class ViewerStore:
         selected_config: dict[str, str] | None = None,
         meta: dict[str, Any] | None = None,
         session_id: str | None = None,
+        project_root: str = "",
+        project_slug: str = "",
+        relay_mode: str = "manual",
+        hands_target: dict[str, Any] | None = None,
+        force_rebind: bool = False,
     ) -> dict[str, Any]:
         now = self._clock.now_epoch_ms()
         sid = session_id or f"chat_{uuid.uuid4().hex[:12]}"
@@ -137,15 +293,36 @@ class ViewerStore:
         opts_json = json.dumps(config_options or [], ensure_ascii=False)
         sel_json = json.dumps(selected_config or {}, ensure_ascii=False)
         meta_json = json.dumps(meta or {}, ensure_ascii=False)
+        root = project_root or ""
+        slug = project_slug or ""
+        mode = relay_mode or "manual"
+        target_json = json.dumps(hands_target or {}, ensure_ascii=False)
         with self._lock, self._conn:
+            if root:
+                self._enforce_project_binding_locked(sid, root, force_rebind=force_rebind)
             self._conn.execute(
                 """
                 INSERT INTO chat_sessions
                     (session_id, harness, title, acp_session_id, config_options_json,
-                     selected_config_json, meta_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     selected_config_json, meta_json, project_root, project_slug,
+                     relay_mode, hands_target_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (sid, harness, clean_title, acp_session_id, opts_json, sel_json, meta_json, now, now),
+                (
+                    sid,
+                    harness,
+                    clean_title,
+                    acp_session_id,
+                    opts_json,
+                    sel_json,
+                    meta_json,
+                    root,
+                    slug,
+                    mode,
+                    target_json,
+                    now,
+                    now,
+                ),
             )
             row = self._conn.execute(
                 "SELECT * FROM chat_sessions WHERE session_id = ?", (sid,)
@@ -178,6 +355,11 @@ class ViewerStore:
         pinned: bool | None = None,
         archived: bool | None = None,
         touch_updated: bool = True,
+        project_root: str | None = None,
+        project_slug: str | None = None,
+        relay_mode: str | None = None,
+        hands_target: dict[str, Any] | None = None,
+        force_rebind: bool = False,
     ) -> dict[str, Any] | None:
         now = self._clock.now_epoch_ms()
         with self._lock, self._conn:
@@ -208,14 +390,48 @@ class ViewerStore:
             new_pinned = (1 if pinned else 0) if pinned is not None else int(row["pinned"])
             new_archived = (1 if archived else 0) if archived is not None else int(row["archived"])
             new_updated = now if touch_updated else int(row["updated_at"])
+            new_root = row["project_root"] if project_root is None else project_root
+            new_slug = row["project_slug"] if project_slug is None else project_slug
+            new_mode = row["relay_mode"] if relay_mode is None else relay_mode
+            if hands_target is None:
+                new_target = row["hands_target_json"]
+            else:
+                new_target = json.dumps(hands_target, ensure_ascii=False)
+            # Empty project_root unbinds the session and resets relay defaults unless overridden.
+            if project_root is not None and project_root == "":
+                new_root = ""
+                if project_slug is None:
+                    new_slug = ""
+                if relay_mode is None:
+                    new_mode = "manual"
+            elif new_root and new_archived == 0:
+                self._enforce_project_binding_locked(
+                    session_id, new_root, force_rebind=force_rebind
+                )
             self._conn.execute(
                 """
                 UPDATE chat_sessions
                 SET title = ?, acp_session_id = ?, config_options_json = ?,
-                    selected_config_json = ?, meta_json = ?, pinned = ?, archived = ?, updated_at = ?
+                    selected_config_json = ?, meta_json = ?, pinned = ?, archived = ?,
+                    project_root = ?, project_slug = ?, relay_mode = ?, hands_target_json = ?,
+                    updated_at = ?
                 WHERE session_id = ?
                 """,
-                (new_title, new_acp, new_opts, new_sel, new_meta, new_pinned, new_archived, new_updated, session_id),
+                (
+                    new_title,
+                    new_acp,
+                    new_opts,
+                    new_sel,
+                    new_meta,
+                    new_pinned,
+                    new_archived,
+                    new_root,
+                    new_slug,
+                    new_mode,
+                    new_target,
+                    new_updated,
+                    session_id,
+                ),
             )
             updated = self._conn.execute(
                 "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
@@ -237,6 +453,9 @@ class ViewerStore:
         thoughts: str = "",
         pastes: list[dict[str, Any]] | None = None,
         message_id: str | None = None,
+        sender: str = "manager",
+        gate_state: str = "",
+        xml_count: int = 0,
     ) -> dict[str, Any]:
         now = self._clock.now_epoch_ms()
         mid = message_id or f"msg_{uuid.uuid4().hex[:12]}"
@@ -271,10 +490,23 @@ class ViewerStore:
             self._conn.execute(
                 """
                 INSERT INTO chat_messages
-                    (message_id, session_id, role, content, thoughts, pastes_json, created_seq, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (message_id, session_id, role, content, thoughts, pastes_json,
+                     sender, gate_state, xml_count, created_seq, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (mid, session_id, role, content, thoughts, json.dumps(pastes_meta, ensure_ascii=False), next_seq, now),
+                (
+                    mid,
+                    session_id,
+                    role,
+                    content,
+                    thoughts,
+                    json.dumps(pastes_meta, ensure_ascii=False),
+                    sender or "manager",
+                    gate_state or "",
+                    int(xml_count or 0),
+                    next_seq,
+                    now,
+                ),
             )
             self._conn.execute(
                 "UPDATE chat_sessions SET updated_at = ? WHERE session_id = ?",
@@ -432,3 +664,306 @@ class ViewerStore:
     def delete_session(self, token_hash: str) -> None:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def _enforce_project_binding_locked(
+        self, session_id: str, project_root: str, *, force_rebind: bool
+    ) -> None:
+        """Keep one active session per project_root. Caller already holds the store lock."""
+        existing = self._conn.execute(
+            """
+            SELECT session_id FROM chat_sessions
+            WHERE project_root = ? AND archived = 0 AND session_id != ?
+            """,
+            (project_root, session_id),
+        ).fetchone()
+        if existing is None:
+            return
+        existing_id = str(existing["session_id"])
+        if not force_rebind:
+            raise ProjectBindingConflictError(existing_id)
+        # Unbind the previous owner inside the same transaction.
+        self._conn.execute(
+            """
+            UPDATE chat_sessions
+            SET project_root = '', project_slug = '', relay_mode = 'manual'
+            WHERE session_id = ?
+            """,
+            (existing_id,),
+        )
+
+    def get_message(self, message_id: str) -> dict[str, Any] | None:
+        """Return one chat message by id."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM chat_messages WHERE message_id = ?", (message_id,)
+            ).fetchone()
+        return self._row_to_message(row) if row else None
+
+    def list_bound_projects(self) -> list[dict[str, Any]]:
+        """Return active sessions that currently own a project_root."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM chat_sessions
+                WHERE project_root != '' AND archived = 0
+                ORDER BY updated_at DESC
+                """
+            ).fetchall()
+        return [self._row_to_session(r) for r in rows]
+
+    def resolve_project_session(self, project_root: str) -> dict[str, Any] | None:
+        """Return the active session bound to project_root, if any."""
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT * FROM chat_sessions
+                WHERE project_root = ? AND archived = 0
+                """,
+                (project_root,),
+            ).fetchone()
+        return self._row_to_session(row) if row else None
+
+    def create_api_token(
+        self,
+        *,
+        token_hash: str,
+        label: str,
+        scopes: list[str],
+        created_by: str,
+        token_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a hashed API token. The raw secret is never stored."""
+        now = self._clock.now_epoch_ms()
+        tid = token_id or f"tok_{uuid.uuid4().hex[:12]}"
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO api_tokens
+                    (token_id, token_hash, label, scopes_json, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (tid, token_hash, label, json.dumps(list(scopes), ensure_ascii=False), created_by, now),
+            )
+        return {
+            "token_id": tid,
+            "label": label,
+            "scopes": list(scopes),
+            "created_by": created_by,
+            "created_at": now,
+            "last_used_at": None,
+            "revoked_at": None,
+        }
+
+    def list_api_tokens(self) -> list[dict[str, Any]]:
+        """List API tokens without exposing token_hash."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT token_id, label, scopes_json, created_by, created_at, last_used_at, revoked_at
+                FROM api_tokens
+                ORDER BY created_at DESC
+                """
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            out.append(
+                {
+                    "token_id": row["token_id"],
+                    "label": row["label"],
+                    "scopes": json.loads(row["scopes_json"] or "[]"),
+                    "created_by": row["created_by"],
+                    "created_at": row["created_at"],
+                    "last_used_at": row["last_used_at"],
+                    "revoked_at": row["revoked_at"],
+                }
+            )
+        return out
+
+    def verify_api_token(self, token_hash: str) -> dict[str, Any] | None:
+        """Return an unrevoked token row and throttle last_used_at writes to 60s."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM api_tokens WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                return None
+            last_used = row["last_used_at"]
+            if last_used is None or now - int(last_used) >= LAST_USED_THROTTLE_MS:
+                self._conn.execute(
+                    "UPDATE api_tokens SET last_used_at = ? WHERE token_id = ?",
+                    (now, row["token_id"]),
+                )
+                last_used = now
+            return {
+                "token_id": row["token_id"],
+                "label": row["label"],
+                "scopes": json.loads(row["scopes_json"] or "[]"),
+                "created_by": row["created_by"],
+                "created_at": row["created_at"],
+                "last_used_at": last_used,
+                "revoked_at": row["revoked_at"],
+            }
+
+    def revoke_api_token(self, token_id: str) -> bool:
+        """Mark a token revoked. Returns False when the id is unknown."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                UPDATE api_tokens
+                SET revoked_at = ?
+                WHERE token_id = ? AND revoked_at IS NULL
+                """,
+                (now, token_id),
+            )
+        return cur.rowcount > 0
+
+    def create_relay_turn(
+        self,
+        *,
+        session_id: str,
+        user_message_id: str,
+        sender: str,
+        status: str = "running",
+        turn_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert a relay turn row for one prompt."""
+        now = self._clock.now_epoch_ms()
+        tid = turn_id or f"turn_{uuid.uuid4().hex[:12]}"
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO relay_turns
+                    (turn_id, session_id, user_message_id, sender, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (tid, session_id, user_message_id, sender, status, now),
+            )
+        return self.get_relay_turn(tid) or {}
+
+    def update_relay_turn(
+        self,
+        turn_id: str,
+        *,
+        assistant_message_id: str | None = None,
+        status: str | None = None,
+        gate_state: str | None = None,
+        error: str | None = None,
+        finished: bool = False,
+    ) -> dict[str, Any] | None:
+        """Update turn status after the assistant reply or an error."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM relay_turns WHERE turn_id = ?", (turn_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute(
+                """
+                UPDATE relay_turns
+                SET assistant_message_id = ?, status = ?, gate_state = ?, error = ?, finished_at = ?
+                WHERE turn_id = ?
+                """,
+                (
+                    assistant_message_id
+                    if assistant_message_id is not None
+                    else row["assistant_message_id"],
+                    status if status is not None else row["status"],
+                    gate_state if gate_state is not None else row["gate_state"],
+                    error if error is not None else row["error"],
+                    now if finished else row["finished_at"],
+                    turn_id,
+                ),
+            )
+        return self.get_relay_turn(turn_id)
+
+    def get_relay_turn(self, turn_id: str) -> dict[str, Any] | None:
+        """Return one relay turn."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM relay_turns WHERE turn_id = ?", (turn_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def create_relay_handoff(
+        self,
+        *,
+        session_id: str,
+        message_id: str,
+        project_root: str,
+        kind: str,
+        status: str = "exported",
+        inbox_path: str = "",
+        approved_by_message_id: str = "",
+        error: str = "",
+        handoff_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist one exported or failed relay handoff."""
+        now = self._clock.now_epoch_ms()
+        hid = handoff_id or f"hoff_{uuid.uuid4().hex[:12]}"
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO relay_handoffs
+                    (handoff_id, session_id, message_id, project_root, kind, status,
+                     inbox_path, approved_by_message_id, error, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    hid,
+                    session_id,
+                    message_id,
+                    project_root,
+                    kind,
+                    status,
+                    inbox_path,
+                    approved_by_message_id,
+                    error,
+                    now,
+                ),
+            )
+        return self.get_relay_handoff(hid) or {}
+
+    def list_relay_handoffs(self, session_id: str) -> list[dict[str, Any]]:
+        """List handoffs for one session, newest first."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM relay_handoffs
+                WHERE session_id = ?
+                ORDER BY created_at DESC
+                """,
+                (session_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_relay_handoff(self, handoff_id: str) -> dict[str, Any] | None:
+        """Return one relay handoff."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM relay_handoffs WHERE handoff_id = ?", (handoff_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def ack_relay_handoff(
+        self, handoff_id: str, *, status: str, error: str = ""
+    ) -> dict[str, Any] | None:
+        """Mark a handoff acked or failed."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM relay_handoffs WHERE handoff_id = ?", (handoff_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute(
+                """
+                UPDATE relay_handoffs
+                SET status = ?, error = ?, acked_at = ?
+                WHERE handoff_id = ?
+                """,
+                (status, error, now, handoff_id),
+            )
+        return self.get_relay_handoff(handoff_id)

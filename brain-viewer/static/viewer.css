@@ -1405,7 +1405,8 @@ a:focus-visible {
 
 .chat-workspace.focus-mode .inbox-sidebar,
 .chat-workspace.focus-mode .app-header,
-.chat-workspace.focus-mode .acp-meta-bar {
+.chat-workspace.focus-mode .acp-meta-bar,
+.chat-workspace.focus-mode .relay-status-bar {
   display: none;
 }
 
@@ -1714,10 +1715,112 @@ a:focus-visible {
 @media (pointer: coarse) {
   .notify-popover .header-btn,
   .notify-toggle,
-  #btn-notify-settings {
+  #btn-notify-settings,
+  #btn-relay-settings,
+  .btn-relay-export {
     min-height: 44px;
     min-width: 44px;
   }
+}
+
+#relay-status-bar,
+.relay-status-bar {
+  align-items: center;
+  background: var(--gd-bg, #0b0e14);
+  border-block-end: 1px solid var(--gd-border, #263141);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.28rem 0.9rem;
+}
+
+.relay-project-badge,
+.relay-gate-badge {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 999px;
+  color: var(--gd-text, #e6ebf2);
+  display: inline-flex;
+  font-size: 0.76rem;
+  padding: 0.12rem 0.55rem;
+}
+
+.relay-project-badge.is-active {
+  border-color: var(--gd-info, #7dd3fc);
+  color: var(--gd-accent, #5eead4);
+}
+
+.relay-project-badge.is-error,
+.relay-gate-badge.is-error {
+  border-color: var(--gd-danger, #f87171);
+  color: var(--gd-danger, #f87171);
+}
+
+.relay-gate-badge {
+  border-color: var(--gd-warning, #fbbf24);
+  color: var(--gd-warning, #fbbf24);
+}
+
+.relay-gate-badge[hidden] {
+  display: none;
+}
+
+.relay-popover {
+  background: var(--gd-surface, #141a23);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.5rem;
+  box-shadow: var(--bs-box-shadow-lg, 0 12px 30px rgba(0, 0, 0, 0.28));
+  color: var(--gd-text, #e6ebf2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.4rem 0.75rem 0;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 0.7rem 0.8rem;
+  position: fixed;
+  right: 0.75rem;
+  top: 3.5rem;
+  z-index: 41;
+}
+
+.relay-popover[hidden] {
+  display: none;
+}
+
+.relay-popover label,
+.relay-toggle {
+  color: var(--gd-muted, #8c99ab);
+  font-size: 0.82rem;
+}
+
+.relay-popover input[type="text"],
+.relay-popover select {
+  background: var(--gd-bg, #0b0e14);
+  border: 1px solid var(--gd-border, #263141);
+  border-radius: 0.35rem;
+  color: var(--gd-text, #e6ebf2);
+  min-height: 32px;
+  padding: 0.25rem 0.4rem;
+}
+
+.relay-error {
+  color: var(--gd-danger, #f87171);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.relay-error[hidden] {
+  display: none;
+}
+
+.btn-relay-export {
+  min-height: 32px;
+  min-width: 32px;
+}
+
+.btn-relay-export.is-error {
+  border-color: var(--gd-danger, #f87171);
+  color: var(--gd-danger, #f87171);
 }
 
 /* Auto-RTL prose (Persian/Arabic) with isolated LTR technical blocks. */

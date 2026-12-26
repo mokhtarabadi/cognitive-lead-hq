@@ -81,6 +81,22 @@
   var btnThemeToggleEl = document.getElementById("btn-theme-toggle");
   var btnNotifySettingsEl = document.getElementById("btn-notify-settings");
   var notifyPopoverEl = document.getElementById("notify-popover");
+  var btnRelaySettingsEl = document.getElementById("btn-relay-settings");
+  var relayPopoverEl = document.getElementById("relay-popover");
+  var relayStatusBarEl = document.getElementById("relay-status-bar");
+  var relayProjectBadgeEl = document.getElementById("relay-project-badge");
+  var relayGateBadgeEl = document.getElementById("relay-gate-badge");
+  var relayProjectRootEl = document.getElementById("relay-project-root");
+  var relayModeSelectEl = document.getElementById("relay-mode-select");
+  var relayTmuxSessionEl = document.getElementById("relay-tmux-session");
+  var relayHandsCliEl = document.getElementById("relay-hands-cli");
+  var relayAutoSpawnEl = document.getElementById("relay-auto-spawn");
+  var relayTelegramPingEl = document.getElementById("relay-telegram-ping");
+  var relayErrorEl = document.getElementById("relay-error");
+  var btnRelaySaveEl = document.getElementById("btn-relay-save");
+  var btnRelayUnbindEl = document.getElementById("btn-relay-unbind");
+  var btnRelayCreateTokenEl = document.getElementById("btn-relay-create-token");
+  var relayTokenOutputEl = document.getElementById("relay-token-output");
   var notifyPermissionStatusEl = document.getElementById("notify-permission-status");
   var btnNotifyPermissionEl = document.getElementById("btn-notify-permission");
   var toggleNotifyEnabledEl = document.getElementById("toggle-notify-enabled");
@@ -750,6 +766,258 @@
     if (btnNotifySettingsEl) btnNotifySettingsEl.setAttribute("aria-expanded", "false");
   }
 
+  var activeRelaySession = null;
+  var activeRelayGate = null;
+  var relayExportBusy = false;
+
+  /** Close the Project & Relay popover and wipe a one-time minted token. */
+  function closeRelayPopover() {
+    if (relayPopoverEl) relayPopoverEl.hidden = true;
+    if (btnRelaySettingsEl) btnRelaySettingsEl.setAttribute("aria-expanded", "false");
+    if (relayTokenOutputEl) {
+      relayTokenOutputEl.value = "";
+      relayTokenOutputEl.hidden = true;
+    }
+  }
+
+  /** Toggle the Project & Relay popover from the header bind trigger. */
+  function toggleRelayPopover() {
+    if (!relayPopoverEl) return;
+    var opening = relayPopoverEl.hidden !== false;
+    if (!opening) {
+      closeRelayPopover();
+      return;
+    }
+    closeNotifyPopover();
+    relayPopoverEl.hidden = false;
+    if (btnRelaySettingsEl) btnRelaySettingsEl.setAttribute("aria-expanded", "true");
+    fillRelayForm(activeRelaySession);
+  }
+
+  /** Copy the active session binding into the popover fields using text-safe values. */
+  function fillRelayForm(session) {
+    var sess = session || {};
+    var target = sess.hands_target || {};
+    if (relayProjectRootEl) relayProjectRootEl.value = sess.project_root || "";
+    if (relayModeSelectEl) relayModeSelectEl.value = sess.relay_mode || "manual";
+    if (relayTmuxSessionEl) relayTmuxSessionEl.value = target.tmux_session || "";
+    if (relayHandsCliEl) relayHandsCliEl.value = target.hands_cli || "";
+    if (relayAutoSpawnEl) relayAutoSpawnEl.checked = Boolean(target.auto_spawn);
+    if (relayTelegramPingEl) relayTelegramPingEl.checked = Boolean(target.telegram_ping);
+    if (relayErrorEl) {
+      relayErrorEl.hidden = true;
+      relayErrorEl.textContent = "";
+    }
+  }
+
+  /** Show an inline relay error without destroying XML copy actions. */
+  function setRelayError(message) {
+    if (!relayErrorEl) return;
+    var text = String(message || "");
+    relayErrorEl.textContent = text;
+    relayErrorEl.hidden = !text;
+    if (relayProjectBadgeEl && text) {
+      relayProjectBadgeEl.classList.add("is-error");
+      relayProjectBadgeEl.classList.remove("is-active");
+    }
+  }
+
+  /**
+   * Render the Project & Relay strip from session and gate state.
+   * Uses textContent only so Brain labels cannot inject HTML.
+   */
+  function renderRelayStrip(session, classification, inFlight) {
+    if (session) activeRelaySession = session;
+    var sess = activeRelaySession || {};
+    var bound = Boolean(sess.project_root);
+    var mode = sess.relay_mode || "manual";
+    var slug = sess.project_slug || "";
+    if (classification !== undefined) activeRelayGate = classification || null;
+    var gate = activeRelayGate;
+    if (relayProjectBadgeEl) {
+      var label = bound ? ((slug || "project") + " · " + mode) : "Manual · Unbound";
+      relayProjectBadgeEl.textContent = label;
+      relayProjectBadgeEl.classList.remove("is-active", "is-error");
+      if (inFlight || relayExportBusy) relayProjectBadgeEl.classList.add("is-active");
+    }
+    if (relayGateBadgeEl) {
+      var gateLabel = gate && gate.gate_required ? String(gate.gate_label || "Action required") : "";
+      relayGateBadgeEl.textContent = gateLabel;
+      relayGateBadgeEl.hidden = !gateLabel;
+    }
+    if (relayStatusBarEl) relayStatusBarEl.hidden = false;
+  }
+
+  /**
+   * Export one assistant Hands XML card into the bound project inbox.
+   * Success copies the one-line trigger pointer. Failures stay inline.
+   */
+  function exportRelayXml(msg, exportBtn) {
+    if (!msg || !activeSessionId) return;
+    if (relayExportBusy) return;
+    var messageId = msg.message_id || "";
+    if (!messageId) return;
+    relayExportBusy = true;
+    renderRelayStrip(activeRelaySession, activeRelayGate, true);
+    if (exportBtn) {
+      exportBtn.disabled = true;
+      if (typeof exportBtn.setAttribute === "function") {
+        exportBtn.setAttribute("aria-busy", "true");
+      }
+    }
+    fetchWithTimeout("/api/sessions/" + encodeURIComponent(activeSessionId) + "/relay/export", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
+      body: JSON.stringify({ message_id: messageId }),
+    })
+      .then(parseJsonResponse)
+      .then(function (res) {
+        relayExportBusy = false;
+        renderRelayStrip(activeRelaySession, activeRelayGate, false);
+        if (!res) return;
+        if (!res.ok) {
+          var reason = (res.data && res.data.error) || ("HTTP " + res.status);
+          setRelayError(reason);
+          announceA11y(reason);
+          if (exportBtn) {
+            exportBtn.disabled = false;
+            exportBtn.setAttribute("aria-busy", "false");
+            if (exportBtn.classList) exportBtn.classList.add("is-error");
+          }
+          return;
+        }
+        var trigger = String((res.data && res.data.trigger_text) || "");
+        if (exportBtn) {
+          setButtonIcon(exportBtn, "bi-check2", "Exported", {
+            title: "Exported",
+            ariaLabel: "Exported",
+          });
+          exportBtn.disabled = false;
+          exportBtn.setAttribute("aria-busy", "false");
+          if (exportBtn.classList) exportBtn.classList.remove("is-error");
+        }
+        if (trigger) {
+          copyTextToClipboard(trigger).catch(function () {});
+        }
+        announceA11y("Exported");
+        setRelayError("");
+      })
+      .catch(function () {
+        relayExportBusy = false;
+        renderRelayStrip(activeRelaySession, activeRelayGate, false);
+        setRelayError("Export failed");
+        announceA11y("Export failed");
+        if (exportBtn) {
+          exportBtn.disabled = false;
+          exportBtn.setAttribute("aria-busy", "false");
+          if (exportBtn.classList) exportBtn.classList.add("is-error");
+        }
+      });
+  }
+
+  /** PATCH the active session binding and refresh the relay strip. */
+  function saveRelayBinding(payload) {
+    if (!activeSessionId) {
+      setRelayError("Select a chat before binding a project");
+      return;
+    }
+    fetchWithTimeout("/api/sessions/" + encodeURIComponent(activeSessionId), {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
+      body: JSON.stringify(payload),
+    })
+      .then(parseJsonResponse)
+      .then(function (res) {
+        if (!res) return;
+        if (!res.ok || !res.data.session) {
+          var reason = (res.data && res.data.error) || "Failed to save binding";
+          if (res.status === 409 && res.data && res.data.existing_session_id) {
+            reason = reason + " (" + res.data.existing_session_id + ")";
+          }
+          setRelayError(reason);
+          announceA11y(reason);
+          return;
+        }
+        sessions = sessions.map(function (s) {
+          return s.session_id === res.data.session.session_id ? res.data.session : s;
+        });
+        setRelayError("");
+        renderRelayStrip(res.data.session, activeRelayGate, false);
+        fillRelayForm(res.data.session);
+        announceA11y(res.data.session.project_root ? "Project bound" : "Project unbound");
+        if (activeSessionId) selectSession(activeSessionId);
+      })
+      .catch(function () {
+        setRelayError("Failed to save binding");
+      });
+  }
+
+  /** Bind the Project & Relay popover controls. Missing DOM ids are ignored. */
+  function installBrainRelayUi() {
+    closeRelayPopover({ wipeToken: true });
+    if (btnRelaySettingsEl) {
+      btnRelaySettingsEl.addEventListener("click", function (evt) {
+        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+        toggleRelayPopover();
+      });
+    }
+    if (btnRelaySaveEl) {
+      btnRelaySaveEl.addEventListener("click", function () {
+        var root = relayProjectRootEl ? String(relayProjectRootEl.value || "").trim() : "";
+        var mode = relayModeSelectEl ? String(relayModeSelectEl.value || "manual") : "manual";
+        var target = {
+          driver: "inbox",
+          tmux_session: relayTmuxSessionEl ? String(relayTmuxSessionEl.value || "").trim() : "",
+          tmux_window: "hands",
+          hands_cli: relayHandsCliEl ? String(relayHandsCliEl.value || "") : "",
+          auto_spawn: Boolean(relayAutoSpawnEl && relayAutoSpawnEl.checked),
+          telegram_ping: Boolean(relayTelegramPingEl && relayTelegramPingEl.checked),
+        };
+        saveRelayBinding({
+          project_root: root,
+          relay_mode: mode,
+          hands_target: target,
+        });
+      });
+    }
+    if (btnRelayUnbindEl) {
+      btnRelayUnbindEl.addEventListener("click", function () {
+        saveRelayBinding({ project_root: "" });
+      });
+    }
+    if (btnRelayCreateTokenEl) {
+      btnRelayCreateTokenEl.addEventListener("click", function () {
+        fetchWithTimeout("/api/tokens", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
+          body: JSON.stringify({ label: "browser", scopes: ["read", "chat", "relay"] }),
+        })
+          .then(parseJsonResponse)
+          .then(function (res) {
+            if (!res) return;
+            if (!res.ok || !res.data.token) {
+              var reason = (res.data && res.data.error) || "Token create failed";
+              setRelayError(reason);
+              announceA11y(reason);
+              return;
+            }
+            if (relayTokenOutputEl) {
+              relayTokenOutputEl.hidden = false;
+              relayTokenOutputEl.value = String(res.data.token);
+            }
+            announceA11y("API token created");
+          })
+          .catch(function () {
+            setRelayError("Token create failed");
+          });
+      });
+    }
+    renderRelayStrip(activeRelaySession, activeRelayGate, false);
+  }
+
   /** Toggle the alerts popover from the header button. */
   function toggleNotifyPopover() {
     if (!notifyPopoverEl) return;
@@ -840,6 +1108,9 @@
     if (kind === "turn_error") {
       title = "Brain ACP Chat error";
       body = "Turn failed";
+    } else if (kind === "relay_gate") {
+      title = (data && data.project_slug ? "[" + data.project_slug + "] " : "Brain ACP Chat — ") + ((data && data.gate_label) || "Action required");
+      body = (data && data.gate_label) || "Action required";
     } else if (notifyPreview && data && data.message && data.message.content) {
       body = sanitizeNotifyPreview(data.message.content) || "Reply ready";
     }
@@ -1187,6 +1458,10 @@
     pendingComments = [];
     cancelSessionPin();
     closeNotifyPopover();
+    closeRelayPopover({ wipeToken: true });
+    activeRelaySession = null;
+    activeRelayGate = null;
+    renderRelayStrip(null, null, false);
     clearNotifyTitle();
     renderReviewCommentsTray();
     swipeGesture = null;
@@ -1787,6 +2062,22 @@
           );
         });
         actions.appendChild(toggleBtn);
+      }
+
+      var boundRoot = activeRelaySession && activeRelaySession.project_root;
+      if (Number(msg.xml_count || 0) > 0 && boundRoot) {
+        var exportBtn = document.createElement("button");
+        exportBtn.type = "button";
+        exportBtn.className = "msg-action-btn btn-relay-export btn-icon-only";
+        setButtonIcon(exportBtn, "bi-send-arrow-up", "Send to Hands", {
+          title: "Export XML to Hands inbox",
+          ariaLabel: "Export XML to Hands inbox",
+        });
+        exportBtn.addEventListener("click", function (evt) {
+          evt.stopPropagation();
+          exportRelayXml(msg, exportBtn);
+        });
+        actions.appendChild(exportBtn);
       }
     } else if (msg && msg.role === "user" && content) {
       var copyPrompt = makeCopyButton(content, "Copy");
@@ -2676,6 +2967,7 @@
         []
     );
     renderSessionMeta(data.session.meta);
+    renderRelayStrip(data.session, data.active_gate || null, Boolean(data.in_flight));
     feedEl.replaceChildren();
     clearStreamTimer();
     resetStreamingState();
@@ -3022,7 +3314,19 @@
       var nextMeta = data.meta || (data.session && data.session.meta);
       if (nextMeta) renderSessionMeta(nextMeta);
       maybeScrollToBottom(wasNear);
-      deliverTurnNotification("done", data);
+      if (data.session) renderRelayStrip(data.session, data.classification || null, false);
+      else if (data.classification) renderRelayStrip(activeRelaySession, data.classification, false);
+      // Gate turns get a dedicated relay_gate notification instead of the generic Reply ready ping.
+      if (!(data.classification && data.classification.gate_required === true)) {
+        deliverTurnNotification("done", data);
+      }
+    });
+    es.addEventListener("relay_gate", function (evt) {
+      var data = safeJsonParse(evt.data);
+      if (!data || data.session_id !== activeSessionId) return;
+      renderRelayStrip(activeRelaySession, data.classification || { gate_required: true, gate_label: data.gate_label }, false);
+      if (data.gate_label) announceA11y(String(data.gate_label));
+      deliverTurnNotification("relay_gate", data);
     });
     es.addEventListener("turn_error", function (evt) {
       var data = safeJsonParse(evt.data);
@@ -3076,6 +3380,8 @@
     hideSlashMenu();
     hidePhrasesMenu();
     closeNotifyPopover();
+    activeRelayGate = null;
+    closeRelayPopover();
     clearStreamTimer();
     stopReconnectPoll();
     resetStreamingState();
@@ -5466,6 +5772,10 @@
       closeSelectionPopover();
       return;
     }
+    if (relayPopoverEl && relayPopoverEl.hidden === false) {
+      closeRelayPopover();
+      return;
+    }
     if (notifyPopoverEl && notifyPopoverEl.hidden === false) {
       closeNotifyPopover();
       return;
@@ -5609,6 +5919,7 @@
   showThoughts = safeGet(THOUGHT_STORAGE_KEY) === "1";
   toggleThoughtsEl.checked = showThoughts;
   installBrainNotifications();
+  installBrainRelayUi();
   installBrainPwaPrompt();
 
   fetchWithTimeout("/api/session", { credentials: "same-origin" })

@@ -7,8 +7,11 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import threading
+from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 try:
     from .clock import Clock
@@ -43,6 +46,101 @@ def verify_csrf(expected: str, provided: str | None) -> bool:
     if not expected or not provided:
         return False
     return hmac.compare_digest(expected, provided)
+
+
+TOKEN_PREFIX = "bv_tok_"
+VALID_TOKEN_SCOPES = frozenset({"read", "chat", "relay"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+_FORWARD_HEADERS = (
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "cf-connecting-ip",
+    "forwarded",
+    "x-real-ip",
+)
+
+
+def mint_api_token() -> tuple[str, str]:
+    """Return a raw ``bv_tok_`` secret and its SHA-256 hash. Never persist the raw value."""
+    raw = f"{TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    return raw, hash_session_token(raw)
+
+
+def extract_bearer_token(auth_header: str | None) -> str | None:
+    """Parse ``Authorization: Bearer <token>``. Reject missing, empty, or multi-part values."""
+    if not auth_header or not isinstance(auth_header, str):
+        return None
+    parts = auth_header.strip().split()
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1]:
+        return None
+    return parts[1]
+
+
+def is_loopback_direct_request(client_host: str | None, headers: Mapping[str, str]) -> bool:
+    """Return True only for a direct loopback peer with no proxy-forwarding headers."""
+    host = (client_host or "").strip().lower()
+    if host not in _LOOPBACK_HOSTS:
+        return False
+    lowered = {str(key).lower() for key in headers.keys()}
+    return not any(name in lowered for name in _FORWARD_HEADERS)
+
+
+def _normalize_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """Lowercase header names for case-insensitive CSRF checks."""
+    return {str(key).lower(): str(value) for key, value in headers.items()}
+
+
+def _default_port(scheme: str) -> int:
+    """Return the default TCP port for http or https."""
+    return 443 if scheme == "https" else 80
+
+
+def check_same_origin_request(
+    headers: Mapping[str, str], *, require_explicit_header: bool = False
+) -> tuple[bool, str | None]:
+    """Reject cross-origin or cross-site cookie mutations.
+
+    When ``Origin`` is present it must match ``Host``. When ``Sec-Fetch-Site``
+    is present it must be ``same-origin`` or ``none``. Token and relay cookie
+    mutations also require ``X-Requested-With: brain-viewer``.
+    """
+    normalized = _normalize_headers(headers)
+    origin = normalized.get("origin")
+    host_header = normalized.get("host", "")
+    if origin:
+        parsed = urlsplit(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False, "cross-origin request rejected"
+        origin_host = parsed.hostname.lower()
+        origin_port = parsed.port or _default_port(parsed.scheme)
+        host_name = host_header
+        host_port: int | None = None
+        if host_header.startswith("["):
+            # Bracketed IPv6 Host values keep the port after the closing bracket.
+            end = host_header.find("]")
+            host_name = host_header[1:end] if end != -1 else host_header
+            rest = host_header[end + 1 :] if end != -1 else ""
+            if rest.startswith(":") and rest[1:].isdigit():
+                host_port = int(rest[1:])
+        elif host_header.count(":") == 1:
+            host_name, port_text = host_header.rsplit(":", 1)
+            if port_text.isdigit():
+                host_port = int(port_text)
+        host_name = host_name.lower()
+        if host_port is None:
+            # A Host header without an explicit port uses the Origin scheme default (80/443).
+            host_port = _default_port(parsed.scheme)
+        if origin_host != host_name or origin_port != host_port:
+            return False, "cross-origin request rejected"
+    fetch_site = normalized.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site.strip().lower() not in ("same-origin", "none"):
+        return False, "cross-site request rejected"
+    if require_explicit_header:
+        requested_with = normalized.get("x-requested-with", "").strip().lower()
+        if requested_with != "brain-viewer":
+            return False, "missing X-Requested-With header"
+    return True, None
 
 
 class UserStore:
