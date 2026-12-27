@@ -253,7 +253,7 @@ re-stage never rewrites the original start, because the first one is the
 reference point for lead time. `_task_brief` turns them into `elapsed_seconds`
 (finished − started) and `qa_wait_seconds` (submitted − started), both `null`
 rather than `0` when a stamp is missing, so the panel can tell "not stamped"
-from "instant".
+from "instant". `claim_next` atomically rewrites `**File:**` to `` `tasks/in-progress/<name>.md` `` and `**Status:**` (`open` or `backlog`) to `in-progress` alongside stamping `**Started:**`, preserving `**Estimate:**`/`**Deadline:**`/`**Depends on:**`/`**Milestone:**` and rolling back the lane move if the header write fails.
 
 **What those seconds mean matters.** `finished − started` is **lead time**: it
 counts nights, weekends and every hour a task sat untouched, so it answers "how

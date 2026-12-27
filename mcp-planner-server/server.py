@@ -1030,6 +1030,112 @@ def _parse_utc(value: object) -> Optional[datetime]:
     return parsed.astimezone(timezone.utc)
 
 
+def _sync_claim_headers(content: str, filename: str) -> str:
+    """Synchronize task header lines for a backlog-to-in-progress claim.
+
+    Why a dedicated header-zone helper:
+    - `claim_next` moves a task file from `tasks/backlog/` to
+      `tasks/in-progress/`, so both `**File:**` and `**Status:**` must match
+      the new lane immediately to satisfy `mcp-lint-server`'s path-drift check
+      and the Planner read model.
+    - Operating strictly on lines before the first level-2 section (`## `) or
+      `<!-- BEGIN_GIT_DIFF -->` prevents mutating prose in `## Goal`,
+      `## Manager's Notes`, `## Execution Log & Reasoning`, or injected diffs
+      that quote `**File:**` or `**Status:**`.
+    - Preserves every sibling metadata line (`**Source:**`, `**Type:**`,
+      `**Estimate:**`, `**Deadline:**`, `**Depends on:**`, `**Milestone:**`,
+      `**Owner:**`) byte-for-byte, and delegates `**Started:**` to the
+      write-once `_stamp_header_once` helper.
+
+    Args:
+        content: Raw UTF-8 Markdown content of the task file.
+        filename: Basename of the task file (for example
+            `521-fix-planner-claim-next-header-sync.md`).
+
+    Returns:
+        Updated Markdown content with canonical backticked `**File:**`,
+        `**Status:** in-progress`, and a write-once `**Started:**` stamp,
+        preserving original trailing-newline semantics and untouched body lines.
+    """
+    trailing_newline = "\n" if content.endswith("\n") else ""
+    lines = content.splitlines()
+
+    # Partition into the metadata header zone (everything before the first
+    # level-2 section heading or diff marker) and the untouched body zone.
+    body_start = len(lines)
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("## ") or stripped == "<!-- BEGIN_GIT_DIFF -->":
+            body_start = idx
+            break
+
+    header_lines = list(lines[:body_start])
+    body_lines = lines[body_start:]
+
+    canonical_file_line = f"**File:** `tasks/in-progress/{filename}`"
+    canonical_status_line = "**Status:** in-progress"
+
+    file_re = re.compile(r"^\s*\*\*File:\*\*\s*.*$")
+    status_re = re.compile(r"^\s*\*\*Status:\*\*\s*.*$")
+
+    # 1. Rewrite the first **File:** header in place so backticked and
+    # unbackticked backlog paths both normalize to the canonical lint format.
+    file_idx: Optional[int] = None
+    for idx, line in enumerate(header_lines):
+        if file_re.match(line):
+            header_lines[idx] = canonical_file_line
+            file_idx = idx
+            break
+
+    # Fallback if a sparse task file lacked **File:** in the header zone:
+    # insert directly after the title heading (preserving any separating blank
+    # line) or at the top of the file.
+    if file_idx is None:
+        title_idx = next(
+            (
+                idx
+                for idx, line in enumerate(header_lines)
+                if line.lstrip().startswith("# ")
+            ),
+            None,
+        )
+        if title_idx is not None:
+            insert_at = title_idx + 1
+            if insert_at < len(header_lines) and header_lines[insert_at].strip() == "":
+                insert_at += 1
+            header_lines.insert(insert_at, canonical_file_line)
+            file_idx = insert_at
+        else:
+            header_lines.insert(0, canonical_file_line)
+            file_idx = 0
+
+    # 2. Rewrite the first **Status:** header in place regardless of whether
+    # the initial status was `open`, `backlog`, backticked, or mixed case.
+    status_idx: Optional[int] = None
+    for idx, line in enumerate(header_lines):
+        if status_re.match(line):
+            header_lines[idx] = canonical_status_line
+            status_idx = idx
+            break
+
+    # Fallback if **Status:** was omitted: insert immediately after **File:**
+    # so `_stamp_header_once` places **Started:** cleanly in the header block.
+    if status_idx is None:
+        header_lines.insert(file_idx + 1, canonical_status_line)
+
+    # 3. Stamp **Started:** once inside the header zone only, so body text
+    # mentioning `**Started:**` can never suppress or misplace the timestamp.
+    header_text = "\n".join(header_lines)
+    if header_lines:
+        header_text += "\n"
+    stamped_header = _stamp_header_once(header_text, "Started")
+    stamped_header_lines = stamped_header.splitlines()
+
+    # Reassemble header and untouched body with original trailing newline.
+    combined = stamped_header_lines + body_lines
+    return "\n".join(combined) + trailing_newline
+
+
 @_project_tool
 def claim_next(project_root: str, task_id: str) -> str:
     """Claim the next task: move it from backlog to in-progress.
@@ -1041,8 +1147,7 @@ def claim_next(project_root: str, task_id: str) -> str:
     - tasks/qa/ already has an unresolved task (QA budget exhausted).
     - tasks/in-progress/ already has 3 tasks (general WIP ceiling).
 
-    On success, updates the task's **Status:** header to in-progress and
-    moves the file via `git mv` (the only permitted autonomous git op).
+    On success, moves the file via `git mv` (with filesystem fallback for untracked files), atomically rewrites `**File:**` to `` `tasks/in-progress/<name>.md` `` and `**Status:**` (`open` or `backlog`) to `in-progress`, stamps `**Started:**` once, preserves planner metadata (`**Estimate:**`, `**Deadline:**`, `**Depends on:**`, `**Milestone:**`), and rolls back the lane move if the header write fails.
 
     Args:
         project_root: Absolute path to the project holding tasks/.
@@ -1099,11 +1204,22 @@ def claim_next(project_root: str, task_id: str) -> str:
             f"already in tasks/in-progress/. Complete one before claiming."
         )
 
-    # Perform the move.
+    # Pre-read and compute updated headers in memory BEFORE moving the file so
+    # an unreadable source aborts cleanly without touching Kanban lanes.
     src = Path(task["path"])
+    try:
+        original_content = src.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"❌ claim_next failed: could not read {task['name']}: {exc}."
+    updated_content = _sync_claim_headers(original_content, task["name"])
+
+    # Perform the lane move (`git mv` for tracked files, `shutil.move` fallback
+    # for untracked backlog files). Record which mechanism moved the file so an
+    # atomic header-write failure can roll back the exact inverse operation.
     dest_dir = workspace_root / "tasks" / "in-progress"
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / task["name"]
+    used_git_mv = False
 
     try:
         result = subprocess.run(
@@ -1112,7 +1228,9 @@ def claim_next(project_root: str, task_id: str) -> str:
             text=True,
             cwd=str(workspace_root),
         )
-        if result.returncode != 0:
+        if result.returncode == 0:
+            used_git_mv = True
+        else:
             # Fallback: filesystem mv for untracked files.
             if src.exists():
                 shutil.move(str(src), str(dest))
@@ -1124,14 +1242,42 @@ def claim_next(project_root: str, task_id: str) -> str:
     except Exception as exc:  # noqa: BLE001
         return f"❌ claim_next failed: {exc}."
 
-    # Update the Status header in the moved file, stamping the start time once.
+    # Persist the synchronized headers atomically via a same-directory temp file
+    # and `os.replace`. If the atomic write fails, clean up the temp file and
+    # roll back the lane move so the task is never left moved with stale headers.
+    tmp = dest.with_suffix(
+        dest.suffix + f".tmp{os.getpid()}.{secrets.token_hex(4)}"
+    )
     try:
-        content = dest.read_text(encoding="utf-8")
-        content = content.replace("**Status:** open", "**Status:** in-progress", 1)
-        content = _stamp_header_once(content, "Started")
-        dest.write_text(content, encoding="utf-8")
-    except OSError:
-        pass  # Header update is best-effort; the move itself succeeded.
+        tmp.write_text(updated_content, encoding="utf-8")
+        os.replace(tmp, dest)
+    except OSError as write_exc:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        rollback_error = ""
+        try:
+            if used_git_mv:
+                rb = subprocess.run(
+                    ["git", "mv", str(dest), str(src)],
+                    capture_output=True,
+                    text=True,
+                    cwd=str(workspace_root),
+                )
+                if rb.returncode != 0:
+                    rollback_error = (
+                        f" (rollback failed: {rb.stderr.strip() or rb.stdout.strip()})"
+                    )
+            elif dest.exists():
+                shutil.move(str(dest), str(src))
+        except Exception as rb_exc:  # noqa: BLE001
+            rollback_error = f" (rollback failed: {rb_exc})"
+        return (
+            f"❌ claim_next failed: could not update headers for {task['name']}: "
+            f"{write_exc}{rollback_error}."
+        )
 
     overdue = []
     for candidate in _load_all_tasks(workspace_root):

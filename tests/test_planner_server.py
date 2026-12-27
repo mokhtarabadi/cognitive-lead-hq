@@ -354,6 +354,169 @@ def test_claim_next_wip_ceiling(tmp_path):
     assert "WIP ceiling reached" in result
 
 
+def test_claim_next_rewrites_file_and_status_for_open_preserves_metadata(tmp_path):
+    """Claiming an `open` backlog task syncs File, Status, and Started while preserving planner headers."""
+    task_path = _write_task(
+        tmp_path,
+        "backlog",
+        521,
+        "Header sync open",
+        status="open",
+        estimate="0.5",
+        deadline="2026-12-31",
+        milestone="M03",
+        depends_on="[520]",
+    )
+    _write_task(tmp_path, "completed", 520, "Done dep", status="closed")
+    # Ensure canonical backticked backlog header like real task files.
+    task_path.write_text(
+        task_path.read_text(encoding="utf-8").replace(
+            "**File:** tasks/backlog/521-task.md",
+            "**File:** `tasks/backlog/521-task.md`",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = planner.claim_next(str(tmp_path), "521")
+    assert result.startswith("✅ claim_next succeeded"), result
+
+    moved = tmp_path / "tasks" / "in-progress" / "521-task.md"
+    assert moved.exists()
+    assert not task_path.exists()
+    text = moved.read_text(encoding="utf-8")
+    assert "**File:** `tasks/in-progress/521-task.md`" in text
+    assert "**File:** `tasks/backlog/521-task.md`" not in text
+    assert "**Status:** in-progress" in text
+    assert "**Started:** " in text
+    assert "**Estimate:** 0.5h" in text
+    assert "**Deadline:** 2026-12-31" in text
+    assert "**Milestone:** M03" in text
+    assert "**Depends on:** [520]" in text
+
+
+def test_claim_next_rewrites_backlog_status_and_preserves_body_quotes(tmp_path):
+    """Claiming a `backlog` status task syncs only header-zone File/Status and never mutates body quotes."""
+    task_path = _write_task(
+        tmp_path,
+        "backlog",
+        522,
+        "Header sync backlog",
+        status="backlog",
+        estimate="1.5",
+        deadline="2027-01-05",
+    )
+    original = task_path.read_text(encoding="utf-8").replace(
+        "Test-generated task file.",
+        "Quoted example:\n**File:** `tasks/backlog/522-task.md`\n**Status:** open",
+        1,
+    )
+    task_path.write_text(original, encoding="utf-8")
+
+    result = planner.claim_next(str(tmp_path), "522")
+    assert result.startswith("✅ claim_next succeeded"), result
+
+    moved = tmp_path / "tasks" / "in-progress" / "522-task.md"
+    text = moved.read_text(encoding="utf-8")
+    header, body = text.split("## Source Context", 1)
+    assert "**File:** `tasks/in-progress/522-task.md`" in header
+    assert "**Status:** in-progress" in header
+    assert "**Status:** backlog" not in header
+    assert "**Started:** " in header
+    assert "**Estimate:** 1.5h" in header
+    assert "**Deadline:** 2027-01-05" in header
+    # Quoted examples inside the body must remain verbatim.
+    assert "**File:** `tasks/backlog/522-task.md`" in body
+    assert "**Status:** open" in body
+
+
+def test_claim_next_rolls_back_move_when_atomic_header_write_fails(tmp_path, monkeypatch):
+    """If os.replace raises OSError during header sync, claim_next cleans tmp and restores backlog path."""
+    task_path = _write_task(
+        tmp_path,
+        "backlog",
+        523,
+        "Rollback on write failure",
+        status="backlog",
+        estimate="0.5",
+        deadline="2026-12-30",
+    )
+    original_text = task_path.read_text(encoding="utf-8")
+
+    def _boom(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(planner.os, "replace", _boom)
+
+    result = planner.claim_next(str(tmp_path), "523")
+    assert result.startswith("❌ claim_next failed"), result
+    assert "disk full" in result
+    assert task_path.exists()
+    assert task_path.read_text(encoding="utf-8") == original_text
+    in_progress_dir = tmp_path / "tasks" / "in-progress"
+    assert not (in_progress_dir / "523-task.md").exists()
+    assert list(in_progress_dir.glob("*.tmp*")) == []
+
+
+def test_claim_next_tracked_git_mv_passes_lint_path_drift(tmp_path):
+    """Tracked git mv claim rewrites File header so mcp-lint-server reports zero path-drift issues."""
+    import importlib.util
+    import subprocess
+
+    repo = tmp_path / "tracked_repo"
+    backlog = repo / "tasks" / "backlog"
+    backlog.mkdir(parents=True)
+    task = backlog / "524-lint-parity.md"
+    task.write_text(
+        "# Task 524: Lint parity\n\n"
+        "**File:** `tasks/backlog/524-lint-parity.md`\n"
+        "**Source:** manager\n"
+        "**Type:** bug\n"
+        "**Status:** backlog\n"
+        "**Estimate:** 0.5h\n"
+        "**Deadline:** 2026-12-31\n\n"
+        "## Goal\n\nVerify claim_next header sync.\n\n"
+        "## Manager's Notes\n\nNone.\n\n"
+        "## Local TODOs\n\n- [ ] Check\n\n"
+        "## Acceptance Criteria\n\n- [ ] Passes\n\n"
+        "## Verification Evidence\n\n- **Test command:** pytest\n\n"
+        "## Definition of Done\n\n- [ ] Done\n\n"
+        "## Risk & Rollback\n\n- **Risk:** Low.\n\n"
+        "## Execution Log & Reasoning\n\nPending.\n\n"
+        "## Factual Git Diff\n\n<!-- BEGIN_GIT_DIFF -->\n\n<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "seed"],
+        cwd=repo,
+        check=True,
+    )
+
+    result = planner.claim_next(str(repo), "524")
+    assert result.startswith("✅ claim_next succeeded"), result
+
+    moved = repo / "tasks" / "in-progress" / "524-lint-parity.md"
+    assert moved.exists()
+    content = moved.read_text(encoding="utf-8")
+    assert "**File:** `tasks/in-progress/524-lint-parity.md`" in content
+    assert "**Status:** in-progress" in content
+    assert "**Started:** " in content
+    assert "**Estimate:** 0.5h" in content
+    assert "**Deadline:** 2026-12-31" in content
+
+    lint_path = Path(__file__).resolve().parent.parent / "mcp-lint-server" / "server.py"
+    spec = importlib.util.spec_from_file_location("mcp_lint_server_check", lint_path)
+    lint_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(lint_mod)
+    issues = lint_mod._check_task_file_structure(
+        content, "tasks/in-progress/524-lint-parity.md", root=repo
+    )
+    assert not [i for i in issues if "File path mismatch" in i or "Missing `**File:**`" in i], issues
+
+
 # ---------------------------------------------------------------------------
 # Daily agenda and quota
 # ---------------------------------------------------------------------------
