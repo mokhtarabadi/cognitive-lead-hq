@@ -123,6 +123,15 @@
 
 <!-- provenance: tasks/in-progress/514-fix-closure-xml-classification-and-relay-observability.md -->
 
+## [2026-12-27] ADR-018: Pin relay human-gate idle and blocked-closure provenance
+
+- **Context:** Relay human gates could still be answered through the shell question tool, and a blocked closure XML hid the review that a later Manager approval needed.
+- **Decision:** Add `test_executor_relay_mode_forbids_shell_question_tool_on_human_gates`, `test_relay_v2_human_gate_and_export_refusal_instruct_idle_without_shell_question`, `test_closure_provenance_allows_approval_after_blocked_closure_and_blocks_replays`, and `test_closure_autodelivers_after_prior_blocked_hands_closure`. The matrix covers idle metadata, raw gate text, approval after a blocked closure, replay denial, implementation and hotfix resets, and concurrent pure provenance checks.
+- **Consequences:** A regression that restores shell approval on Relay gates, drops `hands_action`, or lets a blocked closure hide `PO_REVIEW_PENDING` fails offline.
+- **Rollback:** Remove the four regression tests and restore the previous executor, relay client, and provenance behavior.
+
+<!-- provenance: tasks/in-progress/517-relay-human-gate-idle-and-closure-provenance.md -->
+
 ## [2026-12-27] ADR-017: Pin Hands Working lamp, relay directive, ack SSE, and hidden login CSS
 
 - **Context:** Session reads did not expose an active relay handoff, ack did not publish a completion event, assisted and auto prompts lacked a runtime relay directive, and the login CSS guard was not pinned offline. QA later found a `/relay` hydration race, ISO timestamp reset, fail-open ack `session_id`, and a display-only guard that left Bootstrap `::before` glyphs in the login snapshot.

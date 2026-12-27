@@ -1932,3 +1932,63 @@ def test_active_handoff_isolated_across_concurrent_sessions(tmp_path: Path) -> N
         assert ack1.status_code == 200, ack1.text
         assert client.get(f"/api/sessions/{s1}/relay").json()["active_handoff"] is None
         assert client.get(f"/api/sessions/{s2}/relay").json()["active_handoff"] is None
+
+
+def test_closure_autodelivers_after_prior_blocked_hands_closure(
+    tmp_path: Path, caplog
+) -> None:
+    """A Manager closure approval must auto-deliver after an earlier blocked closure XML."""
+    import logging
+
+    import test_brain_viewer as viewer_tests
+
+    caplog.set_level(logging.WARNING, logger="brain_viewer")
+    closure_xml = (
+        "<hands_implementation_task>\n"
+        "custom_context_commit_and_clean_task tasks/completed/ closed\n"
+        "</hands_implementation_task>"
+    )
+    project = _project(tmp_path, "closure-auto")
+    delivery = RecordingDelivery()
+    app, _events = _assisted_relay_app(tmp_path, closure_xml, delivery)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_assisted(client, project)
+        store = app.state.store
+        store.append_message(
+            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
+        )
+        store.append_message(
+            sid,
+            "user",
+            "Hands relayed the closure gate and is waiting.",
+            sender="hands",
+        )
+        store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        prompt = client.post(
+            f"/api/sessions/{sid}/prompt", json={"text": "Approved for closure"}
+        )
+        assert prompt.status_code == 202, prompt.text
+        turn = _wait_turn(client, sid, prompt.json()["turn_id"])
+        assert turn["turn"]["status"] == "done"
+        _wait_calls(delivery.calls, 1)
+        assert len(delivery.calls) == 1
+        messages = client.get(f"/api/sessions/{sid}").json()["messages"]
+        assistant = [msg for msg in messages if msg.get("role") == "assistant"][-1]
+        assert assistant["gate_state"] == "HANDS_CLOSURE"
+        blocked_logs = [
+            rec.getMessage()
+            for rec in caplog.records
+            if rec.name == "brain_viewer"
+            and rec.levelno == logging.WARNING
+            and "relay auto-delivery blocked" in rec.getMessage()
+            and assistant["message_id"] in rec.getMessage()
+        ]
+        assert blocked_logs == []

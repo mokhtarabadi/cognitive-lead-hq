@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Task 517 — Relay human-gate idle and closure provenance (2026-12-27):** Relay Mode no longer sends Hands to the shell question tool on a human gate. `relay_v2.py` returns `hands_action` and an idle footer. A blocked unexported closure XML no longer hides `PO_REVIEW_PENDING`, while an authorized closure remains single-use.
+
 - **Task 516 — Hidden login glyph leak and delivery-badge cleanup (2026-12-27):** CSS now forces `display: none !important` on `[hidden]`, `#viewer-view[hidden]`, and `.chat-workspace[hidden]`, and suppresses `[hidden] .bi::before` so the 37 hidden workspace icon glyphs stay out of the login accessibility tree. `showLogin()` also clears `#relay-working-badge` and `#relay-delivery-badge`. QA hotfix: `selectSession()` no longer races a second `/relay` read, elapsed time parses ISO-8601 stamps, and `relay_handoff_acked` ignores a missing or foreign `session_id`.
 
 - **Task 515 — Full-auto relay chaining, Brain ACP Chat UI feedback, and test venv parity (2026-12-27):** a validated inbox pointer now authorizes Relay Mode QA and Code Review chaining even when git mode stays `manual`. Brain ACP Chat `?v=20` shows relay gate reasons, delivery target and handoff id, auto-loop state, and login workspace `aria-hidden` plus `inert`. The friction suite discovers `pathspec` from the context-server venv.

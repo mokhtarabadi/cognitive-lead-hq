@@ -1,3 +1,14 @@
+## Relay Human-Gate Idle Rule
+
+Date: 2026-12-27
+Status: accepted
+Context: Relay Mode still inherited the automatic review-approval relay, so Hands asked for closure approval in the shell. That answer arrived as a Hands turn and did not satisfy Brain ACP Chat provenance.
+Decision: Scope `### Review-approval relay (automatic mode)` to direct automatic mode only. Add a Human-Gate Idle Rule to `### Relay Mode Protocol`: on `HUMAN_GATE_REQUIRED`, `RELAY_APPROVAL_REQUIRED`, `RELAY_PAUSED`, `PO_REVIEW_PENDING`, plan approval, or clarification, Hands must not call the shell `question` tool, must not ask for approval in the terminal, and must stop idle until the next inbox pointer. Regenerate all 8 harness executor copies from this source.
+Consequences: Relay approvals stay in Brain ACP Chat. Direct automatic mode keeps the question-tool relay unchanged.
+Rollback: Remove the scope guard and idle rule, then regenerate harness copies.
+
+<!-- provenance: tasks/in-progress/517-relay-human-gate-idle-and-closure-provenance.md -->
+
 ## Retrospective Digest Trigger Without Autonomous Export
 
 Date: 2026-12-27

@@ -242,43 +242,52 @@ def verify_export_provenance(
         return True, None, str(latest_user.get("message_id") or "") or None
 
     if kind == "HANDS_CLOSURE":
-        # Scope the gate to the current task: ignore PO review and approval from earlier Hands XML.
-        last_boundary_idx = -1
-        for idx, msg in enumerate(preceding):
-            if msg.get("role") == "assistant" and _message_kind(msg) in (
-                "HANDS_CLOSURE",
-                "HANDS_IMPLEMENTATION",
-            ):
-                last_boundary_idx = idx
-        scoped = preceding[last_boundary_idx + 1 :]
-        po_idx = None
-        for idx, msg in enumerate(scoped):
-            if msg.get("role") != "assistant":
-                continue
-            content = str(msg.get("content") or "")
-            if msg.get("gate_state") == "HUMAN_GATE_PO_REVIEW" or "PO_REVIEW_PENDING" in content:
-                po_idx = idx
-        if po_idx is None:
-            return (
-                False,
-                "Closure XML requires PO_REVIEW_PENDING followed by explicit Manager 'Approved for closure' or 'Close task'",
-                None,
-            )
-        approval_msg: dict[str, Any] | None = None
-        for msg in scoped[po_idx + 1 :]:
-            if (
-                msg.get("role") == "user"
-                and msg.get("sender") == "manager"
-                and is_closure_approval_literal(str(msg.get("content") or ""))
-            ):
-                approval_msg = msg
-        if approval_msg is None:
-            return (
-                False,
-                "Closure XML requires PO_REVIEW_PENDING followed by explicit Manager 'Approved for closure' or 'Close task'",
-                None,
-            )
-        return True, None, str(approval_msg.get("message_id") or "") or None
+        # Forward state machine separates two fail-closed provenance invariants:
+        # 1. Task-closure boundary: HANDS_IMPLEMENTATION, HANDS_HOTFIX, or an
+        #    authorized HANDS_CLOSURE (already preceded by PO_REVIEW_PENDING +
+        #    Manager closure literal) resets seen_po_review so prior reviews
+        #    cannot be replayed across tasks. An unauthorized/blocked HANDS_CLOSURE
+        #    never had Manager approval, so it MUST NOT erase the active task's
+        #    PO_REVIEW_PENDING.
+        # 2. Single-use Manager approval: ANY preceding HANDS_CLOSURE clears any
+        #    earlier Manager closure approval so a new closure XML always needs
+        #    a Manager literal after both PO_REVIEW_PENDING and prior closure XML.
+        seen_po_review = False
+        has_manager_approval = False
+        approved_by: str | None = None
+        for msg in preceding:
+            role = str(msg.get("role") or "")
+            if role == "assistant":
+                prev_kind = _message_kind(msg)
+                if prev_kind in ("HANDS_IMPLEMENTATION", "HANDS_HOTFIX"):
+                    seen_po_review = False
+                    has_manager_approval = False
+                    approved_by = None
+                    continue
+                if prev_kind == "HANDS_CLOSURE":
+                    # Only an authorized prior closure consumes the review boundary.
+                    if seen_po_review and has_manager_approval:
+                        seen_po_review = False
+                    has_manager_approval = False
+                    approved_by = None
+                    continue
+                # Preserve the exact PO_REVIEW_PENDING detection already used in this module.
+                content = str(msg.get("content") or "")
+                if msg.get("gate_state") == "HUMAN_GATE_PO_REVIEW" or "PO_REVIEW_PENDING" in content:
+                    seen_po_review = True
+                    has_manager_approval = False
+                    approved_by = None
+            elif role == "user" and str(msg.get("sender") or "") == "manager":
+                if seen_po_review and is_closure_approval_literal(str(msg.get("content") or "")):
+                    has_manager_approval = True
+                    approved_by = str(msg.get("message_id") or "") or None
+        if seen_po_review and has_manager_approval:
+            return True, None, approved_by
+        return (
+            False,
+            "Closure XML requires PO_REVIEW_PENDING followed by explicit Manager 'Approved for closure' or 'Close task'",
+            None,
+        )
 
     return False, "export kind is not allowed", None
 

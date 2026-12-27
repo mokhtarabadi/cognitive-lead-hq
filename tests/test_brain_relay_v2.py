@@ -1467,3 +1467,105 @@ def test_run_relay_turn_handoff_ack_diff_hash_spin_halt_and_fail_soft(tmp_path):
     assert leaked["relay"]["ack_warning"]
     assert TOKEN not in leaked["relay"]["ack_warning"]
     assert leaked["output"] == "fail soft after transport"
+
+
+def test_relay_v2_human_gate_and_export_refusal_instruct_idle_without_shell_question(tmp_path):
+    """Human gates and export refusals must idle Hands without a shell question prompt."""
+    idle = "do not invoke the shell question tool"
+    plan = "Plan ready for approval\n1. Keep the raw plan text."
+    po = "VERDICT review complete\nPO_REVIEW_PENDING"
+
+    def _gate_handler(content: str, kind: str, label: str):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/projects/resolve":
+                return _bound_resolve()
+            if request.url.path.endswith("/prompt"):
+                return _json_response(
+                    202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+                )
+            if "/turns/" in request.url.path:
+                payload = _turn_payload("done", content)
+                payload["xml_blocks"] = []
+                payload["classification"] = {
+                    "kind": kind,
+                    "handoff_kind": None,
+                    "gate_required": True,
+                    "required_approval": "closure" if kind == "HUMAN_GATE_PO_REVIEW" else "plan",
+                    "gate_label": label,
+                    "verdict": None,
+                    "review_status": None,
+                    "xml_count": 0,
+                }
+                return _json_response(200, payload)
+            return _json_response(500, {"error": "unexpected"})
+
+        return handler
+
+    # Happy: plan and PO review gates keep raw text and instruct idle.
+    for idx, (content, kind, label) in enumerate(
+        (
+            (plan, "HUMAN_GATE_PLAN", "Plan ready for approval"),
+            (po, "HUMAN_GATE_PO_REVIEW", "PO closure approval required"),
+        )
+    ):
+        gated = _run_mock(tmp_path / f"gate-{idx}", _gate_handler(content, kind, label))
+        assert gated["status"] == "REPORT"
+        assert gated["diagnostics"]["code"] == "HUMAN_GATE_REQUIRED"
+        assert gated["relay"]["gate_required"] is True
+        assert gated["relay"]["hands_action"] == "idle_wait_for_brain_chat"
+        assert content in gated["output"]
+        assert idle in gated["output"]
+        assert "withheld" not in gated["output"].lower()
+        assert "Executable Hands XML" not in gated["output"]
+
+    # Boundary: paused and approval-required exports also idle.
+    paused = _export_case(
+        tmp_path / "idle-paused",
+        409,
+        {"error": "relay is paused: operator hold"},
+    )
+    assert paused["diagnostics"]["code"] == "RELAY_PAUSED"
+    assert paused["relay"]["hands_action"] == "idle_wait_for_brain_chat"
+    assert idle in paused["output"]
+
+    refused = _export_case(
+        tmp_path / "idle-approval",
+        409,
+        {"error": "Manager approval required"},
+    )
+    assert refused["diagnostics"]["code"] == "RELAY_APPROVAL_REQUIRED"
+    assert refused["relay"]["hands_action"] == "idle_wait_for_brain_chat"
+    assert idle in refused["output"]
+
+    # Negative: an exported discovery handoff executes and does not idle.
+    discovery = (
+        "<hands_discovery_task>\n"
+        "<context_phase>map</context_phase>\n"
+        "</hands_discovery_task>"
+    )
+
+    def export_ok(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _bound_resolve()
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", discovery))
+        if request.url.path.endswith("/relay/export"):
+            return _json_response(
+                200,
+                {
+                    "ok": True,
+                    "inbox_relpath": "tasks/.relay/inbox/hoff_ok.xml",
+                    "trigger_text": "Execute relay handoff tasks/.relay/inbox/hoff_ok.xml",
+                    "handoff": {"handoff_id": "hoff_ok"},
+                },
+            )
+        return _json_response(500, {"error": "unexpected"})
+
+    exported = _run_mock(tmp_path / "idle-export", export_ok)
+    assert exported["status"] == "XML_EXTRACTED"
+    assert exported["relay"]["hands_action"] == "execute_handoff"
+    assert idle not in exported["output"]

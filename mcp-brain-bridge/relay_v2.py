@@ -1202,15 +1202,42 @@ def run_relay_turn(
                         f"[{err_code}] {err_msg}\n\n"
                         "Executable Hands XML was withheld because the relay session "
                         "is paused. Resume the session in Brain ACP Chat before continuing."
+                        " Stop now and go idle; do not invoke the shell question tool."
                     )
                 else:
                     inline_text = (
                         f"[{err_code}] {err_msg}\n\n"
                         "Executable Hands XML was withheld until Manager approval is "
                         "recorded in Brain ACP Chat."
+                        " Stop now and go idle; do not invoke the shell question tool or relay approvals from the terminal."
                     )
         elif bool(classification.get("gate_required")):
             diag_code = "HUMAN_GATE_REQUIRED"
+            base_relay_meta["gate_required"] = True
+            gate_label = str(
+                classification.get("gate_label") or "Manager action required"
+            ).strip()
+            # Keep raw Brain prose intact and avoid "withheld" / "Executable Hands XML"
+            # so plan/review gates preserve their human-readable contract while
+            # stopping Hands from invoking the shell question tool.
+            idle_notice = (
+                f"[HUMAN_GATE_REQUIRED] {gate_label}. "
+                "Stop now and go idle; do not invoke the shell question tool. "
+                "Wait for the Manager to reply in Brain ACP Chat and deliver the next inbox handoff."
+            )
+            inline_text = (
+                f"{inline_text.rstrip()}\n\n{idle_notice}"
+                if inline_text.strip()
+                else idle_notice
+            )
+
+        # Hands action is derived after export and gate handling so callers can idle without a shell prompt.
+        if final_xml_blocks:
+            base_relay_meta["hands_action"] = "execute_handoff"
+        elif bool(base_relay_meta.get("gate_required")):
+            base_relay_meta["hands_action"] = "idle_wait_for_brain_chat"
+        else:
+            base_relay_meta["hands_action"] = "idle"
 
     raw_bytes = len(raw_output.encode("utf-8"))
     diagnostics = {

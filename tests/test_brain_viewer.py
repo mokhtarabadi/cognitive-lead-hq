@@ -8847,3 +8847,254 @@ def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
     assert ".relay-working-dot" in reduced
     assert "animation: none" in reduced or "animation:none" in reduced
 
+
+def test_closure_provenance_allows_approval_after_blocked_closure_and_blocks_replays(
+    tmp_path: Path,
+) -> None:
+    """A blocked closure must not hide PO review, and authorized closure stays single-use."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from gate_classifier import classify_assistant_message
+    from relay import verify_export_provenance
+
+    closure_xml = (
+        "<hands_implementation_task>\n"
+        "custom_context_commit_and_clean_task tasks/completed/ closed\n"
+        "</hands_implementation_task>"
+    )
+    impl_xml = (
+        "<hands_implementation_task>\n"
+        "<execution_phase>wire</execution_phase>\n"
+        "</hands_implementation_task>"
+    )
+    hotfix_xml = (
+        "VERDICT: QA_REJECTED\n"
+        "<hands_implementation_task>\n"
+        "<execution_phase>hotfix</execution_phase>\n"
+        "</hands_implementation_task>"
+    )
+
+    def _export(client, sid, message_id):
+        return client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": message_id},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+
+    project = _make_bound_project(tmp_path, "closure-b2")
+    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Closure"})
+        sid = created.json()["session"]["session_id"]
+        bound = client.patch(f"/api/sessions/{sid}", json={"project_root": str(project)})
+        assert bound.status_code == 200, bound.text
+        store = app.state.store
+
+        # Happy: Hands approval and a blocked closure do not consume the later Manager approval.
+        store.append_message(
+            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
+        )
+        store.append_message(sid, "user", "Approved for closure", sender="hands")
+        blocked = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        assert _export(client, sid, blocked["message_id"]).status_code == 409
+        store.append_message(sid, "user", "Approved for closure", sender="manager")
+        allowed = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        ok_close = _export(client, sid, allowed["message_id"])
+        assert ok_close.status_code == 200, ok_close.text
+
+        # Negative: replay after an authorized closure stays blocked, even with a second literal.
+        replay = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        assert _export(client, sid, replay["message_id"]).status_code == 409
+        store.append_message(sid, "user", "Approved for closure", sender="manager")
+        replay_after_literal = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        assert _export(client, sid, replay_after_literal["message_id"]).status_code == 409
+
+    # Boundary: repeated blocked closures still allow a later Close task.
+    boundary_root = tmp_path / "boundary"
+    boundary_root.mkdir()
+    boundary_project = _make_bound_project(boundary_root, "closure-boundary")
+    boundary_app, *_rest = _make_test_app(boundary_root)
+    with TestClient(boundary_app, base_url="http://127.0.0.1:8110") as client:
+        _login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Boundary"})
+        sid = created.json()["session"]["session_id"]
+        assert (
+            client.patch(
+                f"/api/sessions/{sid}", json={"project_root": str(boundary_project)}
+            ).status_code
+            == 200
+        )
+        store = boundary_app.state.store
+        store.append_message(
+            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
+        )
+        for _ in range(2):
+            blocked = store.append_message(
+                sid,
+                "assistant",
+                closure_xml,
+                sender="system",
+                gate_state="HANDS_CLOSURE",
+                xml_count=1,
+            )
+            assert _export(client, sid, blocked["message_id"]).status_code == 409
+        store.append_message(sid, "user", "Close task", sender="manager")
+        allowed = store.append_message(
+            sid,
+            "assistant",
+            closure_xml,
+            sender="system",
+            gate_state="HANDS_CLOSURE",
+            xml_count=1,
+        )
+        assert _export(client, sid, allowed["message_id"]).status_code == 200
+
+    # Boundary: synthetic dicts may omit message_id on preceding rows.
+    classification = classify_assistant_message(closure_xml)
+    valid_msgs = [
+        {
+            "role": "assistant",
+            "content": "PO_REVIEW_PENDING",
+            "gate_state": "HUMAN_GATE_PO_REVIEW",
+        },
+        {"role": "user", "sender": "manager", "content": "Approved for closure"},
+        {
+            "message_id": "close-1",
+            "role": "assistant",
+            "content": closure_xml,
+            "gate_state": "HANDS_CLOSURE",
+        },
+    ]
+    ok, reason, approved_by = verify_export_provenance(classification, valid_msgs, "close-1")
+    assert ok is True
+    assert reason is None
+    assert approved_by is None
+    denied_msgs = [
+        {
+            "role": "assistant",
+            "content": "PO_REVIEW_PENDING",
+            "gate_state": "HUMAN_GATE_PO_REVIEW",
+        },
+        {
+            "message_id": "close-2",
+            "role": "assistant",
+            "content": closure_xml,
+            "gate_state": "HANDS_CLOSURE",
+        },
+    ]
+    denied_ok, denied_reason, _denied_by = verify_export_provenance(
+        classification, denied_msgs, "close-2"
+    )
+    assert denied_ok is False
+    assert "PO_REVIEW_PENDING" in (denied_reason or "")
+
+    # Negative: implementation, hotfix, and a self-approving closure each invalidate the old review.
+    negative_cases = (
+        ("impl", impl_xml, "HANDS_IMPLEMENTATION", True, "Approved for closure"),
+        ("hotfix", hotfix_xml, "HANDS_HOTFIX", True, "Approved for closure"),
+        (
+            "self",
+            "PO_REVIEW_PENDING\n" + closure_xml,
+            "HANDS_CLOSURE",
+            False,
+            "Close task",
+        ),
+    )
+    for name, content, gate_state, seed_po, literal in negative_cases:
+        case_root = tmp_path / name
+        case_root.mkdir()
+        case_project = _make_bound_project(case_root, f"closure-{name}")
+        case_app, *_ignored = _make_test_app(case_root)
+        with TestClient(case_app, base_url="http://127.0.0.1:8110") as client:
+            _login_cookie(client)
+            created = client.post("/api/sessions", json={"harness": "agy", "title": name})
+            sid = created.json()["session"]["session_id"]
+            assert (
+                client.patch(
+                    f"/api/sessions/{sid}", json={"project_root": str(case_project)}
+                ).status_code
+                == 200
+            )
+            store = case_app.state.store
+            if seed_po:
+                store.append_message(
+                    sid,
+                    "assistant",
+                    "PO_REVIEW_PENDING",
+                    sender="system",
+                    gate_state="HUMAN_GATE_PO_REVIEW",
+                )
+            store.append_message(
+                sid,
+                "assistant",
+                content,
+                sender="system",
+                gate_state=gate_state,
+                xml_count=1,
+            )
+            store.append_message(sid, "user", literal, sender="manager")
+            nxt = store.append_message(
+                sid,
+                "assistant",
+                closure_xml,
+                sender="system",
+                gate_state="HANDS_CLOSURE",
+                xml_count=1,
+            )
+            assert _export(client, sid, nxt["message_id"]).status_code == 409, name
+
+    # Concurrency: pure provenance checks stay deterministic across threads.
+    valid_classification = classify_assistant_message(closure_xml)
+    replay_msgs = valid_msgs + [
+        {
+            "message_id": "close-replay",
+            "role": "assistant",
+            "content": closure_xml,
+            "gate_state": "HANDS_CLOSURE",
+        }
+    ]
+
+    def _check(kind: str) -> bool:
+        if kind == "valid":
+            ok_flag, _reason, _by = verify_export_provenance(
+                valid_classification, valid_msgs, "close-1"
+            )
+            return ok_flag is True
+        ok_flag, _reason, _by = verify_export_provenance(
+            valid_classification, replay_msgs, "close-replay"
+        )
+        return ok_flag is False
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(_check, ["valid", "replay"] * 8))
+    assert outcomes == [True, True] * 8
+

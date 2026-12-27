@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-27] ADR-026: Split blocked closure XML from the authorized closure boundary
+
+- **Context:** `verify_export_provenance` treated every preceding `HANDS_CLOSURE` as a task boundary. A premature closure export that returned `409` then hid the active `PO_REVIEW_PENDING`, so a later Manager `Approved for closure` could not unlock the legitimate closure XML.
+- **Decision:** Replace the closure boundary scan with a forward state machine in `brain-viewer/relay.py`. An unauthorized `HANDS_CLOSURE` clears only the previous Manager literal and leaves `PO_REVIEW_PENDING` visible. An authorized `HANDS_CLOSURE`, `HANDS_IMPLEMENTATION`, or `HANDS_HOTFIX` resets the review boundary. The public function signature and `store.py` stay unchanged.
+- **Consequences:** A Manager closure approval after a blocked closure can export without a second review. Replay after an authorized closure still fails closed.
+- **Rollback:** Restore the previous `last_boundary_idx` scan in `verify_export_provenance`.
+
+<!-- provenance: tasks/in-progress/517-relay-human-gate-idle-and-closure-provenance.md -->
+
 ## [2026-12-27] ADR-025: Harness-agnostic Hands Working lamp, runtime relay directive, and hidden login guard
 
 - **Context:** Operators could not see whether Hands was still working after a relay delivery. Manual Brain prompts still asked the Manager to copy-paste XML even in assisted or auto sessions. The login accessibility tree still exposed 37 Bootstrap icon `::before` glyphs from the hidden `#viewer-view`, even though HEAD CSS already forced `[hidden] { display: none !important; }`.

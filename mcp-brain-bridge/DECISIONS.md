@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-27] ADR-022: Relay hands_action and human-gate idle footer
+
+- **Context:** Relay turns returned a human-gate report without telling Hands to stop. Callers could still open a shell approval prompt, and the answer would not count as a Brain ACP Chat Manager turn.
+- **Decision:** `run_relay_turn` sets `relay["hands_action"]` to `execute_handoff`, `idle_wait_for_brain_chat`, or `idle`. Paused, approval-required, and export-failed outputs append an idle footer. `HUMAN_GATE_REQUIRED` keeps the raw Brain reply and appends an idle notice that does not use withheld-XML wording.
+- **Consequences:** Relay callers can idle on a gate without a second terminal approval path. Existing plan-gate assertions stay valid because the raw plan text remains in `output`.
+- **Rollback:** Remove `hands_action` and the idle footer sentences from `relay_v2.py`.
+
+<!-- provenance: tasks/in-progress/517-relay-human-gate-idle-and-closure-provenance.md -->
+
 ## [2026-12-27] ADR-021: Fail-soft passive relay friction capture
 
 - **Context:** Relay pauses, timeouts, and ack warnings were visible only in the turn report, so a later retrospective could not reconstruct them from a durable project log.

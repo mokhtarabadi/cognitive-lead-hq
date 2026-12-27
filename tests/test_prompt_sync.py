@@ -1768,3 +1768,37 @@ def test_executor_inbox_pointer_authorizes_relay_qa_review_chaining() -> None:
         assert "only if" in lower or "only when" in lower, path
         assert "brain-viewer" not in text, path
         assert "Task 515" not in text, path
+
+
+def test_executor_relay_mode_forbids_shell_question_tool_on_human_gates():
+    """Relay Mode must idle on human gates and must not call the shell question tool."""
+    copies = [EXECUTOR]
+    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
+    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
+    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
+    scope_guard = (
+        "**Scope guard (direct automatic mode only — NOT relay mode):** This section applies ONLY to direct `automatic` mode without Brain ACP Chat."
+    )
+    for path in copies:
+        text = _read(path)
+        automatic = text.split("### Review-approval relay (automatic mode)", 1)[1].split(
+            "### Review-approval & closure (manual courier mode)", 1
+        )[0]
+        assert scope_guard in automatic, path
+        assert "skip this section completely" in automatic, path
+        assert "NEVER call the shell `question` tool on `PO_REVIEW_PENDING`" in automatic, path
+        relay = text.split('### Relay Mode Protocol (COGNITIVE_MODE=relay / mode: "relay")', 1)[1]
+        assert "Human-Gate Idle Rule" in relay, path
+        for needle in (
+            "HUMAN_GATE_REQUIRED",
+            "RELAY_APPROVAL_REQUIRED",
+            "RELAY_PAUSED",
+            "PO_REVIEW_PENDING",
+        ):
+            assert needle in relay, f"{needle!r} missing from Relay Mode Protocol in {path}"
+        assert "NEVER invoke the shell `question` tool" in relay, path
+        assert "go idle" in relay.lower() or "Hands is now idle" in relay, path
+        assert "Brain ACP Chat" in relay, path
+        assert "brain-viewer" not in text, path
+        assert "render_output" not in text, path
+        assert "Task 517" not in text, path
