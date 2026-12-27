@@ -28,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Task 510 — Prompt and executor upgrades (`v9.105.0`) (2026-12-27):** grounded Phase 1.5 brainstorming now emits the winning Step 3 Markdown Blueprint in the same turn, Step 0.7 and `prompt-refactor` normalize voice-to-text disfluencies, backtracking, and canonical technical tokens, every executor copy enforces always-English replies plus standalone approval-literal bypass, and bounded semantic emoji plus an OpenUI Visual Composition Playbook replace the blanket prose ban while approval and machine-channel guards stay strict. Regenerated both system prompts, 8 stage artifacts, and all 8 harness bundles.
 
+### Fixed
+
+- **Task 513 — Brain viewer httpx unit dependency and graceful SSE shutdown (2026-12-27):** `services/brain-viewer.service` and `docs/brain-viewer.md` now pass `--with 'httpx>=0.27'`. The user unit sets `TimeoutStopSec=10`. Open `/api/events` streams wake on `shutdown_event` and Uvicorn stops with `timeout_graceful_shutdown=5`. The offline cutover snippet uses `set -euo pipefail` and `systemctl --user is-active --quiet` / `is-enabled --quiet` guards. Offline tests cover launch-dependency parity, prompt SSE unsubscribe, and `cogntive:agent` tmux pointer delivery.
+
 ## [9.104.2] - 2026-12-25
 
 ### Added

@@ -331,6 +331,8 @@ def create_app(
     notifier = telegram_notifier or BotApiTelegramNotifier(clock=live_clock)
     active_turns: dict[str, asyncio.Task] = {}
     bg_tasks: set[asyncio.Task] = set()
+    # Lifespan sets this event so open SSE streams exit before Uvicorn's stop timeout.
+    shutdown_event = asyncio.Event()
 
     def _publish_relay_state(sess: dict[str, Any] | None) -> None:
         """Publish the current pause and loop fields for one session."""
@@ -1387,6 +1389,7 @@ def create_app(
         return JSONResponse({"ok": True, "cancelled": cancelled})
 
     async def sse_events(request: Request) -> StreamingResponse | JSONResponse:
+        """Stream authenticated SSE events until logout, revoke, or process shutdown."""
         _principal, auth_err = _require_auth(request, scope="read")
         if auth_err is not None:
             payload = {"error": "unauthorized"}
@@ -1403,6 +1406,7 @@ def create_app(
         queue = hub.subscribe(session_filter)
 
         async def stream():
+            """Yield SSE frames and return as soon as shutdown_event is set."""
             pending_item: tuple[str, dict] | None = None
             try:
                 yield "retry: 2000\n\n"
@@ -1418,21 +1422,38 @@ def create_app(
                             f"data: {json.dumps({'session_id': session_filter, 'commands': initial_cmds})}\n\n"
                         )
                 loop = asyncio.get_running_loop()
-                while True:
+                while not shutdown_event.is_set():
                     if pending_item is not None:
                         event_name, payload = pending_item
                         pending_item = None
                     else:
+                        # Race the hub queue against process shutdown so an idle
+                        # stream does not sit on the 10s ping timeout during stop.
+                        queue_task = asyncio.create_task(queue.get())
+                        shutdown_task = asyncio.create_task(shutdown_event.wait())
+                        done: set[asyncio.Task] = set()
                         try:
-                            event_name, payload = await asyncio.wait_for(
-                                queue.get(), timeout=10.0
+                            done, _pending = await asyncio.wait(
+                                {queue_task, shutdown_task},
+                                timeout=10.0,
+                                return_when=asyncio.FIRST_COMPLETED,
                             )
-                        except asyncio.TimeoutError:
+                        finally:
+                            for task in (queue_task, shutdown_task):
+                                if not task.done():
+                                    task.cancel()
+                            await asyncio.gather(
+                                queue_task, shutdown_task, return_exceptions=True
+                            )
+                        if shutdown_event.is_set():
+                            break
+                        if queue_task not in done:
                             live, live_err = _require_auth(request, scope="read")
                             if live_err is not None or live is None:
                                 break
                             yield "event: ping\ndata: {}\n\n"
                             continue
+                        event_name, payload = queue_task.result()
 
                     # Coalesce rapid same-session chunk/thought bursts within 50ms so high-rate
                     # token streams do not flood the event loop or browser main thread.
@@ -1441,7 +1462,10 @@ def create_app(
                         merged_len = len(merged_parts[0])
                         target_sid = payload.get("session_id")
                         deadline = loop.time() + SSE_COALESCE_WINDOW_S
-                        while merged_len < SSE_COALESCE_MAX_CHARS:
+                        while (
+                            merged_len < SSE_COALESCE_MAX_CHARS
+                            and not shutdown_event.is_set()
+                        ):
                             remaining = deadline - loop.time()
                             if remaining <= 0:
                                 break
@@ -1846,9 +1870,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
+        """Start a clean shutdown event and wake SSE streams before teardown."""
+        shutdown_event.clear()
         try:
             yield
         finally:
+            # Wake every open /api/events stream before cancelling turns or closing the store.
+            shutdown_event.set()
             tasks = list(active_turns.values()) + list(bg_tasks)
             for task in tasks:
                 task.cancel()
@@ -1920,6 +1948,7 @@ def create_app(
     )
     app.state.store = store
     app.state.hub = hub
+    app.state.shutdown_event = shutdown_event
     app.state.acp_bridge = acp_bridge
     app.state.user_store = user_store
     app.state.active_turns = active_turns
@@ -2035,7 +2064,13 @@ def main() -> None:
         users_path=args.users_path,
         secure_cookies=args.secure_cookies,
     )
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        timeout_graceful_shutdown=5,
+    )
 
 
 if __name__ == "__main__":

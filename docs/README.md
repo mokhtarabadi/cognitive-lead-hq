@@ -9,7 +9,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
 - `architecture.md` — Repository topology for Manual, Automatic, and Relay modes and the prompt assembly pipeline.
 - `data_model.md` — Kanban task file schema, session transcripts, brain outputs, goal state, and memory shards.
-- `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
+- `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, `httpx` launch flag, graceful SSE stop, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
 - `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
 - `antigravity.md` — Antigravity as a Hands: plugin contents, native replacements for OpenCode plugins, install steps.
 - `cursor.md` — Cursor / Grok Build as a Hands: plugin bundle, `~/.cursor/` global setup, permissions, `grok` migration path.

@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-27] ADR-022: httpx launch dependency and graceful SSE shutdown
+
+- **Context:** `telegram_notifier.py` imports `httpx`, but the user unit and operator launch command omitted that package, so a restart crash-looped on import. Open `/api/events` streams also blocked on a 10-second ping wait, so systemd reached its default stop timeout and SIGKILLed the process before lifespan cleanup.
+- **Decision:** Add `--with 'httpx>=0.27'` to `services/brain-viewer.service` and `docs/brain-viewer.md`. Set `TimeoutStopSec=10` on the unit and `timeout_graceful_shutdown=5` on Uvicorn. Create `shutdown_event` in `create_app`, expose it on `app.state`, wake every SSE waiter from the first line of lifespan `finally`, and race `queue.get()` against that event so streams unsubscribe without waiting for the ping timeout.
+- **Consequences:** A restarted viewer can import Telegram delivery. Stop exits open SSE streams promptly and stays inside the 10-second unit budget. Offline tests pin dependency parity, prompt SSE unsubscribe, and `cogntive:agent` tmux pointer delivery.
+- **Rollback:** Revert the unit, server shutdown path, operator docs, and the new regression tests.
+
+<!-- provenance: tasks/in-progress/513-brain-viewer-httpx-unit-and-graceful-sse-shutdown.md -->
+
 ## [2026-12-27] ADR-021: SafeTmuxPointerDelivery, Auto-Loop Pause/Spin Guard, and Least-Privilege Telegram Gate Alerts
 
 - **Context:** ADR-020 left Hands XML in a `0600` inbox file and required the operator to paste the trigger pointer. Auto relay loops could keep exporting hotfix XML, and Human-Gate turns had no opt-in operator ping outside the browser.

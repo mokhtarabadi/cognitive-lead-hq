@@ -104,3 +104,12 @@
 - **Rollback:** Remove the new sensor suite and contract assertions, then restore the previous version pins and 16-tool registry.
 
 <!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->
+
+## [2026-12-27] ADR-014: Pin brain-viewer launch-dependency parity and prompt SSE shutdown
+
+- **Context:** The Brain ACP Chat user unit could omit a third-party import such as `httpx`, and open `/api/events` streams could ignore process shutdown until the ping timeout.
+- **Decision:** Add offline tests in `tests/test_brain_viewer_relay_delivery.py` that AST-scan `brain-viewer/*.py` imports against the unit `ExecStart` and docs `uv run` flags, require `TimeoutStopSec=10` and `timeout_graceful_shutdown=5`, reject `2>/dev/null` in the operator guide, assert an open SSE stream finishes within 1.5s after `shutdown_event` with zero hub subscribers, and accept the live `cogntive:agent` tmux pane.
+- **Consequences:** A missing launch dependency, a shutdown hang, or a refused Cursor Hands pane fails offline.
+- **Rollback:** Remove the three regression tests and restore the previous unit, server, and docs launch lines.
+
+<!-- provenance: tasks/in-progress/513-brain-viewer-httpx-unit-and-graceful-sse-shutdown.md -->

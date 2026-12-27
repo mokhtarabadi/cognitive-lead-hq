@@ -5,7 +5,7 @@
 ## Run
 
 ```bash
-uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
+uv run --with 'agent-client-protocol>=0.6,<1.0' --with 'httpx>=0.27' --with 'starlette>=0.40' --with 'uvicorn>=0.30' python brain-viewer/server.py --host 127.0.0.1 --port 8110 --secure-cookies
 ```
 
 Production runs via `services/brain-viewer.service` (user unit). Canonical state lives at `~/.local/state/brain-viewer/acp-chat.sqlite`. When only the legacy `~/.local/state/mcp-brain-viewer/acp-chat.sqlite` exists, `_default_db_path()` falls back to it automatically without dropping uncheckpointed WAL history.
@@ -13,8 +13,13 @@ Production runs via `services/brain-viewer.service` (user unit). Canonical state
 Offline host cutover for existing installations:
 
 ```bash
-systemctl --user stop mcp-brain-viewer.service 2>/dev/null || true
-systemctl --user disable mcp-brain-viewer.service 2>/dev/null || true
+set -euo pipefail
+if systemctl --user is-active --quiet mcp-brain-viewer.service; then
+  systemctl --user stop mcp-brain-viewer.service
+fi
+if systemctl --user is-enabled --quiet mcp-brain-viewer.service; then
+  systemctl --user disable mcp-brain-viewer.service
+fi
 rm -f ~/.config/systemd/user/mcp-brain-viewer.service
 mkdir -p ~/.local/state
 mv ~/.local/state/mcp-brain-viewer ~/.local/state/brain-viewer

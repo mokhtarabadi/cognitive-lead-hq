@@ -1379,3 +1379,151 @@ def test_node_viewer_js_v19_pause_driver_window_and_sse() -> None:
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
     assert "VIEWER_V19_OK" in res.stdout
+
+
+def test_brain_viewer_service_unit_and_docs_cover_all_third_party_imports() -> None:
+    """Fail if the user unit or operator docs omit a third-party launch dependency."""
+    import ast
+
+    viewer_files = sorted(VIEWER_DIR.glob("*.py"))
+    local_stems = {path.stem for path in viewer_files}
+    imported_roots: set[str] = set()
+    for path in viewer_files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported_roots.add(alias.name.split(".", 1)[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported_roots.add(node.module.split(".", 1)[0])
+
+    third_party = sorted(
+        name
+        for name in imported_roots
+        if name not in sys.stdlib_module_names and name not in local_stems
+    )
+    dist_map = {
+        "acp": "agent-client-protocol",
+        "httpx": "httpx",
+        "starlette": "starlette",
+        "uvicorn": "uvicorn",
+    }
+    unmapped = [name for name in third_party if name not in dist_map]
+    assert not unmapped, f"unmapped third-party imports: {unmapped}"
+    required = [dist_map[name] for name in third_party]
+
+    unit_text = (ROOT / "services" / "brain-viewer.service").read_text(encoding="utf-8")
+    docs_text = (ROOT / "docs" / "brain-viewer.md").read_text(encoding="utf-8")
+    exec_start = next(
+        line for line in unit_text.splitlines() if line.startswith("ExecStart=")
+    )
+    uv_run = next(line for line in docs_text.splitlines() if line.startswith("uv run "))
+    for pkg in required:
+        needle = f"--with '{pkg}"
+        assert needle in exec_start, f"{pkg} missing from unit ExecStart"
+        assert needle in uv_run, f"{pkg} missing from docs uv run command"
+
+    assert "TimeoutStopSec=10" in unit_text
+    server_text = (VIEWER_DIR / "server.py").read_text(encoding="utf-8")
+    assert "timeout_graceful_shutdown=5" in server_text
+    assert "2>/dev/null" not in docs_text
+
+
+def test_sse_events_exits_promptly_and_unsubscribes_on_shutdown_event(
+    tmp_path: Path,
+) -> None:
+    """Open SSE streams must finish within 1.5s after shutdown_event is set."""
+    import httpx
+    import test_brain_viewer as viewer_tests
+
+    viewer_tests._load_viewer_modules()
+    users_path = viewer_tests._write_users(tmp_path)
+    from server import create_app
+
+    app = create_app(db_path=tmp_path / "chat.sqlite", users_path=users_path)
+    assert isinstance(app.state.shutdown_event, asyncio.Event)
+
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login",
+                    json={"username": "admin", "password": "secret-pass"},
+                )
+                assert login.status_code == 200, login.text
+                created = await client.post(
+                    "/api/tokens",
+                    json={"label": "sse-read", "scopes": ["read"]},
+                    headers={"X-Requested-With": "brain-viewer"},
+                )
+                assert created.status_code == 201, created.text
+                token = created.json()["token"]
+
+                async def _consume() -> str:
+                    chunks: list[str] = []
+                    async with client.stream(
+                        "GET",
+                        "/api/events",
+                        headers={"Authorization": f"Bearer {token}"},
+                    ) as response:
+                        assert response.status_code == 200, response.text
+                        async for piece in response.aiter_text():
+                            chunks.append(piece)
+                    return "".join(chunks)
+
+                # httpx ASGITransport buffers the body until the generator ends,
+                # so the initial frames cannot be read before shutdown is armed.
+                consume_task = asyncio.create_task(_consume())
+                deadline = asyncio.get_running_loop().time() + 1.0
+                while app.state.hub.subscriber_count() < 1:
+                    if consume_task.done():
+                        await consume_task
+                        raise AssertionError("SSE stream ended before subscribe")
+                    if asyncio.get_running_loop().time() > deadline:
+                        consume_task.cancel()
+                        raise AssertionError("SSE stream did not subscribe")
+                    await asyncio.sleep(0)
+                app.state.shutdown_event.set()
+                body = await asyncio.wait_for(consume_task, timeout=1.5)
+                assert "retry: 2000" in body
+                assert "event: ping" in body
+                assert app.state.hub.subscriber_count() == 0
+
+    asyncio.run(_run())
+
+
+def test_safe_tmux_pointer_delivery_accepts_cogntive_agent_pane(tmp_path: Path) -> None:
+    """Live Cursor Hands topology cogntive:agent must accept a one-line pointer."""
+    from tmux_delivery import SafeTmuxPointerDelivery
+
+    root = _project(tmp_path)
+    tmux = FakeTmux()
+    tmux.panes = [
+        {
+            "session": "cogntive",
+            "window": "agent",
+            "pane_id": "%3",
+            "command": "agent",
+            "cwd": str(root.resolve()),
+        }
+    ]
+    adapter = SafeTmuxPointerDelivery(
+        tmux_runner=tmux, which_fn=lambda _name: "/usr/bin/cursor-agent"
+    )
+    delivered = _deliver(
+        adapter,
+        root,
+        tmux_session="cogntive",
+        tmux_window="agent",
+        hands_cli="cursor-hands",
+        auto_spawn=False,
+    )
+    assert delivered["delivery_mode"] == "tmux"
+    assert delivered["tmux_delivered"] is True
+    assert delivered["tmux_target"] == "cogntive:agent (%3)"
+    joined = " ".join(" ".join(call) for call in tmux.calls)
+    assert "<hands_implementation_task>" not in joined
+    assert IMPL_XML not in joined
