@@ -3497,15 +3497,17 @@ def test_graph_precision_full_scan_vocab_dfs_rationale_noise():
 
 
 def test_graph_tool_registry_has_no_helper_leak():
-    """Only the 16 intended MCP tools register; plain helpers never expose."""
+    """Only the 19 intended MCP tools register; plain helpers never expose."""
     mod = _load_context_server_hardening()
     names = sorted(mod.mcp._tool_manager._tools.keys())
     assert names == [
         "build_graph",
+        "build_retrospective_digest",
         "bundle_tasks",
         "commit_and_clean_task",
         "create_tree_report",
         "explain_node",
+        "export_hq_sensor_issue",
         "extract_signatures",
         "get_directory_tree",
         "god_nodes",
@@ -3513,6 +3515,7 @@ def test_graph_tool_registry_has_no_helper_leak():
         "qa_transition",
         "query_graph",
         "read_source_files",
+        "record_friction_event",
         "shortest_path",
         "stage_and_inject_diff",
         "sync_task_times",

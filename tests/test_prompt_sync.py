@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.105.0"
+    assert shipped == "9.106.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -491,9 +491,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_105_0():
+def test_shipped_prompt_version_is_9_106_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.105.0" in prompt
+    assert "9.106.0" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -848,7 +848,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.105.0</system_version>" in manual
+    assert "<system_version>9.106.0</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1708,3 +1708,36 @@ def test_tri_mode_relay_documented_across_agents_skills_and_docs():
     bridge_doc = _read(REPO / "docs" / "brain-bridge.md")
     assert "RELAY_PAUSED" in bridge_doc
     assert "Handoff-ID:" in bridge_doc
+
+
+def test_self_improvement_sensor_and_workspace_body_file_contract():
+    """Passive sensor logs, digest/export tools, and workspace body-file must ship together."""
+    fragment_01 = _read(FRAGMENT_01)
+    fragment_21 = _read(REPO / "prompts" / "fragments" / "21-self_improvement_protocol.md")
+    shipped = _read(SHIPPED)
+    manual = _read(REPO / "system-prompt.manual.md")
+    for text in (fragment_01, shipped, manual):
+        assert "<system_version>9.106.0</system_version>" in text
+    for text in (fragment_21, shipped, manual):
+        assert "tasks/.sessions/friction-sensors.jsonl" in text
+        assert "tasks/.sessions/hq-sensor-exports.jsonl" in text
+        assert "build_retrospective_digest" in text
+        assert "export_hq_sensor_issue" in text
+        assert "/tmp/hq-sensor-issue.md" not in text
+
+    copies = [EXECUTOR]
+    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
+    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
+    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
+    for path in copies:
+        text = _read(path)
+        assert "build_retrospective_digest" in text, path
+        assert "export_hq_sensor_issue" in text, path
+        assert "brain-viewer" not in text, path
+        assert "render_output" not in text, path
+        assert "Task 512" not in text, path
+
+    archive = _read(
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "04-archive.md"
+    )
+    assert "build_retrospective_digest" in archive

@@ -97,3 +97,12 @@
 - **Rollback:** Restore the dual-mode sentences and the previous `find ... | grep` ID command, then rebuild harness skill copies.
 
 <!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->
+
+## [2026-12-27] ADR-013: Opt-in retrospective digest in the archive template
+
+- **Context:** Milestone archive runs had no portable reminder that a retrospective digest exists, and an unguarded export would violate Manager approval.
+- **Decision:** After Memory Validation, archive Step 6b may offer `build_retrospective_digest` only if the Manager asks for a retrospective. The template never modifies files or calls `export_hq_sensor_issue` with `dry_run=False` without explicit Manager approval. No HQ repository slug and no harness literals are added. The skill count stays 27.
+- **Consequences:** Downstream archive runs can surface a read-only digest without creating a 28th skill or filing issues autonomously.
+- **Rollback:** Remove Step 6b from `skill-templates/kanban-lifecycle/templates/04-archive.md` and rebuild harness skill copies.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->

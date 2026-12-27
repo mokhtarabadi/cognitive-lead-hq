@@ -169,6 +169,7 @@ from gitops import (
 from bundle import (
     _build_meta_content,
 )
+import friction_sensor
 
 
 mcp = FastMCP("CustomContext", host="127.0.0.1", port=8102)
@@ -1799,6 +1800,10 @@ def qa_transition(
                 recovered = backfill_started_from_git(workspace_root, dest)
                 if recovered:
                     stamp_task_header(dest, "Started", recovered)
+            # Capture a prior QA submission before the write-once stamp runs.
+            already_submitted = bool(
+                re.search(r"^\s*\*\*Submitted:\*\*", new_content_header, re.MULTILINE)
+            )
             stamp_task_header(dest, "Submitted")
         except Exception as e:
             return f"❌ Error writing header update to {dest}: {e}"
@@ -1849,6 +1854,22 @@ def qa_transition(
             dest.write_text(new_content_final, encoding="utf-8")
         except Exception as e:
             return f"❌ Error writing diff injection to {dest}: {e}"
+        # Fail-soft passive sensor: a re-entry into QA must never fail the transition.
+        if already_submitted:
+            try:
+                tid_match = re.match(r"^(\d+)-", task_name)
+                tid = tid_match.group(1) if tid_match else ""
+                friction_sensor.record_friction_event_data(
+                    workspace_root,
+                    category="rework_bounce",
+                    summary=f"Task {tid} re-entered QA after prior submission",
+                    evidence_ref=f"{expected_header}:1",
+                    task_id=tid,
+                    severity="med",
+                    source="qa_transition",
+                )
+            except Exception:
+                pass
         # Re-stage the task file after injection so final QA state is staged (header + diff)
         try:
             subprocess.run(
@@ -1962,6 +1983,14 @@ def commit_and_clean_task(
         )
         commit_hash = hash_proc.stdout.strip()
 
+        # Passive friction scan is fail-soft and must run before the raw diff is replaced.
+        try:
+            friction_sensor.scan_task_execution_log_for_friction(
+                Path(repo), path, source="commit_and_clean_task"
+            )
+        except Exception:
+            pass
+
         # 3. Read task file and replace raw diff with the hash reference
         if path.is_file():
             with open(path, "r", encoding="utf-8") as f:
@@ -2006,6 +2035,100 @@ def commit_and_clean_task(
         return f"❌ Git Error: {e.stderr}"
     except Exception as e:
         return f"❌ Error: {str(e)}"
+
+
+@_project_tool
+def record_friction_event(
+    category: str,
+    summary: str,
+    evidence_ref: str = "",
+    task_id: str = "",
+    severity: str = "med",
+    source: str = "hands",
+    details: dict | None = None,
+    project_root: str | None = None,
+) -> str:
+    """Record one scrubbed friction event under tasks/.sessions for the calling agent."""
+    try:
+        root = _explicit_project_root(project_root, "record_friction_event")
+        record = friction_sensor.record_friction_event_data(
+            root,
+            category=category,
+            summary=summary,
+            evidence_ref=evidence_ref,
+            task_id=task_id,
+            severity=severity,
+            source=source,
+            details=details,
+        )
+        return (
+            f"Recorded friction event {record['event_id']} "
+            f"with fingerprint {record['fingerprint']} at {record['ts']}."
+        )
+    except Exception as exc:
+        return f"Error recording friction event: {exc}"
+
+
+@_project_tool
+def build_retrospective_digest(
+    window_tasks: int = 7,
+    include_changelog: bool = True,
+    project_root: str | None = None,
+) -> str:
+    """Build a read-only retrospective digest for the calling agent. Does not modify prompts."""
+    try:
+        root = _explicit_project_root(project_root, "build_retrospective_digest")
+        digest = friction_sensor.build_retrospective_digest_data(
+            root,
+            window_tasks=window_tasks,
+            include_changelog=include_changelog,
+        )
+        return friction_sensor.format_retrospective_digest(digest)
+    except Exception as exc:
+        return f"Error building retrospective digest: {exc}"
+
+
+@_project_tool
+def export_hq_sensor_issue(
+    hq_repo: str = "",
+    downstream_project: str = "",
+    retrospective_id: str = "",
+    evidence_ref: str = "",
+    short_finding: str = "",
+    session_window: str = "",
+    downstream_version: str = "",
+    refinement_sketch: str = "",
+    expected_impact: str = "",
+    risk_level: str = "Med",
+    manager_approved: bool = False,
+    approval_timestamp: str = "",
+    duplicate_check_confirmed: bool = False,
+    dry_run: bool = True,
+    project_root: str | None = None,
+) -> str:
+    """Preview or export one Manager-gated HQ sensor issue. Defaults to dry_run."""
+    try:
+        root = _explicit_project_root(project_root, "export_hq_sensor_issue")
+        result = friction_sensor.export_hq_sensor_issue_data(
+            root,
+            hq_repo=hq_repo,
+            downstream_project=downstream_project,
+            retrospective_id=retrospective_id,
+            evidence_ref=evidence_ref,
+            short_finding=short_finding,
+            session_window=session_window,
+            downstream_version=downstream_version,
+            refinement_sketch=refinement_sketch,
+            expected_impact=expected_impact,
+            risk_level=risk_level,
+            manager_approved=manager_approved,
+            approval_timestamp=approval_timestamp,
+            duplicate_check_confirmed=duplicate_check_confirmed,
+            dry_run=dry_run,
+        )
+        return friction_sensor.format_export_result(result)
+    except Exception as exc:
+        return f"Error exporting HQ sensor issue: {exc}"
 
 
 # --- bundle_tasks helpers (module-level so tests can import them directly;

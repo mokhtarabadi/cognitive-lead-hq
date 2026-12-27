@@ -17,6 +17,7 @@ Project-agnostic skill template catalog: source of truth copied into `.opencode/
 - Portable-core split is test-enforced for versioning and Brain orchestration: harness identifiers and HQ repository paths belong only in the labeled optional profile or deployed-contract wording.
 - Tri-mode awareness: `code-search`, task generation, the governance audit, and `brain-orchestration` branch on `.opencode/cognitive-mode.json`. Manual mode returns a saved report path and fenced QA/review prompts to the Manager; automatic or relay mode feeds `brain_turn(context_paths=[...])`. Manual-mode locks stay intact.
 - Kanban ID discovery uses basename-anchored `find ... -exec basename {} \;` so directory names cannot mint false numeric IDs.
+- Archive template Step 6b may offer `build_retrospective_digest` only when the Manager asks for a retrospective, and never exports an HQ issue without explicit Manager approval. The portable catalog stays at 27 skills.
 - `prompt-refactor` emits a private-deliberation `<justification>` block and never the banned reasoning-extraction tag.
 - `prompt-refactor` also normalizes voice-to-text and mixed-language input before translation: strip disfluencies, resolve backtracking, restore canonical English technical tokens, stay always-English, and keep HQ repository paths out of the portable template. Standalone English approval literals bypass refactoring unmodified.
 - `openui` stays under the 23,000-byte Antigravity ceiling, keeps the HQ Chat Boundary, and documents a Visual Composition Playbook for on-demand chat previews only.

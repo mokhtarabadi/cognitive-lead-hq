@@ -2,11 +2,12 @@
 
 ## Duties
 
-Custom-context MCP daemon: directory trees, source reads, signature extraction, lite knowledge-graph (build/query/explain/path/god-nodes/stats with versioned graph.json), diff staging/injection (`stage_and_inject_diff`), task commit/clean, and meta-task bundling (`bundle_tasks`).
+Custom-context MCP daemon: directory trees, source reads, signature extraction, lite knowledge-graph (build/query/explain/path/god-nodes/stats with versioned graph.json), diff staging/injection (`stage_and_inject_diff`), task commit/clean, meta-task bundling (`bundle_tasks`), passive friction recording, retrospective digest, and Manager-gated HQ issue export.
 
 ## Files
 
-- `server.py` — Entrypoint: FastMCP app, fallback framework, the 16 tool defs, `__main__`; re-exports every helper (test/shim surface).
+- `server.py` — Entrypoint: FastMCP app, fallback framework, the 19 tool defs, `__main__`; re-exports every helper (test/shim surface).
+- `friction_sensor.py` — Stdlib-only passive friction log, retrospective digest, and Manager-gated HQ exporter. Tools: `record_friction_event`, `build_retrospective_digest`, `export_hq_sensor_issue`.
 - `fsutil.py` — Gitignore filtering, trees, source reads, report writes.
 - `signatures.py` — Tree-sitter signature extraction with regex fallback.
 - `graph.py` — Knowledge-graph constants, parsers, build and query primitives.
@@ -18,6 +19,7 @@ Custom-context MCP daemon: directory trees, source reads, signature extraction, 
 ## Key Risks & Invariants
 
 - ZAC enforcement point: staging goes through `stage_and_inject_diff`; never `git commit` directly.
+- Friction sensor: events append to `tasks/.sessions/friction-sensors.jsonl` with mode `0600` and symlink refusal. Secrets are redacted. Digest findings cap at 7. HQ export requires an explicit `hq_repo` or `CL_HQ_REPO`, `file:line` evidence, Manager approval, duplicate confirmation, workspace `--body-file`, at most 2 issues per retrospective, and at most 1 exporting batch per rolling 7-day UTC window. `qa_transition` and `commit_and_clean_task` record friction fail-soft and never fail the parent operation.
 - Path confinement: all scans stay inside project root; vendor dirs excluded.
 - Bundle lifecycle (META + supersede/archive) is the only writer of `tasks/archive/` moves.
 - Graph lite: deterministic build with a stdlib regex path and an opt-in tree-sitter AST path (files + symbols, contains/imports EXTRACTED, references INFERRED); caps files 600 / docs 600 / nodes 12000, all overridable per build; reports under `context-reports/` (gitignored).

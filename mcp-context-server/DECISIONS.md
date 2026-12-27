@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-context-server
 
+## [2026-12-27] ADR-024: Passive friction sensor, retrospective digest, and Manager-gated HQ exporter
+
+- **Context:** Retrospective review previously depended on manual scanning of closed tasks and changelog lines. Downstream projects also needed a gated path to export systemic findings without hardcoding an HQ repository slug or writing issue bodies through inline `--body`.
+- **Decision:** Add stdlib-only `friction_sensor.py` and three `CustomContext` tools: `record_friction_event`, `build_retrospective_digest`, and `export_hq_sensor_issue`. Store JSONL under `tasks/.sessions/` with `0600` files, `O_NOFOLLOW`, and symlink refusal. Redact secrets, fingerprint findings, cap digests at 7, and require Manager approval, duplicate confirmation, workspace `--body-file`, a 2-issue retrospective cap, and a rolling 7-day UTC batch cap. Wire fail-soft hooks in `qa_transition` and `commit_and_clean_task`. The module never hardcodes an HQ repository slug.
+- **Consequences:** Agents can record and digest friction without interrupting QA or closure. Export stays dry-run by default and fails closed without approval, evidence citation, or a valid target repository.
+- **Rollback:** Remove `friction_sensor.py`, the three tools, and the two fail-soft hooks, then restore the previous 16-tool registry pin.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->
+
 ## [2026-12-19] ADR-023: Non-comment seed priority in query_graph and .mts/.cts AST parity
 
 - **Context:** Live `query_graph` dogfooding on `mcp-context-server/` surfaced verbose Python comments indexed as `sym:` nodes (`contains[INFERRED]`) ahead of real code symbols (`build_graph`, `query_graph`, `explain_node`, `god_nodes`) because `_rank_graph_nodes` weighted every `sym:` node identically (`3`) and `_render_query_graph_result` fed comment nodes directly into the `fastembed` + `rrf_fuse` top-30 pool. Additionally, `_AST_LANG_IDS` in `graph.py` omitted TypeScript `.mts` and `.cts` extensions.

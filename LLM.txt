@@ -949,7 +949,7 @@ rm -rf /tmp/cognitive-lead-hq
 
 ## 9. Customize the Manager Profile
 
-Copies of `system-prompt.md` and `system-prompt.manual.md` have been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) uses the manual artifact; `automatic` or `relay` (`COGNITIVE_MODE=automatic|relay`) re-enables the Brain Bridge. The current `AGENTS.md` / `<system_version>` `9.105.0` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
+Copies of `system-prompt.md` and `system-prompt.manual.md` have been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) uses the manual artifact; `automatic` or `relay` (`COGNITIVE_MODE=automatic|relay`) re-enables the Brain Bridge. The current `AGENTS.md` / `<system_version>` `9.106.0` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
 
 **Instruction for AI:** If you are setting this up for a new user, advise them to add a `## Manager Notes` section to their project's `AGENTS.md` with their identity, background, technical skills, and leadership goals. The system prompt handles HOW the AI works; the project's AGENTS.md handles WHO it works for.
 
@@ -1296,6 +1296,7 @@ diff -q "$REPO_ROOT/system-prompt.manual.md" ~/.config/opencode/system-prompt.ma
 diff -q "$REPO_ROOT/agents/cognitive-executor.md" ~/.config/opencode/agents/cognitive-executor.md
 diff -q "$REPO_ROOT/agents/cognitive-discovery.md" ~/.config/opencode/agents/cognitive-discovery.md
 diff -q "$REPO_ROOT/mcp-brain-bridge/relay_v2.py" ~/.config/opencode/mcp-brain-bridge/relay_v2.py
+diff -q "$REPO_ROOT/mcp-context-server/friction_sensor.py" ~/.config/opencode/mcp-context-server/friction_sensor.py
 diff -rq "$REPO_ROOT/build/stage-prompts" ~/.config/opencode/build/stage-prompts
 test "$(ls -1d ~/.config/opencode/skills/*/ | wc -l)" -eq 27
 test "$(ls ~/.config/opencode/agents/*.md | wc -l)" -eq 2

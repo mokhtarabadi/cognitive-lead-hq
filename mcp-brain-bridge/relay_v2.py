@@ -262,6 +262,75 @@ def _redact_secret(text: str, secret: Optional[str]) -> str:
     return text.replace(secret, "[REDACTED_TOKEN]")
 
 
+def _record_passive_relay_friction(
+    project_root: Optional[Path],
+    *,
+    category: str,
+    summary: str,
+    task_id: Optional[str] = None,
+    token: Optional[str] = None,
+    gmtime_fn: Callable[[], time.struct_time] = time.gmtime,
+) -> None:
+    """Append one fail-soft relay friction event under tasks/.sessions.
+
+    Never raises. Refuses symlink escapes, writes the JSONL log with
+    ``O_NOFOLLOW`` and mode ``0600``, and redacts the relay Bearer token
+    from the stored summary before fingerprinting.
+    """
+    try:
+        if project_root is None:
+            return
+        root = Path(project_root).resolve()
+        tasks_dir = root / "tasks"
+        sessions_dir = tasks_dir / ".sessions"
+        log_path = sessions_dir / "friction-sensors.jsonl"
+        # Refuse any symlink in the sensor path before creating or opening files.
+        for candidate in (tasks_dir, sessions_dir, log_path):
+            if candidate.is_symlink():
+                return
+        if not tasks_dir.is_dir():
+            return
+        sessions_dir.mkdir(mode=0o700, exist_ok=True)
+        for candidate in (tasks_dir, sessions_dir, log_path):
+            if candidate.is_symlink():
+                return
+        sessions_dir.resolve().relative_to(root)
+        cleaned = _redact_secret(str(summary or ""), token)
+        cleaned = " ".join(cleaned.split())[:280]
+        if not cleaned:
+            return
+        clean_task = re.sub(r"[^0-9]", "", str(task_id or ""))[:12]
+        digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:12]
+        record = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", gmtime_fn()),
+            "event_id": f"fric_{digest}",
+            "category": str(category or "workflow_friction"),
+            "severity": "high" if category in {"relay_pause", "relay_timeout"} else "med",
+            "source": "relay_v2",
+            "task_id": clean_task,
+            "evidence_ref": "",
+            "summary": cleaned,
+            "fingerprint": f"fp_{digest}",
+            "details": {},
+        }
+        payload = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        fd = os.open(str(log_path), flags, 0o600)
+        try:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+            view = memoryview(payload)
+            written = 0
+            while written < len(view):
+                written += os.write(fd, view[written:])
+        finally:
+            os.close(fd)
+    except Exception:
+        return
+
+
 # Strict line-anchored handoff pointer header echoed by Hands on follow-up turns.
 _HANDOFF_ID_RE = re.compile(
     r"(?mi)^[ \t]*Handoff-ID:[ \t]*(hoff_[A-Za-z0-9_-]{1,64})[ \t]*$"
@@ -974,11 +1043,27 @@ def run_relay_turn(
                     else "Relay ack returned an empty response"
                 )
                 base_relay_meta["ack_warning"] = _redact_secret(str(ack_msg), config.token)
+                _record_passive_relay_friction(
+                    effective_root,
+                    category="ack_warning",
+                    summary=base_relay_meta["ack_warning"],
+                    task_id=getattr(pre, "task_id", None),
+                    token=config.token,
+                    gmtime_fn=gmtime_fn,
+                )
             else:
                 base_relay_meta["ack_ok"] = True
                 if ack_data.get("spin_detected") or ack_data.get("relay_paused"):
                     base_relay_meta["spin_detected"] = bool(ack_data.get("spin_detected"))
                     base_relay_meta["relay_paused"] = True
+                    _record_passive_relay_friction(
+                        effective_root,
+                        category="relay_pause",
+                        summary=str(ack_data.get("reason") or "Relay session paused on ack"),
+                        task_id=getattr(pre, "task_id", None),
+                        token=config.token,
+                        gmtime_fn=gmtime_fn,
+                    )
                     return _error_report(
                         code="RELAY_PAUSED",
                         message=str(
@@ -1016,6 +1101,15 @@ def run_relay_turn(
         turn_data, wait_err = client.wait_for_turn(session_id, turn_id)
         if wait_err is not None or not turn_data:
             code, msg = wait_err or ("RELAY_TIMEOUT", "Turn did not complete")
+            if code == "RELAY_TIMEOUT":
+                _record_passive_relay_friction(
+                    effective_root,
+                    category="relay_timeout",
+                    summary=msg,
+                    task_id=getattr(pre, "task_id", None),
+                    token=config.token,
+                    gmtime_fn=gmtime_fn,
+                )
             return _error_report(
                 code=code,
                 message=msg,
@@ -1096,6 +1190,14 @@ def run_relay_turn(
                 base_relay_meta["gate_required"] = True
                 base_relay_meta["gate_label"] = err_msg
                 if err_code == "RELAY_PAUSED":
+                    _record_passive_relay_friction(
+                        effective_root,
+                        category="relay_pause",
+                        summary=err_msg,
+                        task_id=getattr(pre, "task_id", None),
+                        token=config.token,
+                        gmtime_fn=gmtime_fn,
+                    )
                     inline_text = (
                         f"[{err_code}] {err_msg}\n\n"
                         "Executable Hands XML was withheld because the relay session "

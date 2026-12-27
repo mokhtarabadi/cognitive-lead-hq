@@ -935,10 +935,11 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     assert u4_u5.count('[ -d "$skill_dir" ] || continue') >= 3
 
 
-def test_llm_txt_synced_for_v9_105_0_and_tri_mode_relay_cutover() -> None:
-    """LLM.txt must cite 9.105.0 and document relay token, mode, and drift checks."""
+def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
+    """LLM.txt must cite 9.106.0 and document relay token, mode, and drift checks."""
     text = (REPO / "LLM.txt").read_text(encoding="utf-8")
-    assert "9.105.0" in text
+    assert "9.106.0" in text
+    assert "9.105.0" not in text
     assert "9.104.2" not in text
     assert "relay_v2.py" in text
     assert "brain-viewer-relay.token" in text
@@ -951,3 +952,4 @@ def test_llm_txt_synced_for_v9_105_0_and_tri_mode_relay_cutover() -> None:
     u8_section = upgrade_section.split("### U8.", 1)[1]
     assert "scripts/web-shell-reconnect.js" in u3_section
     assert "relay_v2.py" in u8_section
+    assert "friction_sensor.py" in u8_section

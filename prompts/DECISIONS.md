@@ -38,3 +38,12 @@
 - **Rollback:** Restore the previous fragment, executor, skill, and conventions sources, regenerate prompts and harnesses at `9.104.2`, and re-run the sync checks.
 
 <!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->
+
+## [2026-12-27] ADR-006: Passive friction scan and workspace HQ export (`v9.106.0`)
+
+- **Context:** The self-improvement protocol scanned closed tasks and changelog lines only, and the HQ export recipe wrote `--body-file` under `/tmp`.
+- **Decision:** Bump `<system_version>` to `9.106.0`. Add the passive friction log and opt-in `build_retrospective_digest` to the evidence scan, keep the single governed HQ slug in fragment 21, state the 2-per-retrospective and rolling 7-day UTC caps against `tasks/.sessions/hq-sensor-exports.jsonl`, and replace the `/tmp` body file with a workspace path under `tasks/.sessions/`. `export_hq_sensor_issue` automates dry-run, dedup, caps, approval gates, and cleanup.
+- **Consequences:** Retrospectives can use durable sensor signals, and HQ export stays inside the workspace with Manager gates intact.
+- **Rollback:** Restore fragment 21 and `01-system_version.md` to `9.105.0`, then regenerate prompts and harnesses.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->

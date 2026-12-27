@@ -1,3 +1,14 @@
+## Retrospective Digest Trigger Without Autonomous Export
+
+Date: 2026-12-27
+Status: accepted
+Context: Self-improvement previously depended on manual evidence scanning, and an executor that exported HQ issues without a Manager gate could file unapproved findings.
+Decision: On `reflect`, `self-improve`, or `run retrospective`, the executor calls `build_retrospective_digest` with `project_root`, presents the read-only digest, and never calls `export_hq_sensor_issue` with `dry_run=False` until the Manager approves that finding row and confirms the duplicate check. The target repository slug is passed at runtime and is never hardcoded in `agents/cognitive-executor.md`.
+Consequences: Every generated executor copy routes retrospective requests through the digest tool and keeps export behind an explicit Manager gate.
+Rollback: Remove the retrospective trigger bullet from `agents/cognitive-executor.md` and regenerate harness copies.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->
+
 ## Always-English Hard Gate and Bounded Semantic Status Icons
 
 Date: 2026-12-27

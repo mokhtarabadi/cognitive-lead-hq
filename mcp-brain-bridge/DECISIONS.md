@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-27] ADR-021: Fail-soft passive relay friction capture
+
+- **Context:** Relay pauses, timeouts, and ack warnings were visible only in the turn report, so a later retrospective could not reconstruct them from a durable project log.
+- **Decision:** Add `_record_passive_relay_friction` in `relay_v2.py`. It writes one redacted JSONL event to `tasks/.sessions/friction-sensors.jsonl` for ack warnings, spin or pause acks, `RELAY_TIMEOUT`, and paused export. The helper refuses symlink paths, uses `O_NOFOLLOW` and mode `0600`, and swallows every exception so a sensor failure never breaks a relay turn.
+- **Consequences:** Relay friction becomes digestible later without coupling the bridge to the context-server module or changing relay status codes.
+- **Rollback:** Remove `_record_passive_relay_friction` and its four call sites. Relay behavior otherwise stays unchanged.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->
+
 ## [2026-12-27] ADR-020: Relay pause classification and Handoff-ID ack spin guard
 
 - **Context:** Relay export `409` responses always mapped to `RELAY_APPROVAL_REQUIRED`, so a paused session looked like a missing Manager approval. Follow-up Hands turns also had no client hook for `/relay/ack`, so the viewer spin guard never saw the staged diff hash.

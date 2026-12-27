@@ -1,1 +1,1 @@
-<system_version>9.105.0</system_version>
+<system_version>9.106.0</system_version>

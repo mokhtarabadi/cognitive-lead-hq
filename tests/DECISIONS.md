@@ -95,3 +95,12 @@
 - **Rollback:** Remove the new test functions and restore the previous dual-mode assertions.
 
 <!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->
+
+## [2026-12-27] ADR-013: Pin friction sensor, 19-tool registry, and 9.106.0 version contracts
+
+- **Context:** The new sensor, digest, and export tools plus the version bump could drift from prompt fragments, executor copies, and the install runbook without a blocking offline gate.
+- **Decision:** Add `tests/test_friction_sensor.py` for the 4-category sensor matrix and fail-soft hooks. Pin the CustomContext registry at 19 tools. Update live version assertions to `9.106.0`. Add a prompt-sync contract for friction logs, digest/export tools, workspace `--body-file`, and forbidden executor tokens. Keep the single-governed HQ slug scan outside fragment 21.
+- **Consequences:** A regression that leaks the HQ slug into consumer modules, restores `/tmp` body files, or ships a stale version pin fails offline.
+- **Rollback:** Remove the new sensor suite and contract assertions, then restore the previous version pins and 16-tool registry.
+
+<!-- provenance: tasks/in-progress/512-passive-friction-sensor-and-hq-exporter.md -->

@@ -84,6 +84,8 @@ _Note: For untracked task files, use the supported native file-management operat
    e. Output a `## Stale Memory Report` listing all flagged memories with their namespace, key, and reason for flagging.
    f. Wait for Manager approval before calling `delete_memory` on any flagged entry. NEVER auto-delete memories without explicit Manager confirmation.
 
+6b. **Optional Retrospective Digest (Opt-In):** At milestone completion the agent may offer to run `build_retrospective_digest` if the Manager asks for a retrospective. Present the read-only digest. Never modify files, and never call `export_hq_sensor_issue` with `dry_run=False`, without explicit Manager approval of that finding row and confirmation of the duplicate check.
+
 7. **Stage the new summary and moved files**:
 
 Call `custom_context_stage_and_inject_diff` with the active task file and an explicit `modified_files` list containing the generated milestone summary and every moved task-file path. Do not run `git add` directly.
