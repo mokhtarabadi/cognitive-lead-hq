@@ -1,6 +1,6 @@
 # Task 507: Brain viewer API v2 auth, CSRF, and relay inbox
 
-**File:** `tasks/completed/507-brain-viewer-api-v2-auth-csrf-and-relay-inbox.md`
+**File:** `tasks/archive/507-brain-viewer-api-v2-auth-csrf-and-relay-inbox.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

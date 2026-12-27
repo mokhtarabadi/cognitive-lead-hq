@@ -1,6 +1,6 @@
 # Task 506: Icon-first buttons and Chrome-installable PWA across Brain ACP Chat and Web Shell
 
-**File:** `tasks/completed/506-icon-buttons-and-installable-pwa.md`
+**File:** `tasks/archive/506-icon-buttons-and-installable-pwa.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

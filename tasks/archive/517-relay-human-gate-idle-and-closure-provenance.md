@@ -1,6 +1,6 @@
 # Task 517: Relay human-gate idle contract and closure provenance
 
-**File:** `tasks/completed/517-relay-human-gate-idle-and-closure-provenance.md`
+**File:** `tasks/archive/517-relay-human-gate-idle-and-closure-provenance.md`
 **Source:** orchestrator
 **Type:** bug
 **Status:** closed

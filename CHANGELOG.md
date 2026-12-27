@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [10.0.0] - 2026-12-27
+
 ### Added
+
+- **Task 520 — Final cleanup, CWD-safe assembler, memory upgrade workflow, archive 504–519, and v10.0.0 release prep (2026-12-27):** assembler defaults now resolve from the repository root, leftover manual-prompt references were removed, five upgrade memory shards were refreshed, completed tasks 504–519 were archived, and the Manager push script was generated without tagging or pushing. `system-prompt.md` version unchanged (`10.0.0`).
+
 
 - **Task 516 — Harness-agnostic Hands Working lamp and relay prose directive (2026-12-27):** Brain ACP Chat `?v=21` hydrates `#relay-working-badge` from `active_handoff` and `relay_handoff`, then settles it on `relay_handoff_acked`. Assisted and auto sessions prepend `ACP_CHAT_RELAY_AUTO_DIRECTIVE` at runtime without editing prompt files.
 

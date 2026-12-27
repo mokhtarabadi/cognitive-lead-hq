@@ -1,6 +1,6 @@
 # Task 516: Harness-agnostic Hands Working lamp, relay prose directive, and login a11y fix
 
-**File:** `tasks/completed/516-hands-working-lamp-relay-prose-and-login-a11y.md`
+**File:** `tasks/archive/516-hands-working-lamp-relay-prose-and-login-a11y.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

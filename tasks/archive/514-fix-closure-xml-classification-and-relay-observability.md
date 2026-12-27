@@ -1,6 +1,6 @@
 # Task 514: Fix closure XML classification and relay auto-delivery observability
 
-**File:** `tasks/completed/514-fix-closure-xml-classification-and-relay-observability.md`
+**File:** `tasks/archive/514-fix-closure-xml-classification-and-relay-observability.md`
 **Source:** manager
 **Type:** bug
 **Status:** closed

@@ -38,7 +38,7 @@ ACP_CHAT_OPENUI_REMINDER = (
 )
 
 # Option O1: inject relay courier prose at runtime for assisted/auto sessions.
-# Editing system-prompt.manual.md would change every manual courier session and
+# Editing system-prompt.md would change every manual courier session and
 # is outside this viewer's prompt-file boundary. Session-scoped injection keeps
 # human approval gates intact while stopping copy-paste ferry instructions.
 ACP_CHAT_RELAY_AUTO_DIRECTIVE = (
@@ -285,7 +285,7 @@ def _gemini_brain_env(repo_root: Path) -> dict[str, str]:
     prompt_candidates = (
         Path.home() / ".gemini" / "extensions" / "cognitive-lead-gemini" / "prompts" / "brain.md",
         repo_root / "harnesses" / "cognitive-lead-gemini" / "prompts" / "brain.md",
-        repo_root / "system-prompt.manual.md",
+        repo_root / "system-prompt.md",
     )
     prompt_file = next((p for p in prompt_candidates if p.is_file()), None)
     if prompt_file is None:

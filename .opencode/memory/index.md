@@ -14,7 +14,7 @@
 | architecture | zen-bridge-ownership | # zen-bridge is owned by this repo (2026-10-23) | zen-bridge, gateway, brain-provider, systemd, global-install |
 | conventions | cdn-first-no-vendoring | All external third-party frontend CSS, fonts, and JS libraries across the repository MUST load from pinned CDNs (jsDe... |  |
 | opencode_config | blowsh_image_policy | # Blowsh image and proxy policy — direct by default, any HTTP proxy by env (supersedes two-backend rule) | blowsh, docker, images, opencode, proxy |
-| opencode_config | brain-model-routing-2026-11-22 | # Brain model routing uses Responses API (automatic) or Brain Viewer API v2 (relay) | opencode_config, brain, routing, manual-mode, relay |
+| opencode_config | brain-model-routing-2026-11-22 | # Brain model routing uses Brain ACP Chat Relay | opencode_config, brain, routing, manual-mode, relay |
 | opencode_config | opencode-v2-policy | # OpenCode V2 plugin, compaction, and install policy | opencode, plugins, smart-compact, install |
 | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode |
 | project | free-tier-bash-gate | # Free-tier bash gate (upstream OpenCode behavior, recorded 2026-10-17) |  |
@@ -23,7 +23,7 @@
 | quirks | code_search_skill_sync_pattern | # Skill template single-source sync pattern | skills, multi-harness, sync |
 | quirks | full_output_verification_rule | Never trust truncated command output. Head tail cuts hide status lines and cause false alarms. Always re-run with ful... |  |
 | quirks | skill-tool-output-discarded-by-smart-compact | # Skill output must never be discarded or pruned | skills, smart-compact, opencode |
-| release | release-workflow | # Release workflow for cognitive-lead-hq | release, prompts, stage-artifacts, changelog, zac |
+| release | release-workflow | # Release workflow for cognitive-lead-hq | release, prompts, changelog, zac |
 | telegram-sync | message-formatting-contract | # Telegram Message Formatting Contract (Manager rule, 2026-10-21) | telegram-sync, formatting |
 | telegram-sync | topic-scoped-sync-workflow | # Telegram Sync Workflow Constraints (Cognitive Lead HQ) | telegram-sync, workflows |
 | workflows | approval_gates_use_question_tool | # Approval gates must use the question tool (Manager standing rule 2026-09-27) |  |

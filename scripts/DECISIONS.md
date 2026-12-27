@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-27] ADR-025: Assembler defaults resolve from the repository root
+
+- **Context:** `assemble()`, `check_freshness()`, and the CLI defaulted to CWD-relative `prompts/` and `system-prompt.md`, so `--check` failed when launched from outside the repository.
+- **Decision:** Define `REPO_ROOT` from the assembler file location and use repository-absolute defaults for output, fragments, shared partials, and the manifest. Explicit caller and test path overrides stay supported.
+- **Consequences:** Upgrade and release checks can run from `/tmp` without a prior `cd` into the checkout. A missing repository layout still fails loud.
+- **Rollback:** Restore the previous CWD-relative default strings.
+
 ## [2026-12-27] ADR-024: Assembler and harness builder ship one system prompt
 
 - **Context:** The assembler still offered mode and stage flags, and the harness builder copied `system-prompt.manual.md` into Brain profiles.

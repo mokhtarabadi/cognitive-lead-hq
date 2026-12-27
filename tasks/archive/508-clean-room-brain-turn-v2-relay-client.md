@@ -1,6 +1,6 @@
 # Task 508: Clean-room brain_turn v2 relay client over brain-viewer API v2
 
-**File:** `tasks/completed/508-clean-room-brain-turn-v2-relay-client.md`
+**File:** `tasks/archive/508-clean-room-brain-turn-v2-relay-client.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

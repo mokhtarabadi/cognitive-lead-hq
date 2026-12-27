@@ -18,7 +18,7 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 ### Relay Mode (Brain ACP Chat API v2, Opt-In)
 
 - Set `mode` to `relay` in `.opencode/cognitive-mode.json`, or set `COGNITIVE_MODE=relay`.
-- `relay_v2.py` calls the loopback brain-viewer API v2 instead of the direct provider bridge.
+- `relay_v2.py` calls the loopback brain-viewer API v2.
 - Executable Hands XML is exported only as provenance-locked `tasks/.relay/inbox/<handoff_id>.xml` pointers.
 - A follow-up `Handoff-ID:` line makes the relay client post `/relay/ack` with the staged `diff_hash` spin guard.
 - Paused or capped sessions fail closed as `RELAY_PAUSED`; unapproved exports fail closed as `RELAY_APPROVAL_REQUIRED`.

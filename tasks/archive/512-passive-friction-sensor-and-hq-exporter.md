@@ -1,6 +1,6 @@
 # Task 512: Passive friction sensor, retrospective digest, and Manager-gated HQ exporter (v9.106.0)
 
-**File:** `tasks/completed/512-passive-friction-sensor-and-hq-exporter.md`
+**File:** `tasks/archive/512-passive-friction-sensor-and-hq-exporter.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

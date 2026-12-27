@@ -7,7 +7,7 @@ Packages the canonical OpenCode V2 Hands configuration (`default_agent: "cogniti
 - `plugin.json`: Unique plugin manifest (`"name": "cognitive-lead-opencode"`).
 - `opencode.json.template`: Canonical OpenCode V2 configuration (`default_agent: "cognitive-executor"`, 8 remote MCP singletons on `127.0.0.1:8101-8103, 8105-8109`, and V2 `permission` rules).
 - `agents/cognitive-executor.md` & `agents/cognitive-discovery.md`: Generated verbatim from `agents/*.md` by `scripts/build_antigravity_plugin.py`.
-- `agents/cognitive-brain.md` & `brain-profile/`: Prompt-only Brain agent generated verbatim from `system-prompt.manual.md` (deny-all primary agent, no banner inside the prompt body), plus an isolated profile whose `opencode.json` sets `default_agent: "cognitive-brain"`. The Brain profile installs to `~/.config/opencode-brain/`, never into the main profile.
+- `agents/cognitive-brain.md` & `brain-profile/`: Prompt-only Brain agent generated verbatim from `system-prompt.md` (deny-all primary agent, no banner inside the prompt body), plus an isolated profile whose `opencode.json` sets `default_agent: "cognitive-brain"`. The Brain profile installs to `~/.config/opencode-brain/`, never into the main profile.
 - `skills/*/`: All 25 HQ skills generated verbatim from `skill-templates/*/`.
 - `scripts/zac_guard.py`: Shared Zero-Autonomous-Commit command guard helper.
 

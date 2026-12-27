@@ -1,6 +1,6 @@
 # Task 515: Full-auto relay chaining, Brain ACP Chat UI feedback, and test venv parity
 
-**File:** `tasks/completed/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md`
+**File:** `tasks/archive/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md`
 **Source:** manager
 **Type:** bug
 **Status:** closed

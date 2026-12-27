@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-27] ADR-021: Pin CWD-safe assembly, unified prompt loading, and upgrade prune checks
+
+- **Context:** Assembler `--check` failed outside the repo, the ACP bridge still named the retired manual prompt, and `LLM.txt` still described retired Brain API credentials and incomplete upgrade prune checks.
+- **Decision:** Add regression tests that run assembler `--check` from a foreign CWD, require `brain-viewer/acp_bridge.py` to load `system-prompt.md`, and require `LLM.txt` to prune the Claude manual twin, wait after restarts, and verify LiteLLM absence.
+- **Consequences:** A CWD-relative assembler default, a restored manual-prompt fallback, or a missing upgrade prune check fails the suite.
+- **Rollback:** Remove the new assertions and restore the previous assembler and bridge defaults.
+
 ## [2026-12-27] ADR-020: Pin the unified prompt and retired dual-mode artifacts
 
 - **Context:** Prompt, harness, and LLM.txt tests still required the manual twin, stage manifest, stage artifacts, and the `9.106.0` install citation.

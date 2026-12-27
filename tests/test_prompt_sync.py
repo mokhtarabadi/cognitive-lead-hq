@@ -1858,3 +1858,17 @@ def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
         blobs = list(pool.map(_assemble_one, range(4)))
     assert len(blobs) == 4
     assert all(blob == shipped_bytes for blob in blobs)
+
+
+def test_assembler_check_runs_from_outside_repo_cwd(tmp_path):
+    """`--check` must resolve repo paths from the assembler file, not the process CWD."""
+    result = subprocess.run(
+        [sys.executable, str(ASSEMBLER), "--check"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "check: system-prompt.md is current" in result.stdout
+    assert assemble_system_prompt.REPO_ROOT == REPO

@@ -9098,3 +9098,24 @@ def test_closure_provenance_allows_approval_after_blocked_closure_and_blocks_rep
         outcomes = list(pool.map(_check, ["valid", "replay"] * 8))
     assert outcomes == [True, True] * 8
 
+
+def test_acp_bridge_references_unified_system_prompt_only(tmp_path, monkeypatch):
+    """The ACP bridge must load the unified prompt and never name the retired manual twin."""
+    source = (VIEWER_DIR / "acp_bridge.py").read_text(encoding="utf-8")
+    assert "system-prompt.manual.md" not in source
+
+    import acp_bridge
+
+    repo = tmp_path / "repo"
+    gemini_dir = repo / "harnesses" / "cognitive-lead-gemini"
+    gemini_dir.mkdir(parents=True)
+    (repo / "system-prompt.md").write_text("unified-prompt\n", encoding="utf-8")
+    (gemini_dir / "settings.brain.json").write_text("{}", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+
+    env = acp_bridge._gemini_brain_env(repo)
+    assert env["GEMINI_SYSTEM_MD"] == str(repo / "system-prompt.md")
+

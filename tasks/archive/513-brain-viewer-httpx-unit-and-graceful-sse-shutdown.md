@@ -1,6 +1,6 @@
 # Task 513: Fix brain-viewer systemd httpx dependency and graceful SSE shutdown
 
-**File:** `tasks/completed/513-brain-viewer-httpx-unit-and-graceful-sse-shutdown.md`
+**File:** `tasks/archive/513-brain-viewer-httpx-unit-and-graceful-sse-shutdown.md`
 **Source:** manager
 **Type:** bug
 **Status:** closed

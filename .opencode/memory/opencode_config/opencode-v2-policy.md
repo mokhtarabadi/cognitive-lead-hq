@@ -45,5 +45,5 @@ After `custom_context_commit_and_clean_task` or `custom_context_qa_transition`, 
 - OpenCode V2 installs only from `https://opencode.ai/v2/install` (never the V1 installer). The binary lives at `~/.opencode/bin/opencode`.
 - Git-spec plugins refresh via `plugin remove` + `plugin add`, then delete stale `~/.cache/opencode/npm/git-opencode-<plugin>-*/`. `plugin update` does not refresh git specs.
 - A binary upgrade is not a global install sync. Follow `workflows/global-install-upgrade`.
-- Stage prompt artifacts live only under `~/.config/opencode/build/stage-prompts/` (8 files). The config root holds `system-prompt.md` and `system-prompt.manual.md`.
+- `~/.config/opencode/` holds only unified `system-prompt.md`. `system-prompt.manual.md` and `build/stage-prompts/` are retired.
 - OpenChamber is retired. Browser QA runs via standalone `mcp-browser-server` (`:8109`, `browser-qa` skill), separate from `blowsh` (`:8107`).

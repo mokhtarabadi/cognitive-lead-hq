@@ -1,6 +1,6 @@
 # Task 510: Prompt and Executor Upgrades (v9.105.0)
 
-**File:** `tasks/completed/510-prompt-and-executor-upgrades-v9-105-0.md`
+**File:** `tasks/archive/510-prompt-and-executor-upgrades-v9-105-0.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

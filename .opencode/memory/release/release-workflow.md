@@ -1,5 +1,5 @@
 ---
-tags: [release, prompts, stage-artifacts, changelog, zac]
+tags: [release, prompts, changelog, zac]
 ---
 
 # Release workflow for cognitive-lead-hq
@@ -30,10 +30,10 @@ Every release must compact all files in `tasks/completed/` into `docs/history/mi
 Whenever prompt fragments change:
 
 1. Bump `prompts/fragments/01-system_version.md`.
-2. Run `python3 scripts/prompt-build/assemble_system_prompt.py`, `--mode manual`, `--stages`, and `--check`.
+2. Run `python3 scripts/prompt-build/assemble_system_prompt.py`, then `python3 scripts/prompt-build/assemble_system_prompt.py --check`.
 3. Run `python3 scripts/build_antigravity_plugin.py`, `--check`, and `agy plugin validate --strict harnesses/cognitive-lead-agy`.
 
-Full prompt, manual prompt, all 8 stage artifacts, and all 8 harness bundles (`248` files) must stay in sync. A release with a stale stage artifact is incomplete because Brain Bridge prefers stage artifacts when present.
+Only the unified `system-prompt.md` and all 8 harness bundles (`248` files) must stay in sync. `--mode manual`, `--stages`, the retired manual twin, and the eight retired stage artifacts are no longer part of the release set.
 
 ## Verification gates before QA staging
 

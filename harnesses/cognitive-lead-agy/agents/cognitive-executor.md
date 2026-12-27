@@ -720,7 +720,7 @@ task file.
 
 ### Relay Mode Protocol (COGNITIVE_MODE=relay / mode: "relay")
 
-When the resolved cognitive mode is `relay` (`COGNITIVE_MODE=relay` or `.opencode/cognitive-mode.json` `"mode": "relay"`), `brain_turn` routes through the loopback Brain ACP Chat relay instead of the direct provider bridge. Hands NEVER calls HTTP endpoints or reads relay Bearer token files directly — `brain_turn` owns authentication, SSE waiting, provenance-gated export, and `/relay/ack`.
+When the resolved cognitive mode is `relay` (`COGNITIVE_MODE=relay` or `.opencode/cognitive-mode.json` `"mode": "relay"`), `brain_turn` routes through the loopback Brain ACP Chat relay. Hands NEVER calls HTTP endpoints or reads relay Bearer token files directly — `brain_turn` owns authentication, SSE waiting, provenance-gated export, and `/relay/ack`.
 
 - **Executing inbox handoff pointers:** On `Execute relay handoff tasks/.relay/inbox/<handoff_id>.xml`, confirm the file is a regular file inside `tasks/.relay/inbox/` (never follow symlinks or paths outside the workspace), read its XML body, validate against `AGENTS.md`, and execute its phases mechanically.
 - **Follow-up ack & spin guard:** When chaining a QA or review `brain_turn` (`include_diff=True`) after executing an inbox handoff, place `Handoff-ID: <handoff_id>` on the first line of the `brain_turn` prompt. The bridge computes the staged `diff_hash`, posts the ack automatically, and halts with `RELAY_PAUSED` if three identical diffs trigger the spin guard.

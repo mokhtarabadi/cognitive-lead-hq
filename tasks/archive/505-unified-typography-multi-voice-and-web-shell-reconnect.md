@@ -1,6 +1,6 @@
 # Task 505: Unified typography, Brain Chat multi-voice drafts, and Web Shell auto-reconnect
 
-**File:** `tasks/completed/505-unified-typography-multi-voice-and-web-shell-reconnect.md`
+**File:** `tasks/archive/505-unified-typography-multi-voice-and-web-shell-reconnect.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

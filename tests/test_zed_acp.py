@@ -934,6 +934,34 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     u4_u5 = upgrade_section.split("### U4.", 1)[1].split("### U6.", 1)[0]
     assert u4_u5.count('[ -d "$skill_dir" ] || continue') >= 3
 
+    # Unified-prompt upgrade: Claude twin prune, post-restart wait, LiteLLM absence.
+    u5_section = upgrade_section.split("### U5.", 1)[1].split("### U6.", 1)[0]
+    assert (
+        'cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/system-prompt.md" ~/.config/claude-brain/prompts/'
+        in u5_section
+    )
+    assert "rm -f ~/.config/claude-brain/prompts/system-prompt.manual.md" in u5_section
+    assert u7_section.index("systemctl --user restart mcp-lint") < u7_section.index("sleep 2")
+    assert "sleep 2" in u7_section
+    assert (
+        'for f in jev_adapter.py jev_live.py loop_guard.py session_ledger.py; do test ! -e "$HOME/.config/opencode/mcp-brain-bridge/$f"; done'
+        in u8_section
+    )
+    assert "LITELLM_ABSENT" in u8_section
+    assert "importlib.util.find_spec('litellm') is None" in u8_section
+
+    # Path A must not tell users to configure retired Brain API credentials for the bridge.
+    path_a = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[0]
+    cred_block = path_a.split("# --- credentials:", 1)[1].split(
+        "if [ ! -f /tmp/cognitive-lead-hq/.env ]", 1
+    )[0]
+    for stale in ("BRAIN_API_BASE", "BRAIN_API_KEY", "BRAIN_MODEL"):
+        assert stale not in cred_block, f"Path A credentials still name {stale}"
+    assert "BRAIN_VIEWER_URL" in cred_block
+    assert "BRAIN_VIEWER_TOKEN_FILE" in cred_block
+    assert "COGNITIVE_MODE=relay" in cred_block
+    assert "grep -c BRAIN_API_KEY" not in path_a
+
 
 def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
     """LLM.txt must cite 10.0.0 and document relay token, mode, and drift checks."""

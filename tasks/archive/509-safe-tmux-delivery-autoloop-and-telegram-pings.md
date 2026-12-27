@@ -1,6 +1,6 @@
 # Task 509: Safe tmux pointer delivery, auto-loop kill switch, and Telegram gate pings
 
-**File:** `tasks/completed/509-safe-tmux-delivery-autoloop-and-telegram-pings.md`
+**File:** `tasks/archive/509-safe-tmux-delivery-autoloop-and-telegram-pings.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

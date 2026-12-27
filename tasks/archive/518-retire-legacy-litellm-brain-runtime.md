@@ -1,6 +1,6 @@
 # Task 518: Retire legacy LiteLLM Brain runtime
 
-**File:** `tasks/completed/518-retire-legacy-litellm-brain-runtime.md`
+**File:** `tasks/archive/518-retire-legacy-litellm-brain-runtime.md`
 **Source:** orchestrator
 **Type:** refactor
 **Status:** closed

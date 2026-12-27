@@ -1,6 +1,6 @@
 # Task 519: Unify system prompt and retire automatic artifacts
 
-**File:** `tasks/completed/519-unify-system-prompt-retire-automatic-artifacts.md`
+**File:** `tasks/archive/519-unify-system-prompt-retire-automatic-artifacts.md`
 **Source:** orchestrator
 **Type:** refactor
 **Status:** closed

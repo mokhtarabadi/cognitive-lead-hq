@@ -48,6 +48,15 @@ import tempfile
 from pathlib import Path
 from typing import Callable, List, Sequence
 
+# Anchor default paths to the repository root, not the process working directory.
+# `__file__` is `scripts/prompt-build/assemble_system_prompt.py`, so three parents
+# reach the repo root. Callers and tests may still pass explicit path overrides.
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_OUTPUT_PATH = str(REPO_ROOT / "system-prompt.md")
+DEFAULT_FRAGMENTS_DIR = str(REPO_ROOT / "prompts" / "fragments")
+DEFAULT_SHARED_DIR = str(REPO_ROOT / "prompts" / "shared")
+DEFAULT_MANIFEST_PATH = str(REPO_ROOT / "prompts" / "manifest.txt")
+
 # ---------------------------------------------------------------------------
 # Include-marker resolution
 # ---------------------------------------------------------------------------
@@ -441,10 +450,10 @@ def _build_prompt(
 
 
 def assemble(
-    output_path: str = "system-prompt.md",
-    fragments_dir: str = "prompts/fragments",
-    shared_dir: str = "prompts/shared",
-    manifest_path: str = "prompts/manifest.txt",
+    output_path: str = DEFAULT_OUTPUT_PATH,
+    fragments_dir: str = DEFAULT_FRAGMENTS_DIR,
+    shared_dir: str = DEFAULT_SHARED_DIR,
+    manifest_path: str = DEFAULT_MANIFEST_PATH,
 ) -> str:
     """Assemble system-prompt.md from fragments and include markers.
 
@@ -452,13 +461,19 @@ def assemble(
     slices from ``prompts/fragments/personas/manifest.txt``, and writes one
     unified prompt. ``shared_dir`` stays in the signature so callers and the
     CLI keep a stable contract; include paths resolve from the prompts parent.
+    Defaults resolve from ``REPO_ROOT`` so assembly stays correct when the
+    process CWD is outside the repository.
 
     Args:
-        output_path: Where to write the assembled prompt.
-        fragments_dir: Directory containing per-tag fragment files.
+        output_path: Where to write the assembled prompt. Defaults to the
+            repository ``system-prompt.md``.
+        fragments_dir: Directory containing per-tag fragment files. Defaults
+            to the repository ``prompts/fragments``.
         shared_dir: Directory containing shared partials. Kept for caller
             compatibility; include resolution uses the fragments parent.
-        manifest_path: Path to the assembly-order manifest.
+            Defaults to the repository ``prompts/shared``.
+        manifest_path: Path to the assembly-order manifest. Defaults to the
+            repository ``prompts/manifest.txt``.
 
     Returns:
         The assembled system-prompt text (also written to output_path).
@@ -515,18 +530,19 @@ def _retired_artifact_offenders(repo_root: Path) -> List[str]:
 
 
 def check_freshness(
-    output_path: str = "system-prompt.md",
-    fragments_dir: str = "prompts/fragments",
-    shared_dir: str = "prompts/shared",
-    manifest_path: str = "prompts/manifest.txt",
+    output_path: str = DEFAULT_OUTPUT_PATH,
+    fragments_dir: str = DEFAULT_FRAGMENTS_DIR,
+    shared_dir: str = DEFAULT_SHARED_DIR,
+    manifest_path: str = DEFAULT_MANIFEST_PATH,
 ) -> int:
     """Fail when the shipped prompt is stale or a retired artifact still exists.
 
     Regeneration is the only honest definition of fresh. The prompt is rebuilt
     into a throwaway directory and compared byte-for-byte against output_path,
-    so a check never rewrites the tree it audits. The repo root is inferred
-    from the fragments directory parent parent when the default layout is used,
-    otherwise from the current working directory.
+    so a check never rewrites the tree it audits. Defaults resolve from
+    ``REPO_ROOT`` so ``--check`` succeeds from any working directory. The repo
+    root is inferred from the fragments directory parent parent when that
+    layout is used, otherwise from ``REPO_ROOT``.
 
     Returns:
         The number of stale, missing, or retired artifacts. Zero means current.
@@ -538,7 +554,9 @@ def check_freshness(
     if frag_dir.name == "fragments" and frag_dir.parent.name == "prompts":
         repo_root = frag_dir.parent.parent.resolve()
     else:
-        repo_root = Path.cwd()
+        # Non-default fragment layouts still audit retired artifacts from the
+        # repository that owns this assembler, not from an arbitrary CWD.
+        repo_root = REPO_ROOT
     offenders.extend(_retired_artifact_offenders(repo_root))
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -577,24 +595,26 @@ def main() -> None:
     )
     parser.add_argument(
         "--output",
-        default="system-prompt.md",
-        help="Output path (default: system-prompt.md). Use a temp path for "
-        "verification before overwriting the real file.",
+        default=DEFAULT_OUTPUT_PATH,
+        help="Output path (default: repository system-prompt.md). Use a temp "
+        "path for verification before overwriting the real file.",
     )
     parser.add_argument(
         "--fragments-dir",
-        default="prompts/fragments",
-        help="Directory holding the fragment files (default: prompts/fragments).",
+        default=DEFAULT_FRAGMENTS_DIR,
+        help="Directory holding the fragment files (default: repository "
+        "prompts/fragments).",
     )
     parser.add_argument(
         "--shared-dir",
-        default="prompts/shared",
-        help="Directory holding the shared partials (default: prompts/shared).",
+        default=DEFAULT_SHARED_DIR,
+        help="Directory holding the shared partials (default: repository "
+        "prompts/shared).",
     )
     parser.add_argument(
         "--manifest",
-        default="prompts/manifest.txt",
-        help="Assembly-order manifest (default: prompts/manifest.txt).",
+        default=DEFAULT_MANIFEST_PATH,
+        help="Assembly-order manifest (default: repository prompts/manifest.txt).",
     )
     parser.add_argument(
         "--check",

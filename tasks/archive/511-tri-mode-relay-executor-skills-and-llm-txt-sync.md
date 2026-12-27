@@ -1,6 +1,6 @@
 # Task 511: Tri-Mode relay Execution Loop, Agents/Skills, and LLM.txt Sync
 
-**File:** `tasks/completed/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md`
+**File:** `tasks/archive/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

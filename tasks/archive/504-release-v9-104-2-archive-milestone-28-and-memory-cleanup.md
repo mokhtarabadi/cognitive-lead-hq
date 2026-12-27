@@ -1,6 +1,6 @@
 # Task 504: Release v9.104.2, Milestone 28 archive, and memory cleanup
 
-**File:** `tasks/completed/504-release-v9-104-2-archive-milestone-28-and-memory-cleanup.md`
+**File:** `tasks/archive/504-release-v9-104-2-archive-milestone-28-and-memory-cleanup.md`
 **Source:** manager
 **Type:** chore
 **Status:** closed
