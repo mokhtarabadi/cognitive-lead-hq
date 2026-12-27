@@ -2,29 +2,28 @@
 
 ## Duties
 
-Offline-only verification suite for the HQ platform: Brain Bridge turns, capability/preflight, diff attach, bundling, prompt sync, session lifecycle, skill registry, and MCP server contracts.
+Offline-only verification suite for the HQ platform: Brain Bridge relay and fail-closed mode locks, capability/preflight, diff attach, bundling, prompt sync, skill registry, and MCP server contracts.
 
 ## Files
 
-- `test_brain_bridge.py` — XML extractor, prompt loader, Responses-API parser, env fallbacks.
-- `test_raw_output_recovery.py` — Raw-before-triage equality, truthful counts, compact reject transcript, deterministic helper, and partial-block non-executability.
-- `test_brain_capability.py` / `test_brain_preflight.py` — Capability manifest and request preflight gates.
+- `test_raw_output_recovery.py` — Raw-before-triage persistence, truthful counts, deterministic helper, oversized pointer shaping, and partial-block non-executability.
+- `test_brain_capability.py` / `test_brain_preflight.py` — Capability manifest, request preflight gates, retired `automatic` fail-closed resolution, and unset-mode default to `manual`.
 - `test_brain_diff_attach.py` — Diff attachment on QA/reviewer turns.
 - `test_bundle_tasks.py` — META bundling, verbatim preservation, auto-archive moves.
 - `test_prompt_sync.py` — Assembled prompt equals committed `system-prompt.md` (rtk mandate included).
 - `test_versioning_skill_portability.py` — Rejects harness literals in the portable release core and preserves the optional profile.
 - `test_executor_recovery_gate.py` — Pins mandatory recovery for omitted, truncated, and Brain-pointered output.
 - `test_brain_orchestration_skill.py` — Pins Brain participants, seats, stages, gates, and portable authority wording.
-- `test_brain_relay_v2.py` — Clean-room relay client: loopback guards, export provenance, `RELAY_PAUSED` split, and `Handoff-ID:` ack spin guard.
+- `test_brain_relay_v2.py` — Clean-room relay client: loopback guards, export provenance, `RELAY_PAUSED` split, `Handoff-ID:` ack spin guard, no-provider import proof, and concurrent `brain_turn` isolation.
 - `test_brain_viewer.py` — Includes fail-closed closure classification for negated tool mentions, `fail closed` scans, adversarial clause-break bypasses, a Node matrix for relay gate reason, delivery badge, auto-loop styling, and login workspace a11y, plus the Hands Working lamp lifecycle, ISO elapsed parsing, ack session isolation, the `?v=21` hidden-login `::before` CSS guard, and closure provenance after a blocked `HANDS_CLOSURE`.
 - `test_brain_viewer_relay_delivery.py` — Safe tmux pointer delivery, pause/spin guards, Telegram gates, AST launch-dependency parity, prompt SSE shutdown, `cogntive:agent` pane acceptance, approved auto-delivery of implementation XML that only negates the closure tool, warning-log plus SSE `reason` coverage for provenance blocks and delivery errors, `active_handoff` hydration, `relay_handoff_acked` SSE, relay-directive gating, cross-session handoff isolation, and closure auto-delivery after a prior blocked `HANDS_CLOSURE`.
-- `test_stage_prompts.py` — Stage routing, runtime freshness fallback, assembler freshness gate, and release ordering.
-- `test_session_lifecycle.py` / `test_loop_guard.py` — Session ledger lifecycle and spin-guard hashing.
+- `test_stage_prompts.py` — Preflight stage gate, generated artifact contracts, assembler freshness gate, and release ordering. Bridge stage-prompt loader cases are retired with the automatic transport.
 - `test_mcp_servers.py` / `test_skill_registry.py` / `test_input_validation_pipeline.py` — Server contracts, registry, input pipeline.
 - `test_friction_sensor.py` — Offline friction recording, digest aggregation, Manager-gated export, and fail-soft QA/commit/relay hooks. `_load_context_server()` appends the context-server venv site-packages when `pathspec` is missing from the active test venv.
 - `test_prompt_sync.py` — Also pins inbox-pointer Relay Mode authorization and zero-copy-paste QA/review chaining in the executor and generated harness copies.
-- `test_litellm_double.py` — the shared offline LiteLLM double every Brain suite scripts through.
 - `golden/` — Golden fixtures for deterministic comparisons.
+
+Retired with the automatic provider path: `test_brain_bridge.py`, `test_brain_responses_alignment.py`, `test_jev_adapter.py`, `test_jev_live.py`, `test_session_lifecycle.py`, `test_loop_guard.py`, and `litellm_double.py`.
 
 ## Test isolation & fixture re-anchoring
 

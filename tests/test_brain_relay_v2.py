@@ -1569,3 +1569,134 @@ def test_relay_v2_human_gate_and_export_refusal_instruct_idle_without_shell_ques
     assert exported["status"] == "XML_EXTRACTED"
     assert exported["relay"]["hands_action"] == "execute_handoff"
     assert idle not in exported["output"]
+
+
+def test_brain_bridge_server_runs_without_litellm_and_fails_closed_for_automatic(
+    tmp_path, monkeypatch
+):
+    """The surviving bridge imports with no provider package and locks retired modes."""
+    import importlib.util
+    from concurrent.futures import ThreadPoolExecutor
+
+    repo = Path(__file__).resolve().parent.parent
+    gated = (
+        repo / "mcp-brain-bridge" / "server.py",
+        repo / "mcp-brain-bridge" / "pyproject.toml",
+        repo / "mcp-brain-bridge" / "uv.lock",
+    )
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    spec = importlib.util.spec_from_file_location(
+        "brain_bridge_nolitellm", BRIDGE_DIR / "server.py"
+    )
+    assert spec is not None and spec.loader is not None
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules["brain_bridge_nolitellm"] = loaded
+    spec.loader.exec_module(loaded)
+    call = loaded.brain_turn.fn if hasattr(loaded.brain_turn, "fn") else loaded.brain_turn
+
+    # Negative: import succeeds with the provider package blocked, and gated files stay clean.
+    for path in gated:
+        text = path.read_text(encoding="utf-8")
+        assert "litellm" not in text.lower(), path
+
+    def _locked_project(name: str, mode_text: str | None) -> Path:
+        root = _project(tmp_path, name)
+        if mode_text is not None:
+            cfg = root / ".opencode"
+            cfg.mkdir()
+            (cfg / "cognitive-mode.json").write_text(mode_text, encoding="utf-8")
+        return root
+
+    def _assert_manual_lock(result: dict) -> None:
+        assert result["status"] == "REPORT"
+        assert result["diagnostics"]["code"] == "MODE_LOCKED_MANUAL"
+        assert result["mode"] == "manual"
+        assert result["xml_blocks"] == []
+        assert result["model"] == "manual-locked"
+        guidance = result["output"]
+        assert "relay" in guidance
+        assert "COGNITIVE_MODE=automatic" not in guidance
+
+    # Boundary: retired automatic and an unset switch both fail closed to manual.
+    automatic = _locked_project("auto-lock", '{"mode": "manual"}')
+    monkeypatch.setenv("COGNITIVE_MODE", "automatic")
+    _assert_manual_lock(
+        call("q", project_root=str(automatic), include_bundle=False, session_id="auto-lock")
+    )
+    unset = _locked_project("unset-lock", None)
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    _assert_manual_lock(
+        call("q", project_root=str(unset), include_bundle=False, session_id="unset-lock")
+    )
+
+    # Happy: relay mode dispatches to the relay turn with the six server helpers.
+    seen: dict = {}
+
+    def _fake_relay(**kwargs):
+        seen.clear()
+        seen.update(kwargs)
+        return {
+            "status": "REPORT",
+            "xml_blocks": [],
+            "output": "mocked-relay",
+            "mode": "relay",
+            "model": "brain-viewer-relay",
+        }
+
+    monkeypatch.setattr(loaded, "_run_relay_v2_turn", _fake_relay)
+    relay_root = _locked_project("relay-dispatch", '{"mode": "relay"}')
+    monkeypatch.setenv("COGNITIVE_MODE", "relay")
+    relay_result = call(
+        "relay please",
+        project_root=str(relay_root),
+        include_bundle=False,
+        session_id="relay-dispatch",
+    )
+    assert relay_result["output"] == "mocked-relay"
+    assert seen["task_candidate_fn"] is loaded._task_candidate
+    assert seen["diff_candidate_fn"] is loaded._diff_candidate
+    assert seen["path_candidates_fn"] is loaded._path_candidates
+    assert seen["qa_like_fn"] is loaded._qa_like_prompt
+    assert seen["persist_fn"] is loaded.persist_brain_turn_output
+    assert seen["shape_fn"] is loaded._shape_oversized_result
+
+    # Concurrency: manual locks and mocked relay turns stay isolated across threads.
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+
+    def _isolated_relay(**kwargs):
+        root = str(kwargs.get("requested_root") or "")
+        return {
+            "status": "REPORT",
+            "xml_blocks": [],
+            "output": f"relay:{root}",
+            "mode": "relay",
+            "model": "brain-viewer-relay",
+        }
+
+    monkeypatch.setattr(loaded, "_run_relay_v2_turn", _isolated_relay)
+    jobs = []
+    for idx in range(8):
+        kind = "manual" if idx % 2 == 0 else "relay"
+        root = _locked_project(f"conc-{idx}", '{"mode": "%s"}' % kind)
+        jobs.append((kind, root))
+
+    def _run(job):
+        kind, root = job
+        result = call(
+            f"turn-{root.name}",
+            project_root=str(root),
+            include_bundle=False,
+            session_id=f"conc-{root.name}",
+        )
+        return kind, str(root), result
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(_run, jobs))
+    assert len(outcomes) == 8
+    for kind, root, result in outcomes:
+        if kind == "manual":
+            _assert_manual_lock(result)
+            assert "relay:" not in result["output"]
+        else:
+            assert result["output"] == f"relay:{root}"
+            assert result["mode"] == "relay"

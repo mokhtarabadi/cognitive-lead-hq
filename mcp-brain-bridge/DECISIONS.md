@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-27] ADR-023: Retire legacy LiteLLM automatic Brain transport and lock bridge to manual | relay
+
+- **Context:** The surviving runtime is Brain ACP Chat Relay. Keeping the automatic provider transport, JEV routing, JSONL transcripts, and LiteLLM dependency left a second `brain_turn` path after relay cutover.
+- **Decision:** Lock `COGNITIVE_MODES` to `manual` and `relay`. Legacy `automatic` fails closed to `manual` with source `deprecated:automatic->manual`. `brain_turn` dispatches only `relay` to `relay_v2.py` and otherwise returns `MODE_LOCKED_MANUAL`. Remove the automatic provider modules and the LiteLLM dependency. Keep `parse_brain_output.py` and `capability.py`.
+- **Consequences:** The bridge imports with `mcp` and `httpx` only. Manual, unset, invalid, and retired automatic switches return `MODE_LOCKED_MANUAL` with relay guidance. Prompt-lane assembler tests stay until the later prompt-retirement work.
+- **Rollback:** Restore the deleted automatic-path modules, the LiteLLM dependency, and the previous tri-mode resolver.
+
+<!-- provenance: tasks/in-progress/518-retire-legacy-litellm-brain-runtime.md -->
+
 ## [2026-12-27] ADR-022: Relay hands_action and human-gate idle footer
 
 - **Context:** Relay turns returned a human-gate report without telling Hands to stop. Callers could still open a shell approval prompt, and the answer would not count as a Brain ACP Chat Manager turn.

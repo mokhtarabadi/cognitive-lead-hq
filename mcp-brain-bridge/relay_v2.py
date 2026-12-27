@@ -7,9 +7,10 @@ authoritative turn polling at ``GET /api/sessions/{sid}/turns/{turn_id}``,
 and server-side provenance-gated handoff export at
 ``POST /api/sessions/{sid}/relay/export``.
 
-This module is intentionally decoupled from legacy LiteLLM, JEV routing,
-Responses API replay, and JSONL conversation transcripts. All network and
-time primitives are injectable for offline deterministic testing.
+This module is intentionally decoupled from the retired automatic provider
+path, JEV routing, Responses API replay, and JSONL conversation transcripts.
+All network and time primitives are injectable for offline deterministic
+testing.
 """
 
 from __future__ import annotations
@@ -923,7 +924,7 @@ def run_relay_turn(
     """Execute one clean-room brain_turn v2 round-trip over brain-viewer API v2.
 
     Guarantees:
-    - Zero LiteLLM, JEV, or legacy JSONL transcript side effects.
+    - Zero retired-provider, JEV, or legacy JSONL transcript side effects.
     - Raw provider reply persisted before oversized pointer shaping.
     - Executable ``xml_blocks`` returned ONLY after ``/relay/export`` succeeds
       with HTTP 200; any ``409`` approval block or ``403`` scope error withholds

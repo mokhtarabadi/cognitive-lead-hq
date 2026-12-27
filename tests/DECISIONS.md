@@ -1,5 +1,14 @@
 # Architectural Decisions: tests
 
+## [2026-12-27] ADR-019: Pin no-provider bridge import and fail-closed automatic retirement
+
+- **Context:** The automatic provider suite, session-ledger suite, spin-guard suite, and JEV suites described a transport the bridge no longer runs. Surviving coverage still has to prove import without that provider, fail-closed `automatic`, relay dispatch, and concurrent `brain_turn` isolation.
+- **Decision:** Retire the provider-only test files and the shared provider double. Keep assembler freshness tests. Add `test_cognitive_mode_retires_automatic_and_defaults_to_manual` and `test_brain_bridge_server_runs_without_litellm_and_fails_closed_for_automatic`. Align raw-output recovery to persist through helper calls instead of a provider turn.
+- **Consequences:** The offline suite fails if the provider dependency returns, if `automatic` unlocks the bridge, or if raw-output recovery again depends on a provider turn.
+- **Rollback:** Restore the retired test files and the previous provider-turn assertions.
+
+<!-- provenance: tasks/in-progress/518-retire-legacy-litellm-brain-runtime.md -->
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

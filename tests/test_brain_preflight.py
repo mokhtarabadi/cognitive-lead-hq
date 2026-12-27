@@ -2,12 +2,11 @@
 """Unit tests for the brain_turn request preflight (GitHub issue 18).
 
 Offline only: the preflight validator is pure (stdlib, no network), and
-the brain_turn wiring tests use the mocked-httpx harness. Every test
-here FAILS until ``mcp-brain-bridge/preflight.py`` exists.
+the brain_turn wiring tests prove preflight still runs before the
+manual/relay mode lock.
 """
 
 import sys
-import types as _types
 from pathlib import Path
 
 import pytest
@@ -232,76 +231,7 @@ def test_required_tools_typechecked(tmp_path):
         )
 
 
-# --- brain_turn wiring: preflight runs before transport ---
-
-
-class _FakeResp:
-    def __init__(
-        self, status_code=200, text="", payload=None, ctype="application/json"
-    ):
-        self.status_code = status_code
-        self.text = text
-        self._payload = payload
-        self.headers = {"content-type": ctype}
-
-    def json(self):
-        if isinstance(self._payload, Exception):
-            raise self._payload
-        return self._payload
-
-
-class _FakeClient:
-    def __init__(self, script, **kwargs):
-        self._script = list(script)
-        self.calls = 0
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def post(self, url, json=None, headers=None, **kwargs):
-        self.calls += 1
-        item = self._script.pop(0) if len(self._script) > 1 else self._script[0]
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-
-def _ok_payload(text="ok"):
-    return {
-        "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": text}]}
-        ]
-    }
-
-
-def _mk_bridge_client(monkeypatch, script):
-    """Install a fake LiteLLM; returns the clients that actually get called.
-
-    The recorded list stays empty until the bridge really reaches the
-    provider, so call-count assertions keep their meaning.
-    """
-    from litellm_double import FakeLiteLLM
-
-    clients: list = []
-
-    class _RecordingLiteLLM(FakeLiteLLM):
-        def responses(self, **kwargs):
-            clients.append(self)
-            return super().responses(**kwargs)
-
-    monkeypatch.setattr(bridge, "_litellm_module", lambda: _RecordingLiteLLM(script))
-    return clients
-
-
-def _mk_sys_prompt(tmp_path, monkeypatch, text="sys"):
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    prompt_file = tmp_path / ".config" / "opencode" / "sys.md"
-    prompt_file.parent.mkdir(parents=True, exist_ok=True)
-    prompt_file.write_text(text, encoding="utf-8")
-    monkeypatch.setenv("BRAIN_SYSTEM_PROMPT", str(prompt_file))
+# --- brain_turn wiring: preflight runs before the mode lock ---
 
 
 def _brain_turn():
@@ -310,34 +240,29 @@ def _brain_turn():
 
 
 def test_brain_turn_bad_explicit_root_raises_before_transport(tmp_path, monkeypatch):
-    _mk_sys_prompt(tmp_path, monkeypatch)
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    clients = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
     with pytest.raises(preflight.PreflightError):
         _brain_turn()("q", task_id="257", project_root=str(tmp_path / "bare-no-tasks"))
-    assert clients == []
 
 
 def test_brain_turn_task_and_session_coexist_under_session(tmp_path, monkeypatch):
     proj = _mk_project(tmp_path)
-    _mk_sys_prompt(tmp_path, monkeypatch)
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    clients = _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
     result = _brain_turn()("q", task_id="257", session_id="s", project_root=str(proj))
     assert result["status"] == "REPORT"
-    assert result["output"] == "ok"
-    assert clients != []
+    assert result["diagnostics"]["code"] == "MODE_LOCKED_MANUAL"
+    assert result["mode"] == "manual"
+    assert result["xml_blocks"] == []
 
 
 def test_brain_turn_legacy_shape_still_works(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENCODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
     proj = _mk_project(tmp_path)
-    _mk_sys_prompt(tmp_path, monkeypatch)
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    _mk_bridge_client(monkeypatch, [_FakeResp(200, "fine", _ok_payload())])
     result = _brain_turn()("q", task_id="257", project_root=str(proj))
     assert result["status"] == "REPORT"
-    assert result["output"] == "ok"
+    assert result["diagnostics"]["code"] == "MODE_LOCKED_MANUAL"
+    assert result["model"] == "manual-locked"
 
 
 def test_resolve_cognitive_mode_env_manual_overrides_automatic_config(
@@ -355,13 +280,16 @@ def test_resolve_cognitive_mode_env_manual_overrides_automatic_config(
 def test_resolve_cognitive_mode_env_automatic_overrides_manual_config(
     tmp_path, monkeypatch
 ):
-    """An explicit automatic env var beats a manual config file."""
+    """Legacy automatic fails closed to manual even when config says manual."""
     proj = _mk_project(tmp_path)
     cfg = proj / ".opencode"
     cfg.mkdir(parents=True)
     (cfg / "cognitive-mode.json").write_text('{"mode": "manual"}', encoding="utf-8")
     monkeypatch.setenv("COGNITIVE_MODE", "automatic")
-    assert preflight.resolve_cognitive_mode(proj) == ("automatic", "env:COGNITIVE_MODE")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "deprecated:automatic->manual",
+    )
 
 
 def test_resolve_cognitive_mode_blank_env_falls_through_to_config(
@@ -407,10 +335,10 @@ def test_resolve_cognitive_mode_malformed_config_fails_safe_to_manual(
 def test_resolve_cognitive_mode_missing_file_and_unset_env_is_unset(
     tmp_path, monkeypatch
 ):
-    """No config and no env reports a distinct unset state for legacy behavior."""
+    """No config and no env defaults to manual instead of an unset provider path."""
     proj = _mk_project(tmp_path)
     monkeypatch.delenv("COGNITIVE_MODE", raising=False)
-    assert preflight.resolve_cognitive_mode(proj) == (None, "unset")
+    assert preflight.resolve_cognitive_mode(proj) == ("manual", "default:manual")
 
 
 def test_resolve_cognitive_mode_relay_config_and_env(tmp_path, monkeypatch):
@@ -439,6 +367,59 @@ def test_resolve_cognitive_mode_relay_config_and_env(tmp_path, monkeypatch):
         "fallback:invalid-env:bogus",
     )
 
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    (cfg / "cognitive-mode.json").write_text("{not json", encoding="utf-8")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-config",
+    )
+
+
+def test_cognitive_mode_retires_automatic_and_defaults_to_manual(tmp_path, monkeypatch):
+    """Retired automatic mode fails closed, and an unset switch defaults to manual."""
+    # Happy: the supported modes are only manual and relay, from env or config.
+    assert preflight.COGNITIVE_MODES == ("manual", "relay")
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "manual"}', encoding="utf-8")
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "config:.opencode/cognitive-mode.json",
+    )
+    (cfg / "cognitive-mode.json").write_text('{"mode": "relay"}', encoding="utf-8")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "relay",
+        "config:.opencode/cognitive-mode.json",
+    )
+    monkeypatch.setenv("COGNITIVE_MODE", "manual")
+    assert preflight.resolve_cognitive_mode(proj) == ("manual", "env:COGNITIVE_MODE")
+    monkeypatch.setenv("COGNITIVE_MODE", "relay")
+    assert preflight.resolve_cognitive_mode(proj) == ("relay", "env:COGNITIVE_MODE")
+
+    # Boundary: legacy automatic and a missing switch never reopen a provider path.
+    monkeypatch.setenv("COGNITIVE_MODE", "automatic")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "deprecated:automatic->manual",
+    )
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "automatic"}', encoding="utf-8")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "deprecated:automatic->manual",
+    )
+    bare = _mk_project(tmp_path, "bare-mode")
+    assert preflight.resolve_cognitive_mode(bare) == ("manual", "default:manual")
+    assert preflight.resolve_cognitive_mode(None) == ("manual", "default:manual")
+
+    # Negative: invalid env and malformed JSON still fail closed to manual.
+    monkeypatch.setenv("COGNITIVE_MODE", "bogus")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-env:bogus",
+    )
     monkeypatch.delenv("COGNITIVE_MODE", raising=False)
     (cfg / "cognitive-mode.json").write_text("{not json", encoding="utf-8")
     assert preflight.resolve_cognitive_mode(proj) == (

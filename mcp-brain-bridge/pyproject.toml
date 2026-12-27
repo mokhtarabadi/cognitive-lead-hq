@@ -1,10 +1,9 @@
 [project]
 name = "mcp-brain-bridge"
-version = "1.0.0"
-description = "Unified Brain bridge: system-prompt loader + Responses-API call + XML extractor (Task 190)"
+version = "2.0.0"
+description = "Brain ACP Chat Relay bridge: single-tool brain_turn MCP server locked to manual and relay modes"
 requires-python = ">=3.10"
 dependencies = [
     "mcp[cli]>=1.0,<2.0",
-    # LiteLLM pulls httpx itself; the bridge no longer imports it directly.
-    "litellm>=1.111.0,<2.0",
-    ]
+    "httpx>=0.27",
+]

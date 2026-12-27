@@ -1,30 +1,22 @@
 # Sibling Docs: tests/README.md | Decisions: tests/DECISIONS.md
-"""Stage-aware Brain prompt routing — bridge lane (Task 396).
+"""Stage-prompt assembler freshness and preflight stage-gate tests.
 
-The Brain used to ship the FULL system prompt (all seven personas) on
-every turn, whatever the stage. The stage artifacts split it into a shared
-COMMON core plus ONE persona slice per stage, and the bridge routes a turn
-to the artifact that serves its stage.
+The bridge no longer loads stage artifacts. This file keeps the prompt-lane
+contracts that Task 519 still depends on:
 
-This file covers the BRIDGE side of that contract:
-
-* the pure stage resolver (``resolve_stage_prompt_path``);
-* the stage-aware prompt loader (explicit path → stage artifact → env
-  override → full prompt), including the never-empty fallback;
 * the preflight stage gate (``brainstorm`` admitted, typos still loud);
 * the content contracts of the generated artifacts (manifest stage set,
-  per-stage persona slices, plugin-blindness).
+  per-stage persona slices, plugin-blindness);
+* assembler ``--check`` freshness for the full, stage, and manual prompts.
 
 The stage manifest and the generated artifacts belong to the prompt lane.
-Every test that needs them SKIPS cleanly while they are still missing, so
-the bridge lane stays verifiable on its own.
+Every test that needs them SKIPS cleanly while they are still missing.
 """
 
 import json
 import re
 import subprocess
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -34,7 +26,6 @@ BRIDGE_DIR = REPO / "mcp-brain-bridge"
 sys.path.insert(0, str(BRIDGE_DIR))
 
 import preflight
-import server as bridge
 
 #: The stage manifest the prompt lane writes (the shared routing table).
 MANIFEST = REPO / "prompts" / "stage-manifest.json"
@@ -112,61 +103,6 @@ PLUGIN_LITERALS = (
 _PERSONA_NAME_RE = re.compile(r'<persona name="([^"]+)"')
 
 
-# --- hermetic bridge root ---------------------------------------------------
-
-
-@pytest.fixture
-def fake_bridge_root(tmp_path, monkeypatch):
-    """Install a throwaway bridge root carrying its own stage manifest.
-
-    The root lives under a patched ``$HOME/.config/opencode`` so the
-    prompt-home rules accept the artifacts inside it, exactly like the
-    global install does. Patching ``_bridge_root`` keeps every expectation
-    hermetic: the repo's real manifest (written by the prompt lane) can
-    never leak into a bridge-lane assertion.
-    """
-    home = tmp_path / "home"
-    root = home / ".config" / "opencode"
-    (root / "prompts").mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    monkeypatch.setattr(bridge, "_bridge_root", lambda: root)
-    return root
-
-
-def _write_manifest(root, stages=None, artifact_dir="stage-prompts"):
-    """Write a stage manifest shaped like the prompt lane's contract."""
-    if stages is None:
-        stages = {
-            stage: {
-                "personas": list(slugs),
-                "artifact": f"system-prompt.{stage}.md",
-            }
-            for stage, slugs in CONTRACT_PERSONAS.items()
-        }
-    manifest = {
-        "schema_version": 1,
-        "common_fragments": ["01-system_version.md", "02-role.md"],
-        "personas_dir": "prompts/fragments/personas",
-        "catalog": "prompts/fragments/06-personas-catalog.md",
-        "personas": {
-            slug: f"prompts/fragments/personas/{slug}.md" for slug in ALL_PERSONAS
-        },
-        "stages": stages,
-        "artifacts": {"dir": artifact_dir},
-    }
-    path = root / "prompts" / "stage-manifest.json"
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    return path
-
-
-def _write_artifact(root, stage, text, artifact_dir="stage-prompts"):
-    """Write the generated artifact that serves ``stage``."""
-    path = root / artifact_dir / f"system-prompt.{stage}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
 def _persona_slugs(entry):
     """Extract the persona slugs a manifest stage entry declares."""
     if isinstance(entry, list):
@@ -197,140 +133,6 @@ def _stage_artifact_files():
     if not artifact_dir.is_dir():
         return []
     return sorted(artifact_dir.glob("system-prompt.*.md"))
-
-
-# --- the pure stage resolver ------------------------------------------------
-
-
-def test_resolve_stage_prompt_path_covers_every_contract_stage(fake_bridge_root):
-    """Every contract stage resolves to its own artifact path.
-
-    The resolver is pure and manifest-driven: the path comes from the
-    manifest's artifact directory plus the stage's artifact filename, so
-    a stage never resolves to another stage's file.
-    """
-    _write_manifest(fake_bridge_root)
-    for stage in CONTRACT_STAGES:
-        resolved = bridge.resolve_stage_prompt_path(stage)
-        assert resolved is not None, f"stage {stage!r} resolved to None"
-        # The contract artifact name is system-prompt.<stage>.md.
-        assert resolved.name == f"system-prompt.{stage}.md"
-        # Containment: the artifact must stay inside the bridge root.
-        assert resolved.is_relative_to(fake_bridge_root.resolve())
-
-
-def test_resolve_stage_prompt_path_rejects_unknown_and_missing_stage(fake_bridge_root):
-    """An unknown, empty, or missing stage resolves to None.
-
-    None is the signal for "no stage artifact" — the loader then serves
-    the full prompt. A typo must never resolve to some other stage's file.
-    """
-    _write_manifest(fake_bridge_root)
-    assert bridge.resolve_stage_prompt_path("nonsense") is None
-    assert bridge.resolve_stage_prompt_path("qa_") is None  # typo shape
-    assert bridge.resolve_stage_prompt_path("") is None
-    assert bridge.resolve_stage_prompt_path(None) is None
-
-
-def test_resolve_stage_prompt_path_follows_the_manifest_not_a_hardcoded_table(
-    fake_bridge_root,
-):
-    """The manifest IS the routing table.
-
-    A non-default artifact directory declared by the manifest must win
-    over the built-in default — otherwise the assembler and the bridge
-    would look in different directories and the routing would silently
-    degrade to the full prompt.
-    """
-    _write_manifest(fake_bridge_root, artifact_dir="generated/prompts")
-    resolved = bridge.resolve_stage_prompt_path("qa")
-    assert (
-        resolved
-        == (
-            fake_bridge_root / "generated" / "prompts" / "system-prompt.qa.md"
-        ).resolve()
-    )
-
-
-def test_resolve_stage_prompt_path_survives_a_missing_manifest(tmp_path, monkeypatch):
-    """A missing manifest must not break the routing.
-
-    The preflight gate defines the known stage set, so every known stage
-    still resolves to its default artifact path; an unknown stage still
-    resolves to None. Nothing raises.
-    """
-    home = tmp_path / "home"
-    root = home / ".config" / "opencode"
-    root.mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    monkeypatch.setattr(bridge, "_bridge_root", lambda: root)
-    assert not (root / "prompts" / "stage-manifest.json").exists()
-    resolved = bridge.resolve_stage_prompt_path("qa")
-    assert resolved is not None
-    assert resolved.name == "system-prompt.qa.md"
-    assert bridge.resolve_stage_prompt_path("nonsense") is None
-
-
-# --- the stage-aware prompt loader ------------------------------------------
-
-
-def test_load_system_prompt_serves_the_stage_artifact_when_it_exists(
-    fake_bridge_root, monkeypatch
-):
-    """A known stage with a generated artifact serves THAT artifact."""
-    _write_manifest(fake_bridge_root)
-    _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    assert bridge.load_system_prompt(stage="qa") == "STAGE QA PROMPT"
-
-
-def test_load_system_prompt_falls_back_to_the_full_prompt_when_artifact_is_missing(
-    fake_bridge_root, monkeypatch
-):
-    """A known stage whose artifact was never generated degrades to the
-    full prompt: never empty, never an exception.
-
-    The scope loss is silent by design (the Brain must not see a broken
-    turn), but it is never a blank prompt.
-    """
-    _write_manifest(fake_bridge_root)
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    full = fake_bridge_root / "system-prompt.md"
-    full.write_text("FULL PROMPT", encoding="utf-8")
-    served = bridge.load_system_prompt(stage="qa")
-    assert served == "FULL PROMPT"
-    assert served.strip() != ""
-
-
-def test_load_system_prompt_prefers_an_explicit_path_over_the_stage_artifact(
-    fake_bridge_root, monkeypatch
-):
-    """An explicit system_prompt_path outranks the stage artifact."""
-    _write_manifest(fake_bridge_root)
-    _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    explicit = fake_bridge_root / "explicit.md"
-    explicit.write_text("EXPLICIT PROMPT", encoding="utf-8")
-    assert bridge.load_system_prompt(str(explicit), stage="qa") == "EXPLICIT PROMPT"
-
-
-def test_load_system_prompt_prefers_the_stage_artifact_over_the_env_override(
-    fake_bridge_root, monkeypatch
-):
-    """Contract order: stage artifact → env override → full prompt.
-
-    The stage artifact outranks the env override (the env var is the
-    fallback for a stage with no artifact), and the env override still
-    outranks the full prompt when no stage is requested.
-    """
-    _write_manifest(fake_bridge_root)
-    _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
-    env_prompt = fake_bridge_root / "env-prompt.md"
-    env_prompt.write_text("ENV PROMPT", encoding="utf-8")
-    monkeypatch.setenv("BRAIN_SYSTEM_PROMPT", str(env_prompt))
-    assert bridge.load_system_prompt(stage="qa") == "STAGE QA PROMPT"
-    # Without a stage the env override still wins over the full prompt.
-    assert bridge.load_system_prompt() == "ENV PROMPT"
 
 
 # --- the preflight stage gate -----------------------------------------------
@@ -440,136 +242,6 @@ def test_generated_stage_artifacts_are_plugin_blind():
             )
 
 
-# --- end-to-end: the stage reaches the wire --------------------------------
-
-
-class _FakeResp:
-    """Minimal stand-in for the httpx response object."""
-
-    def __init__(self, status_code, text, payload):
-        self.status_code = status_code
-        self.text = text
-        self._payload = payload
-        self.headers = {"content-type": "application/json"}
-
-    def json(self):
-        return self._payload
-
-
-class _FakeClient:
-    """Minimal stand-in for httpx.Client that records the request body."""
-
-    def __init__(self, payload, holder):
-        self._payload = payload
-        self._holder = holder
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def post(self, url, json=None, headers=None, **kwargs):
-        self._holder["body"] = json
-        return _FakeResp(200, "fine", self._payload)
-
-
-def _stub_httpx(monkeypatch, payload, holder):
-    """Install a fake LiteLLM so the turn never touches the network."""
-    from litellm_double import FakeLiteLLM
-
-    class _CapLiteLLM(FakeLiteLLM):
-        def responses(self, **kwargs):
-            captured = {
-                key: value
-                for key, value in kwargs.items()
-                if key
-                not in {
-                    "api_base",
-                    "api_key",
-                    "extra_headers",
-                    "timeout",
-                    "num_retries",
-                }
-            }
-            extra = captured.pop("extra_body", None)
-            if isinstance(extra, dict):
-                captured.update(extra)
-            holder["body"] = captured
-            return super().responses(**kwargs)
-
-    monkeypatch.setattr(
-        bridge,
-        "_litellm_module",
-        lambda: _CapLiteLLM([_FakeResp(200, "fine", payload)]),
-    )
-
-
-def _ok_payload(text="ok"):
-    """Provider payload shaped like a Responses-API message."""
-    return {
-        "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": text}]}
-        ]
-    }
-
-
-def test_preflight_rejects_unknown_stage_loudly_while_loader_degrades_to_full(
-    fake_bridge_root, monkeypatch, capsys
-):
-    """The two unknown-stage layers must BOTH hold, and they are consistent.
-
-    The preflight gate is the public API: an unknown stage string raises
-    ``PreflightError`` so a typo fails visible instead of silently running
-    unscoped. The loader is the internal API and is total: an unknown stage
-    returns the full prompt and never raises. A caller that reaches the
-    loader without passing the gate still gets a working prompt.
-    """
-    _write_manifest(fake_bridge_root)
-    full = fake_bridge_root / "system-prompt.md"
-    full.write_text("FULL PROMPT", encoding="utf-8")
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-
-    # Layer 1 — the public gate rejects the unknown stage.
-    with pytest.raises(preflight.PreflightError):
-        preflight._check_stage("definitely-not-a-stage")
-
-    # Layer 2 — the internal loader degrades to the full prompt.
-    text = bridge.load_system_prompt(None, stage="definitely-not-a-stage")
-    assert text.strip() != ""
-    assert "FULL PROMPT" in text
-    # The degradation is reported when debug logging is on.
-    monkeypatch.setenv("BRAIN_DEBUG", "1")
-    bridge.load_system_prompt(None, stage="definitely-not-a-stage")
-    assert capsys.readouterr().err.strip() != ""
-
-
-def test_corrupt_stage_manifest_reports_on_stderr_and_degrades_to_full(
-    fake_bridge_root, monkeypatch, capsys
-):
-    """A corrupt routing table must announce itself, not degrade silently.
-
-    A silent degradation is indistinguishable from "this stage simply has
-    no artifact", which would hide a broken manifest behind a
-    working-looking turn. The turn must still succeed with the full prompt.
-    """
-    manifest = fake_bridge_root / "prompts" / "stage-manifest.json"
-    manifest.write_text("{ this is not json", encoding="utf-8")
-    full = fake_bridge_root / "system-prompt.md"
-    full.write_text("FULL PROMPT", encoding="utf-8")
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    monkeypatch.setenv("BRAIN_DEBUG", "1")
-
-    text = bridge.load_system_prompt(None, stage="qa")
-
-    # The turn still works.
-    assert "FULL PROMPT" in text
-    # And the corruption is reported on stderr.
-    err = capsys.readouterr().err
-    assert err.strip() != ""
-    assert "stage manifest" in err
-
-
 def test_assembler_rejects_a_stage_with_an_empty_persona_roster(tmp_path, monkeypatch):
     """A stage that declares no persona must fail loudly, not ship a stub.
 
@@ -662,71 +334,6 @@ def _fragment_text(fragment_name):
     return fragment.read_text(encoding="utf-8")
 
 
-def test_brain_turn_serves_the_stage_scoped_prompt(fake_bridge_root, monkeypatch):
-    """End-to-end: ``brain_turn(stage="qa")`` puts the QA artifact on the
-    wire.
-
-    This is the wiring proof — the stage really reaches the loader, and
-    the stage-scoped prompt (not the full prompt) is what the provider
-    receives.
-    """
-    _write_manifest(fake_bridge_root)
-    _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
-    full = fake_bridge_root / "system-prompt.md"
-    full.write_text("FULL PROMPT", encoding="utf-8")
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    monkeypatch.setenv("BRAIN_SESSIONS_ROOT", str(fake_bridge_root / "sessions"))
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    holder = {}
-    _stub_httpx(monkeypatch, _ok_payload("ok"), holder)
-    target = (
-        bridge.brain_turn.fn if hasattr(bridge.brain_turn, "fn") else bridge.brain_turn
-    )
-    result = target("adversarial QA please", stage="qa", include_bundle=False)
-    assert result["output"] == "ok"
-    body = json.dumps(holder["body"])
-    # The stage artifact is served; the full prompt is not.
-    assert "STAGE QA PROMPT" in body
-    assert "FULL PROMPT" not in body
-
-
-def test_brain_turn_returns_pointer_for_oversized_model_output(
-    fake_bridge_root, monkeypatch, tmp_path
-):
-    """brain_turn must actually stub oversized replies, not just expose the helper.
-
-    Why: a shaper wired after the result is assembled proves the
-    integration; a helper unit test alone would pass on dead code.
-    A 30-char model reply with a 10-char cap forces the stub path.
-    """
-    _write_manifest(fake_bridge_root)
-    _write_artifact(fake_bridge_root, "qa", "STAGE QA PROMPT")
-    full = fake_bridge_root / "system-prompt.md"
-    full.write_text("FULL PROMPT", encoding="utf-8")
-    proj = tmp_path / "proj"
-    (proj / "tasks").mkdir(parents=True, exist_ok=True)
-    monkeypatch.delenv("BRAIN_SYSTEM_PROMPT", raising=False)
-    monkeypatch.setenv("BRAIN_SESSIONS_ROOT", str(fake_bridge_root / "sessions"))
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    monkeypatch.setenv("BRAIN_OUTPUT_INLINE_MAX", "10")
-    holder = {}
-    _stub_httpx(monkeypatch, _ok_payload("y" * 30), holder)
-    result = bridge.brain_turn(
-        "adversarial QA please",
-        stage="qa",
-        include_bundle=False,
-        project_root=str(proj),
-    )
-    assert result["status"] in ("REPORT", "XML_EXTRACTED")
-    assert result["output"].startswith("[brain-output]")
-    assert result["output_address"]
-    path = Path(result["output_address"])
-    if not path.is_absolute():
-        path = proj / path
-    artifact_text = path.read_text(encoding="utf-8", errors="replace")
-    assert "y" * 30 in artifact_text
-
-
 def test_preflight_stage_gate_admits_sprint_and_planner(tmp_path):
     """sprint and planner pass the request preflight like other real stages."""
     assert "sprint" in preflight.ALLOWED_STAGES
@@ -772,8 +379,8 @@ def test_no_invalid_stage_literals_in_prompt_surfaces():
 
     Why: a literal like stage="code review" teaches the Hands an enum
     the preflight rejects — exactly how one re-review turn lost its
-    routing. The set is imported from preflight, mirroring how
-    tests/test_brain_bridge.py imports it (copy that idiom).
+    routing. The set is imported from preflight so a deleted bridge
+    loader cannot drift the admitted stage names.
     """
     offenders = []
     for root in ("prompts/fragments", "agents", "docs"):
@@ -783,95 +390,6 @@ def test_no_invalid_stage_literals_in_prompt_surfaces():
                 if literal not in preflight.ALLOWED_STAGES:
                     offenders.append(path.as_posix() + ' -> stage="' + literal + '"')
     assert not offenders, "invalid stage literals: " + ", ".join(offenders)
-
-
-def _seed_current_version(root, version="9.94.1"):
-    """Give a throwaway bridge root the version the guard must expect.
-
-    The guard reads the source fragment first, so seeding it keeps the test
-    about artifact staleness instead of about missing sources.
-    """
-    frag_dir = root / "prompts" / "fragments"
-    frag_dir.mkdir(parents=True, exist_ok=True)
-    (frag_dir / "01-system_version.md").write_text(
-        f"<system_version>{version}</system_version>\n", encoding="utf-8"
-    )
-    (root / "system-prompt.md").write_text(
-        f"<system_version>{version}</system_version> full prompt body\n",
-        encoding="utf-8",
-    )
-
-
-def test_stale_stage_artifact_falls_back_to_the_full_prompt(fake_bridge_root):
-    """A stage artifact from an older release must never be served.
-
-    This is the release bug in miniature: the loader accepted any existing
-    artifact on `is_file()` alone, so a stale one silently overrode the
-    current rules with retired ones for every stage-scoped turn.
-    """
-    root = fake_bridge_root
-    _write_manifest(root)
-    _seed_current_version(root, "9.94.1")
-    stale = (
-        "<system_version>9.93.0</system_version>\n"
-        "STALE RULES FROM THE PREVIOUS RELEASE\n"
-    )
-    _write_artifact(root, "qa", stale)
-    full = (root / "system-prompt.md").read_text(encoding="utf-8")
-
-    served = bridge.load_system_prompt(stage="qa")
-
-    assert served == full, "a stale stage artifact was served"
-    assert "STALE RULES" not in served
-
-
-def test_current_stage_artifact_is_still_served(fake_bridge_root):
-    """The guard must not cost stage scoping when artifacts are fresh."""
-    root = fake_bridge_root
-    _write_manifest(root)
-    _seed_current_version(root, "9.94.1")
-    fresh = "<system_version>9.94.1</system_version>\nCURRENT STAGE RULES\n"
-    _write_artifact(root, "qa", fresh)
-
-    served = bridge.load_system_prompt(stage="qa")
-
-    assert "CURRENT STAGE RULES" in served, "the freshness guard broke scoping"
-
-
-def test_explicit_prompt_path_override_bypasses_the_freshness_guard(fake_bridge_root):
-    """An operator override is intentional and outranks the guard.
-
-    Resolution order stays explicit path first; gating it would make the
-    documented escape hatch unusable during an emergency deploy.
-    """
-    root = fake_bridge_root
-    _write_manifest(root)
-    _seed_current_version(root, "9.94.1")
-    override = root / "custom.md"
-    override.write_text(
-        "<system_version>0.0.0</system_version>\nOVERRIDDEN BODY\n", encoding="utf-8"
-    )
-
-    served = bridge.load_system_prompt(explicit_path=str(override), stage="qa")
-
-    assert "OVERRIDDEN BODY" in served
-
-
-def test_explicit_stage_artifact_override_is_never_gated(fake_bridge_root):
-    """An explicit path wins even when it names a stale stage artifact.
-
-    Operator intent outranks automatic freshness: an emergency override may
-    deliberately pin an older prompt while a release is being repaired.
-    """
-    root = fake_bridge_root
-    _write_manifest(root)
-    _seed_current_version(root, "9.94.1")
-    stale = "<system_version>9.93.0</system_version>\nPINNED OVERRIDE\n"
-    override = _write_artifact(root, "qa", stale)
-
-    served = bridge.load_system_prompt(explicit_path=str(override), stage="qa")
-
-    assert "PINNED OVERRIDE" in served
 
 
 def _run_assembler(args, cwd=REPO):

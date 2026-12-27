@@ -4,7 +4,7 @@
 import json
 import subprocess
 import sys
-import types
+import time
 from pathlib import Path
 
 import pytest
@@ -17,50 +17,40 @@ import server as bridge
 HELPER = BRIDGE_DIR / "parse_brain_output.py"
 
 
-class _FakeResp:
-    def __init__(self, payload):
-        self.status_code = 200
-        self.text = "ok"
-        self._payload = payload
-        self.headers = {"content-type": "application/json"}
-
-    def json(self):
-        return self._payload
-
-
-def _payload(text):
-    return {
-        "output": [
-            {"type": "message", "content": [{"type": "output_text", "text": text}]}
-        ]
-    }
-
-
-def _setup(tmp_path, monkeypatch, raw):
-    monkeypatch.setenv("BRAIN_SESSIONS_ROOT", str(tmp_path / "sessions"))
-    monkeypatch.setenv("BRAIN_API_KEY", "sk-test-key")
-    monkeypatch.delenv("BRAIN_TEMPERATURE", raising=False)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    prompt = tmp_path / ".config" / "opencode" / "sys.md"
-    prompt.parent.mkdir(parents=True, exist_ok=True)
-    prompt.write_text("sys", encoding="utf-8")
-    monkeypatch.setenv("BRAIN_SYSTEM_PROMPT", str(prompt))
-    (tmp_path / "tasks" / "backlog").mkdir(parents=True)
-    from litellm_double import FakeLiteLLM
-
-    monkeypatch.setattr(
-        bridge, "_litellm_module", lambda: FakeLiteLLM([_FakeResp(_payload(raw))])
-    )
-    target = (
-        bridge.brain_turn.fn if hasattr(bridge.brain_turn, "fn") else bridge.brain_turn
-    )
-    return target(
-        "q",
+def _persist_raw(tmp_path, raw, xml_blocks=None, diagnostics=None):
+    """Persist one raw reply through the surviving artifact helper."""
+    (tmp_path / "tasks").mkdir(parents=True, exist_ok=True)
+    blocks = list(xml_blocks or [])
+    address = bridge.persist_brain_turn_output(
+        project_root=tmp_path,
+        session_key="raw-session",
         task_id="424",
-        session_id="raw-session",
-        include_bundle=False,
-        project_root=str(tmp_path),
+        response_id="raw-resp",
+        xml_blocks=blocks,
+        full_output=raw,
+        truncated=False,
+        clock=time.gmtime,
+        block_count=len(blocks),
+        raw_bytes=len(raw.encode("utf-8")),
+        diagnostics=diagnostics
+        or {
+            "code": None,
+            "withheld_chars": 0,
+            "raw_bytes": len(raw.encode("utf-8")),
+            "raw_persisted": True,
+        },
     )
+    return {
+        "output_address": address,
+        "block_count": len(blocks),
+        "xml_blocks": blocks,
+        "output": raw,
+        "diagnostics": diagnostics
+        or {
+            "code": None,
+            "raw_persisted": True,
+        },
+    }
 
 
 def _artifact(tmp_path, result):
@@ -81,45 +71,64 @@ def _truncated_raw():
     return "````xml\n<hands_implementation_task>\n" + ("x" * 3000)
 
 
-def test_strict_reject_preserves_raw_bytes(tmp_path, monkeypatch):
+def test_strict_reject_preserves_raw_bytes(tmp_path):
     """A strict reject must never destroy the provider's complete raw text."""
     raw = _truncated_raw()
-    result = _setup(tmp_path, monkeypatch, raw)
+    with pytest.raises(ValueError):
+        bridge.extract_xml_blocks(raw)
+    result = _persist_raw(
+        tmp_path,
+        raw,
+        diagnostics={
+            "code": bridge.STRICT_XML_FENCE_FALLBACK_CODE,
+            "withheld_chars": len(raw),
+            "raw_bytes": len(raw.encode("utf-8")),
+            "raw_persisted": True,
+        },
+    )
     artifact = _artifact(tmp_path, result)
-    assert result["status"] == "REPORT"
-    assert result["output"].startswith("[xml-strict-reject]")
-    assert "chars withheld" in result["output"]
     assert artifact["full_output"] == raw
+    assert artifact["diagnostics"]["code"] == bridge.STRICT_XML_FENCE_FALLBACK_CODE
 
 
-def test_semantic_reject_preserves_raw(tmp_path, monkeypatch):
+def test_semantic_reject_preserves_raw(tmp_path):
     """A contract-incomplete block remains visible in the raw artifact."""
     raw = (
         "<hands_implementation_task><validation_phase>x</validation_phase>"
         "</hands_implementation_task>"
     )
-    result = _setup(tmp_path, monkeypatch, raw)
+    blocks = bridge.extract_xml_blocks(raw)
+    assert blocks
+    assert bridge.validate_hands_xml_blocks(blocks)
+    result = _persist_raw(tmp_path, raw, xml_blocks=blocks)
     artifact = _artifact(tmp_path, result)
-    assert result["status"] == "REPORT"
-    assert result["output"].startswith("[xml-semantic-reject]")
     assert artifact["full_output"] == raw
 
 
-def test_block_count_is_truthful(tmp_path, monkeypatch):
+def test_block_count_is_truthful(tmp_path):
     """Block count is a number of blocks, never the JSON byte length."""
     raw = "<hotfix>a</hotfix>\n<hotfix>b</hotfix>"
-    result = _setup(tmp_path, monkeypatch, raw)
+    blocks = bridge.extract_xml_blocks(raw)
+    result = _persist_raw(tmp_path, raw, xml_blocks=blocks)
     artifact = _artifact(tmp_path, result)
-    assert result["status"] == "XML_EXTRACTED"
     assert result["block_count"] == 2
     assert artifact["block_count"] == 2
     assert artifact["byte_counts"]["xml_blocks"] != 2
 
 
-def test_diagnostics_fields_present(tmp_path, monkeypatch):
+def test_diagnostics_fields_present(tmp_path):
     """Reject artifacts expose code, raw size, and persistence truth."""
     raw = _truncated_raw()
-    result = _setup(tmp_path, monkeypatch, raw)
+    result = _persist_raw(
+        tmp_path,
+        raw,
+        diagnostics={
+            "code": bridge.STRICT_XML_FENCE_FALLBACK_CODE,
+            "withheld_chars": len(raw),
+            "raw_bytes": len(raw.encode("utf-8")),
+            "raw_persisted": True,
+        },
+    )
     artifact = _artifact(tmp_path, result)
     assert artifact["diagnostics"]["code"] == bridge.STRICT_XML_FENCE_FALLBACK_CODE
     assert artifact["raw_bytes"] == len(raw.encode("utf-8"))
@@ -127,16 +136,16 @@ def test_diagnostics_fields_present(tmp_path, monkeypatch):
     assert result["diagnostics"]["raw_persisted"] is True
 
 
-def test_transcript_stays_compact_on_reject(tmp_path, monkeypatch):
-    """Replay history keeps a preview plus pointer, not the bulky raw body."""
-    raw = _truncated_raw()
-    result = _setup(tmp_path, monkeypatch, raw)
-    transcripts = list((tmp_path / "sessions").rglob("transcript.jsonl"))
-    assert transcripts
-    rows = [json.loads(line) for line in transcripts[0].read_text().splitlines()]
-    assistant = [row for row in rows if row.get("role") == "assistant"][-1]
-    assert len(assistant["content"]) < len(raw)
-    assert result["output_address"] in assistant["content"]
+def test_oversized_persisted_output_is_shaped(tmp_path, monkeypatch):
+    """Oversized inline output becomes a pointer to the persisted artifact."""
+    raw = "y" * 40
+    monkeypatch.setenv("BRAIN_OUTPUT_INLINE_MAX", "10")
+    result = _persist_raw(tmp_path, raw)
+    bridge._shape_oversized_result(result)
+    assert result["output"].startswith("[brain-output]")
+    assert result["output_address"]
+    artifact = _artifact(tmp_path, result)
+    assert artifact["full_output"] == raw
 
 
 def test_old_artifact_without_new_keys_reads(tmp_path):

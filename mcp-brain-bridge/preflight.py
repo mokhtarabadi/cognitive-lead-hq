@@ -211,32 +211,33 @@ def _check_required_tools(required_tools: object) -> tuple:
     return tuple(t.strip() for t in required_tools)
 
 
-#: The three supported cognitive modes. ``manual`` locks the Bridge transport
-#: and hands fenced prompts to the Manager; ``automatic`` keeps the legacy
-#: direct LiteLLM ``brain_turn`` path; ``relay`` routes ``brain_turn`` v2
+#: The two supported cognitive modes. ``manual`` locks the Bridge transport
+#: and hands fenced prompts to the Manager; ``relay`` routes ``brain_turn``
 #: through the live loopback ``brain-viewer`` API v2 and SSE stream.
-#: Anything else fails closed to ``manual``.
-COGNITIVE_MODES = ("manual", "automatic", "relay")
+#: Legacy ``automatic`` is retired and fails closed to ``manual``.
+#: Anything else also fails closed to ``manual``.
+COGNITIVE_MODES = ("manual", "relay")
 
 
 def resolve_cognitive_mode(
     project_root: Optional[Path] = None,
     env: Optional[Mapping[str, str]] = None,
-) -> tuple[Optional[str], str]:
+) -> tuple[str, str]:
     """Resolve the active cognitive mode before any Bridge transport.
 
-    Precedence is environment, then project config, then the distinct
-    ``(None, "unset")`` state so unconfigured legacy projects keep the
-    automatic transport path. An invalid environment value or malformed
-    config fails closed to ``manual``: a broken switch must never unlock
-    the Bridge. The source string is returned so the lock REPORT can name
-    exactly which input selected the mode.
+    Precedence is environment, then project config, then fail-closed
+    ``("manual", "default:manual")``. Legacy ``automatic`` mode is retired
+    and fails closed to ``manual`` with an explicit deprecation source tag.
+    Any invalid environment value or malformed config also fails closed to
+    ``manual``.
     """
     environ = os.environ if env is None else env
     raw_env = (environ.get("COGNITIVE_MODE") or "").strip().lower()
     if raw_env:
         if raw_env in COGNITIVE_MODES:
             return (raw_env, "env:COGNITIVE_MODE")
+        if raw_env == "automatic":
+            return ("manual", "deprecated:automatic->manual")
         return ("manual", f"fallback:invalid-env:{raw_env}")
     if project_root is not None:
         cfg = project_root / ".opencode" / "cognitive-mode.json"
@@ -250,8 +251,10 @@ def resolve_cognitive_mode(
                 raw_cfg = str(data.get("mode", "")).strip().lower()
                 if raw_cfg in COGNITIVE_MODES:
                     return (raw_cfg, "config:.opencode/cognitive-mode.json")
+                if raw_cfg == "automatic":
+                    return ("manual", "deprecated:automatic->manual")
             return ("manual", "fallback:invalid-config")
-    return (None, "unset")
+    return ("manual", "default:manual")
 
 
 @dataclass(frozen=True)
