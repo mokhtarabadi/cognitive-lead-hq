@@ -19,6 +19,7 @@ Custom-context MCP daemon: directory trees, source reads, signature extraction, 
 ## Key Risks & Invariants
 
 - ZAC enforcement point: staging goes through `stage_and_inject_diff`; never `git commit` directly.
+- QA transition atomicity: `qa_transition` pre-validates task markers and every `modified_files` entry (containment, flag refusal, existence or git-tracked deletion) BEFORE creating `tasks/qa/` or calling `git mv`, stripping/remapping only the active task path (`src`/`dest`) to its post-move `tasks/qa/<name>.md` path so missing inputs never leave a partial lane move. Untracked `.gitignore` entries are refused before the lane move, and already-staged deletions found only by `git diff --cached --no-renames --name-only` stay valid without being passed to `git add`.
 - Friction sensor: events append to `tasks/.sessions/friction-sensors.jsonl` with mode `0600` and symlink refusal. Secrets are redacted. Digest findings cap at 7. HQ export requires an explicit `hq_repo` or `CL_HQ_REPO`, `file:line` evidence, Manager approval, duplicate confirmation, workspace `--body-file`, at most 2 issues per retrospective, and at most 1 exporting batch per rolling 7-day UTC window. `qa_transition` and `commit_and_clean_task` record friction fail-soft and never fail the parent operation.
 - Path confinement: all scans stay inside project root; vendor dirs excluded.
 - Bundle lifecycle (META + supersede/archive) is the only writer of `tasks/archive/` moves.

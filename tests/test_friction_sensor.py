@@ -604,6 +604,304 @@ def test_qa_transition_records_rework_bounce_only_on_resubmission(tmp_path: Path
     assert "re-entered QA after prior submission" in stored
 
 
+def test_qa_transition_remaps_relative_pre_move_task_path_in_modified_files(
+    tmp_path: Path,
+) -> None:
+    """Passing tasks/in-progress/<task>.md in modified_files succeeds atomically."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    (tmp_path / "feature.py").write_text("x = 1\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "523-demo.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("523"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    (tmp_path / "feature.py").write_text("x = 2\n", encoding="utf-8")
+    result = mod.qa_transition(
+        "tasks/in-progress/523-demo.md",
+        modified_files=["feature.py", "tasks/in-progress/523-demo.md"],
+        project_root=str(tmp_path),
+    )
+    assert "QA transition complete" in result, result
+    assert "Remapped task path" in result, result
+
+    qa_file = tmp_path / "tasks" / "qa" / "523-demo.md"
+    assert qa_file.exists()
+    assert not task.exists()
+    qa_text = qa_file.read_text(encoding="utf-8")
+    assert "**File:** `tasks/qa/523-demo.md`" in qa_text
+    assert "+x = 2" in qa_text
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert "feature.py" in staged
+    assert "tasks/qa/523-demo.md" in staged
+
+
+def test_qa_transition_remaps_absolute_and_dot_prefixed_pre_move_task_paths(
+    tmp_path: Path,
+) -> None:
+    """Absolute and ./-prefixed pre-move task paths inside modified_files remap cleanly."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    (tmp_path / "app.py").write_text("v = 1\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "524-abs.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("524"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    (tmp_path / "app.py").write_text("v = 2\n", encoding="utf-8")
+    result = mod.qa_transition(
+        str(task),
+        modified_files=[
+            "app.py",
+            str(task),
+            "./tasks/in-progress/524-abs.md",
+        ],
+        project_root=str(tmp_path),
+    )
+    assert "QA transition complete" in result, result
+    qa_file = tmp_path / "tasks" / "qa" / "524-abs.md"
+    assert qa_file.exists()
+    assert not task.exists()
+    assert "+v = 2" in qa_file.read_text(encoding="utf-8")
+
+
+def test_qa_transition_aborts_before_move_on_missing_modified_file(
+    tmp_path: Path,
+) -> None:
+    """A missing path in modified_files aborts BEFORE any git mv, leaving task untouched."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    (tmp_path / "feature.py").write_text("x = 1\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "525-missing.md"
+    task.parent.mkdir(parents=True)
+    original_body = _task_body("525")
+    task.write_text(original_body, encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    (tmp_path / "feature.py").write_text("x = 2\n", encoding="utf-8")
+    result = mod.qa_transition(
+        "tasks/in-progress/525-missing.md",
+        modified_files=["feature.py", "does_not_exist.py"],
+        project_root=str(tmp_path),
+    )
+    assert "aborted before lane move" in result, result
+    assert "does_not_exist.py" in result, result
+    assert task.exists()
+    assert task.read_text(encoding="utf-8") == original_body
+    assert not (tmp_path / "tasks" / "qa" / "525-missing.md").exists()
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert staged == "", staged
+
+
+def test_qa_transition_allows_deleted_tracked_file_in_modified_files(
+    tmp_path: Path,
+) -> None:
+    """A tracked file deleted from the worktree passes pre-validation and stages deletion."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    obsolete = tmp_path / "obsolete.py"
+    obsolete.write_text("legacy = True\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "526-delete.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("526"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    obsolete.unlink()
+    result = mod.qa_transition(
+        "tasks/in-progress/526-delete.md",
+        modified_files=["obsolete.py"],
+        project_root=str(tmp_path),
+    )
+    assert "QA transition complete" in result, result
+    qa_file = tmp_path / "tasks" / "qa" / "526-delete.md"
+    assert qa_file.exists()
+    assert "-legacy = True" in qa_file.read_text(encoding="utf-8")
+
+
+def test_qa_transition_aborts_before_move_on_workspace_escape_or_flag_path(
+    tmp_path: Path,
+) -> None:
+    """Workspace-escaping and flag-like entries in modified_files abort BEFORE git mv."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    task = tmp_path / "tasks" / "in-progress" / "527-guard.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("527"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    escaped = mod.qa_transition(
+        "tasks/in-progress/527-guard.md",
+        modified_files=["../outside.py"],
+        project_root=str(tmp_path),
+    )
+    assert "aborted before lane move" in escaped, escaped
+    assert "escapes workspace" in escaped, escaped
+    assert task.exists()
+    assert not (tmp_path / "tasks" / "qa" / "527-guard.md").exists()
+
+    flagged = mod.qa_transition(
+        "tasks/in-progress/527-guard.md",
+        modified_files=["--all"],
+        project_root=str(tmp_path),
+    )
+    assert "aborted before lane move" in flagged, flagged
+    assert "flag-like" in flagged, flagged
+    assert task.exists()
+    assert not (tmp_path / "tasks" / "qa" / "527-guard.md").exists()
+
+
+def test_qa_transition_never_remaps_unrelated_missing_task_path(
+    tmp_path: Path,
+) -> None:
+    """Another missing task path in modified_files is never remapped and aborts before move."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    task = tmp_path / "tasks" / "in-progress" / "528-active.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("528"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    result = mod.qa_transition(
+        "tasks/in-progress/528-active.md",
+        modified_files=["tasks/in-progress/999-other.md"],
+        project_root=str(tmp_path),
+    )
+    assert "aborted before lane move" in result, result
+    assert "999-other.md" in result, result
+    assert task.exists()
+    assert not (tmp_path / "tasks" / "qa" / "528-active.md").exists()
+
+
+def test_qa_transition_allows_already_staged_deletion_without_git_add_crash(
+    tmp_path: Path,
+) -> None:
+    """An already-staged deletion (git rm) passes pre-validation without crashing git add."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    (tmp_path / "feature.py").write_text("x = 1\n", encoding="utf-8")
+    obsolete = tmp_path / "obsolete.py"
+    obsolete.write_text("legacy = True\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "529-staged-del.md"
+    task.parent.mkdir(parents=True)
+    task.write_text(_task_body("529"), encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    # Remove from both worktree and index so the path exists only in HEAD vs index diff.
+    subprocess.run(["git", "rm", "-q", "obsolete.py"], cwd=tmp_path, check=True)
+    (tmp_path / "feature.py").write_text("x = 2\n", encoding="utf-8")
+
+    result = mod.qa_transition(
+        "tasks/in-progress/529-staged-del.md",
+        modified_files=["feature.py", "obsolete.py"],
+        project_root=str(tmp_path),
+    )
+    assert "QA transition complete" in result, result
+    assert "obsolete.py" in result, result
+    qa_file = tmp_path / "tasks" / "qa" / "529-staged-del.md"
+    assert qa_file.exists()
+    assert not task.exists()
+    qa_text = qa_file.read_text(encoding="utf-8")
+    assert "+x = 2" in qa_text
+    assert "-legacy = True" in qa_text
+
+
+def test_qa_transition_aborts_before_move_on_untracked_gitignored_file(
+    tmp_path: Path,
+) -> None:
+    """An untracked gitignored file in modified_files aborts BEFORE git mv."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    (tmp_path / ".gitignore").write_text("ignored.log\n", encoding="utf-8")
+    task = tmp_path / "tasks" / "in-progress" / "530-ignored.md"
+    task.parent.mkdir(parents=True)
+    original_body = _task_body("530")
+    task.write_text(original_body, encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    (tmp_path / "ignored.log").write_text("noise\n", encoding="utf-8")
+    result = mod.qa_transition(
+        "tasks/in-progress/530-ignored.md",
+        modified_files=["ignored.log"],
+        project_root=str(tmp_path),
+    )
+    assert "aborted before lane move" in result, result
+    assert "ignored by .gitignore" in result, result
+    assert task.exists()
+    assert task.read_text(encoding="utf-8") == original_body
+    assert not (tmp_path / "tasks" / "qa" / "530-ignored.md").exists()
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--name-only"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert staged == "", staged
+
+
+def test_qa_transition_reports_invalid_task_file_before_move_on_missing_markers(
+    tmp_path: Path,
+) -> None:
+    """Missing task markers abort before lane move with invalid task file wording."""
+    import subprocess
+
+    mod = _load_context_server()
+    _git_repo(tmp_path)
+    task = tmp_path / "tasks" / "in-progress" / "531-malformed.md"
+    task.parent.mkdir(parents=True)
+    bad_body = "# Task 531: Bad\n\nNo File header or diff markers.\n"
+    task.write_text(bad_body, encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "chore: seed"], cwd=tmp_path, check=True)
+
+    result = mod.qa_transition(
+        "tasks/in-progress/531-malformed.md",
+        modified_files=[],
+        project_root=str(tmp_path),
+    )
+    assert "invalid task file (aborted before lane move)" in result, result
+    assert "invalid modified_files" not in result, result
+    assert task.exists()
+    assert task.read_text(encoding="utf-8") == bad_body
+    assert not (tmp_path / "tasks" / "qa" / "531-malformed.md").exists()
+
+
 def test_commit_and_clean_task_scans_pre_diff_friction_and_fails_soft(
     tmp_path: Path,
 ) -> None:

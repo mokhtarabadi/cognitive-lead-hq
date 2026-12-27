@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-context-server
 
+## [2026-12-27] ADR-025: Pre-move validation and task-path remapping in `qa_transition`
+
+- **Context:** `qa_transition` moved `tasks/in-progress/<name>.md` to `tasks/qa/<name>.md` and rewrote headers before validating or staging `modified_files`. When callers included the pre-move `task_file_path` in `modified_files` (as observed in Task 520) or passed a nonexistent path, `git add` failed after the file had already vanished from `tasks/in-progress/`, leaving a partial transition requiring manual recovery via `stage_and_inject_diff`.
+- **Decision:** Add undecorated helper `_prepare_qa_modified_files(modified_files, workspace_root, src_resolved, dest_resolved)` above `@_project_tool` on `qa_transition` and invoke it alongside a pre-move `**File:**` / `BEGIN_GIT_DIFF` marker check BEFORE creating `tasks/qa/` or calling `git mv`. Reject empty, flag-like (`-...`), workspace-escaping, missing untracked paths, and untracked `.gitignore` entries via pre-move `git check-ignore` before any move; preserve legitimate tracked-file deletions via `git ls-files`; split already-staged deletions into a 4-tuple so paths found only by `git diff --cached --no-renames --name-only` are reported without being passed to `git add`; and strip/remap ONLY resolved matches of the active task file (`src_resolved` or `dest_resolved`) because `dest` is staged atomically after the move.
+- **Consequences:** Passing `tasks/in-progress/<name>.md` inside `modified_files` succeeds atomically without error, unrelated missing task paths are never remapped, invalid paths abort cleanly with the active task untouched in `tasks/in-progress/`, and the 19-tool FastMCP registry pin remains intact. Syncing the installed copy under `~/.config/opencode/mcp-context-server/` and restarting `mcp-context.service` occurs outside workspace scope after closure.
+- **Rollback:** Revert `_prepare_qa_modified_files`, the pre-move validation block in `mcp-context-server/server.py`, and the 9 total new tests in `tests/test_friction_sensor.py`.
+
 ## [2026-12-27] ADR-024: Passive friction sensor, retrospective digest, and Manager-gated HQ exporter
 
 - **Context:** Retrospective review previously depended on manual scanning of closed tasks and changelog lines. Downstream projects also needed a gated path to export systemic findings without hardcoding an HQ repository slug or writing issue bodies through inline `--body`.

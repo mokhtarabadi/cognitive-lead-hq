@@ -1694,6 +1694,174 @@ def unstage_files(files: list[str], project_root: str | None = None) -> str:
         return f"❌ Error unstaging files: {str(e)}"
 
 
+def _prepare_qa_modified_files(
+    modified_files: list[str] | None,
+    workspace_root: Path,
+    src_resolved: Path,
+    dest_resolved: Path,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Validate and normalize ``modified_files`` for ``qa_transition`` before any lane move.
+
+    Enforces workspace containment, refuses empty/non-string or flag-like (``-...``)
+    entries, strips/remaps ONLY resolved matches of the active task file
+    (``src_resolved`` or ``dest_resolved``), rejects untracked gitignored paths before
+    ``git mv`` so ``git add`` cannot fail mid-transition, and separates disk-absent
+    tracked deletions into two distinct git states:
+
+    - ``files_to_stage``: disk-existing non-ignored entries plus unstaged deletions
+      still present in the git index (``git ls-files``), which ``git add --`` must stage.
+    - ``already_staged_deletions``: disk-absent paths removed from the index but still
+      deleted relative to ``HEAD`` (``git diff --cached --no-renames --name-only``).
+      Passing those paths to ``git add --`` exits 128 because git finds them in neither
+      the worktree nor the index, so they pass validation without entering ``git add``.
+
+    Args:
+        modified_files: Caller-supplied list of paths to stage alongside the moved task.
+        workspace_root: Resolved absolute path to the git repository root.
+        src_resolved: Resolved path of the active ``tasks/in-progress/<name>.md`` file.
+        dest_resolved: Resolved path of the destination ``tasks/qa/<name>.md`` file.
+
+    Returns:
+        Tuple of ``(files_to_stage, already_staged_deletions, remapped_task_paths,
+        validation_errors)``.
+    """
+    if not modified_files:
+        return [], [], [], []
+
+    existing_candidates: list[str] = []
+    missing_candidates: list[tuple[str, str]] = []
+    remapped_task_paths: list[str] = []
+    validation_errors: list[str] = []
+    seen_existing: set[str] = set()
+    seen_missing: set[str] = set()
+    seen_remapped: set[str] = set()
+
+    for raw in modified_files:
+        # Reject non-string or blank inputs before any Path construction.
+        if not isinstance(raw, str) or not raw.strip():
+            validation_errors.append(f"{raw!r} (empty path)")
+            continue
+        cleaned = raw.strip()
+        # Refuse flag-like values defensively even though git commands pass `--`.
+        if cleaned.startswith("-"):
+            validation_errors.append(f"{cleaned} (flag-like path refused)")
+            continue
+
+        raw_path = Path(cleaned)
+        candidate = raw_path if raw_path.is_absolute() else workspace_root / raw_path
+
+        # Containment check runs on the resolved path so symlinks and `..` cannot escape.
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(workspace_root)
+        except ValueError:
+            validation_errors.append(f"{cleaned} (escapes workspace)")
+            continue
+        except OSError as exc:
+            validation_errors.append(f"{cleaned} (invalid path: {exc})")
+            continue
+
+        # Strip/remap ONLY resolved matches of the active task file (pre- or post-move).
+        if resolved == src_resolved or resolved == dest_resolved:
+            if cleaned not in seen_remapped:
+                seen_remapped.add(cleaned)
+                remapped_task_paths.append(cleaned)
+            continue
+
+        # Preserve lexical repo-relative path for in-repo symlinks so git stages the link.
+        if candidate.is_symlink():
+            try:
+                lexical_path = candidate.parent.resolve() / candidate.name
+                rel_str = lexical_path.relative_to(workspace_root).as_posix()
+            except ValueError:
+                rel_str = resolved.relative_to(workspace_root).as_posix()
+            if rel_str not in seen_existing:
+                seen_existing.add(rel_str)
+                existing_candidates.append(rel_str)
+            continue
+
+        rel_str = resolved.relative_to(workspace_root).as_posix()
+        if candidate.exists():
+            if rel_str not in seen_existing:
+                seen_existing.add(rel_str)
+                existing_candidates.append(rel_str)
+        else:
+            if rel_str not in seen_missing:
+                seen_missing.add(rel_str)
+                missing_candidates.append((cleaned, rel_str))
+
+    # Reject untracked gitignored paths before any move so `git add --` cannot fail post-move.
+    # Without `--no-index`, `git check-ignore` automatically skips already-tracked files.
+    files_to_stage: list[str] = []
+    if existing_candidates:
+        ignore_proc = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "check-ignore", "--"]
+            + existing_candidates,
+            capture_output=True,
+            text=True,
+            cwd=str(workspace_root),
+        )
+        ignored_set = (
+            set(ignore_proc.stdout.splitlines())
+            if ignore_proc.returncode == 0
+            else set()
+        )
+        for rel_str in existing_candidates:
+            if rel_str in ignored_set:
+                validation_errors.append(f"{rel_str} (ignored by .gitignore)")
+            else:
+                files_to_stage.append(rel_str)
+
+    # Batch git queries ONLY for disk-absent paths to preserve both deletion states.
+    already_staged_deletions: list[str] = []
+    if missing_candidates:
+        rel_missing = [rel for _, rel in missing_candidates]
+        ls_proc = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "ls-files", "--"] + rel_missing,
+            capture_output=True,
+            text=True,
+            cwd=str(workspace_root),
+        )
+        tracked_in_index = (
+            set(ls_proc.stdout.splitlines()) if ls_proc.returncode == 0 else set()
+        )
+
+        # Query staged deletions with `--no-renames` so staged `git mv` old paths stay visible.
+        not_in_index = [rel for rel in rel_missing if rel not in tracked_in_index]
+        staged_deleted_set: set[str] = set()
+        if not_in_index:
+            diff_proc = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "core.quotepath=false",
+                    "diff",
+                    "--cached",
+                    "--no-renames",
+                    "--name-only",
+                    "--",
+                ]
+                + not_in_index,
+                capture_output=True,
+                text=True,
+                cwd=str(workspace_root),
+            )
+            if diff_proc.returncode == 0:
+                staged_deleted_set = set(diff_proc.stdout.splitlines())
+
+        for cleaned, rel_str in missing_candidates:
+            if rel_str in tracked_in_index:
+                # Unstaged worktree deletion: still in index, so `git add --` must stage it.
+                files_to_stage.append(rel_str)
+            elif rel_str in staged_deleted_set:
+                # Already staged deletion (`git rm` or prior stage): valid, never pass to `git add`.
+                already_staged_deletions.append(rel_str)
+            else:
+                validation_errors.append(f"{cleaned} (file not found)")
+
+    return files_to_stage, already_staged_deletions, remapped_task_paths, validation_errors
+
+
 @_project_tool
 def qa_transition(
     task_file_path: str, modified_files: list[str] = [], project_root: str | None = None
@@ -1701,15 +1869,18 @@ def qa_transition(
     """
     Atomically transitions a task from tasks/in-progress/ to tasks/qa/:
     1. Validates path and ensures task resides in tasks/in-progress/
-    2. Moves task file to tasks/qa/ via git mv (fallback to shutil.move + git add)
-    3. Rewrites the **File:** metadata header to tasks/qa/<filename>
-    4. Stages modified_files + destination task file (explicit staging)
-    5. Extracts staged diff excluding tasks/ (:!tasks/)
-    6. Injects diff block between <!-- BEGIN_GIT_DIFF --> and <!-- END_GIT_DIFF -->
-    7. Validates header consistency and returns confirmation
+    2. Pre-validates **File:** and diff markers, then every modified_files entry
+       (containment, flag refusal, existence or git-tracked deletion) BEFORE git mv,
+       stripping or remapping only the active task path to the post-move dest
+    3. Moves task file to tasks/qa/ via git mv (fallback to shutil.move + git add)
+    4. Rewrites the **File:** metadata header to tasks/qa/<filename>
+    5. Stages validated modified files + destination task file (explicit staging)
+    6. Extracts staged diff excluding tasks/ (:!tasks/)
+    7. Injects diff block between <!-- BEGIN_GIT_DIFF --> and <!-- END_GIT_DIFF -->
+    8. Validates header consistency and returns confirmation
     """
     try:
-        workspace_root = _repo_root(task_file_path, project_root)
+        workspace_root = _repo_root(task_file_path, project_root).resolve()
         src = Path(task_file_path)
         src = src if src.is_absolute() else workspace_root / src
 
@@ -1743,7 +1914,44 @@ def qa_transition(
             )
 
         dest = workspace_root / "tasks" / "qa" / task_name
+        dest_resolved = dest.resolve()
         expected_header = f"tasks/qa/{task_name}"
+
+        # Pre-move content gate: abort before creating tasks/qa/ or calling git mv.
+        try:
+            src_content = src_resolved.read_text(encoding="utf-8")
+        except Exception as e:
+            return (
+                f"❌ Error: invalid task file (aborted before lane move): "
+                f"could not read task file {src_resolved}: {e}"
+            )
+        if not re.search(r"\*\*File:\*\*\s*`[^`]+`", src_content):
+            return (
+                "❌ Error: invalid task file (aborted before lane move): "
+                f"missing **File:** header in {src_resolved}"
+            )
+        if not re.search(
+            r"<!-- BEGIN_GIT_DIFF -->.*<!-- END_GIT_DIFF -->", src_content, re.DOTALL
+        ):
+            return (
+                "❌ Error: invalid task file (aborted before lane move): "
+                f"missing BEGIN_GIT_DIFF/END_GIT_DIFF markers in {src_resolved}"
+            )
+
+        (
+            validated_files,
+            already_staged_deletions,
+            remapped_task_paths,
+            validation_errors,
+        ) = _prepare_qa_modified_files(
+            modified_files, workspace_root, src_resolved, dest_resolved
+        )
+        if validation_errors:
+            return (
+                "❌ Error: invalid modified_files (aborted before lane move): "
+                + "; ".join(validation_errors)
+            )
+
         dest.parent.mkdir(parents=True, exist_ok=True)
 
         # 2. Move task file to tasks/qa/ via git mv (fallback to shutil.move + git add)
@@ -1809,7 +2017,7 @@ def qa_transition(
             return f"❌ Error writing header update to {dest}: {e}"
 
         # 4. Stages modified_files + destination task file (explicit staging)
-        files_to_stage = list(modified_files) + [str(dest)]
+        files_to_stage = list(validated_files) + [str(dest)]
         try:
             subprocess.run(
                 ["git", "add", "--"] + files_to_stage,
@@ -1898,15 +2106,22 @@ def qa_transition(
         except Exception as e:
             return f"❌ Error validating header: {e}"
 
+        reported_files = list(validated_files) + list(already_staged_deletions)
         files_str = (
-            ", ".join(modified_files)
-            if modified_files
+            ", ".join(reported_files)
+            if reported_files
             else "(no code files — diff will be sentinel)"
+        )
+        remap_note = (
+            f"\n   Remapped task path in modified_files → {expected_header}"
+            if remapped_task_paths
+            else ""
         )
         return (
             f"✅ QA transition complete: {task_file_path} → {expected_header}\n"
             f"   Staged files: {files_str}\n"
             f"   Header synced and diff injected into {expected_header}"
+            f"{remap_note}"
         )
 
     except Exception as e:
