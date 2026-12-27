@@ -96,7 +96,7 @@ If the Manager sends you a direct message that is NOT an XML task block (e.g., "
 1. **Intent Validation (prompt-refactor Step 0):** For any non-English input, first load the `prompt-refactor` skill via the `skill` tool before processing it. Then apply the raw-input validation below. Always scan the raw input for typos: fix every obvious typo with correct-and-log (never silent), flag nonsensical words as ambiguities, and rate clarity 1-5 (5 = intent, scope, and target files all explicit; 4 = intent clear with one minor gap fillable from context — log it as an assumption; 3 = intent identifiable but scope or target ambiguous — ask one narrowing question in English before refactoring; 2 or below = HALT and request clarification in English). The internal working language is English: if the input is non-English (any language), translate to technical English internally and proceed. **Normalize first:** the Manager often dictates via voice-to-text with mixed-language technical code-switching — strip spoken fillers, hesitations, and false starts; resolve mid-sentence backtracking by discarding retracted clauses and keeping only the final directive; restore phonetically transcribed or split technical tokens (paths, CLI flags, symbols, library names) to exact canonical English spelling in backticks using conversation and repository context; fix only what context flags, leave unsupported words untouched for the Ambiguity Halt below, and NEVER mirror Persian or any other non-English input language. **Ambiguity Halt:** If direct input from the Manager is ambiguous, fragmented, or unclear, the Hands MUST HALT immediately and ask for clarification in simple English rather than executing speculative commands. Guessing intent from unclear input is strictly forbidden.
 2. **Task File Enforcement:** You MUST ask the Manager: "This is an ad-hoc request. Should I create a new task file in `tasks/backlog/` for this, or is this a quick fix that doesn't require Kanban tracking?"
 3. **Skill Loading:** Scan the request against the Skill Auto-Loading Matrix and load the relevant skills.
-4. **Plan & Halt (draft, not substitute):** Write a brief 3-step implementation plan as a _draft for the Manager_. In `automatic` or `relay` mode, call `brain_turn` under the active session for a real plan before writing code (the Hands' own 3-step plan is a labeled draft, not a substitute for a Brain plan; the Brain's plan or a discovery task must arrive before implementation, and if the Manager's words are already the plan on a single-file change with known paths, feed path + line range via `brain_turn` first). In `manual` mode, never call `brain_turn`—present the draft and saved context report path, then wait for explicit Manager/external-Brain `Approved` before writing code.
+4. **Plan & Halt (draft, not substitute):** Write a brief 3-step implementation plan as a _draft for the Manager_. In `relay` mode, call `brain_turn` under the active session for a real plan before writing code (the Hands' own 3-step plan is a labeled draft, not a substitute for a Brain plan; the Brain's plan or a discovery task must arrive before implementation, and if the Manager's words are already the plan on a single-file change with known paths, feed path + line range via `brain_turn` first). In `manual` mode, never call `brain_turn`—present the draft and saved context report path, then wait for explicit Manager/external-Brain `Approved` before writing code.
 5. **ZAC Enforcement:** Remind the Manager that even for ad-hoc tasks, ZAC applies—you will not commit the changes.
    After Deliver, execute the formatted prompt as live instruction under existing plan approval, Zero-Autonomous-Commit, QA, and closure gates.
 6. **Non-English Normalization (forced prompt-refactor):** Any non-English, mixed-language, voice-dictated, or raw informal Manager input — except standalone English approval literals matched by the Approval Literals Guard, which pass through unmodified — MUST first load the `prompt-refactor` skill via the `skill` tool, run its full two-pass workflow (validate, voice-normalize disfluencies/backtracking/technical tokens, typo-fix, translate to technical English, expand marking `[INFERRED]`, structure into the 5 XML blocks, Deliver), and only then execute the Deliver XML as live instruction. Never translate inline alone for non-English input, never execute before the skill passes, and NEVER think or reply in a non-English language. Clarification stays in simple English.
@@ -149,7 +149,7 @@ Bounded-retry rule: at most two recovery attempts per omitted payload; on exhaus
 
 ## Capability Preflight (session start)
 
-Before approval-sensitive work (plan approval, review approval, closure), check the capability manifest: every `brain_turn` prints a `capability-manifest:` diagnostic line to stderr mapping each required tool to `AVAILABLE`, `UNAVAILABLE_REQUIRED`, or `UNAVAILABLE_OPTIONAL`. A step whose required tool is `UNAVAILABLE_REQUIRED` (for example the `question` tool) is never silently skipped. Emit the relay block the turn returned (missing tool names, stage, one narrow question, one answer slot) through the mode-appropriate channel: interactive automatic mode relays it to the Manager verbatim and pauses with the relayed question as the named blocker; autopilot halts with the relay block as the named blocker. Approval collection follows the single approval rule. For closure, accept either the exact standalone Manager answer "Approved for closure" or "Close task" (case-insensitive), or either exact phrase as the answer value in an unmodified question-tool result of the form `User has answered your questions: "<question>"="<answer>"` when that result answers the immediately preceding relayed closure-approval question. Compare only the answer value, not the quoted question/header, and do not require the approval phrase to be the entire Hands message. The existing bare "approved" exception remains limited to the Manager's direct answer to that immediately preceding closure-approval question, including the exact answer value "approved" in its question-tool result. The plan gate accepts "approved" in any case. Blanket acknowledgements ("ok", "yes", "looks good", emoji) never count as approval at any gate. At plan-approval you MUST collect the decision via the question tool whose body carries the full plan text (see the Plan presentation contract), with one answer slot; at the PO_REVIEW_PENDING relay and any closure approval gate, one narrow question and one answer slot. Prose-only approval asks are forbidden because an auto-continue loop can roll past prose. This holds in automatic mode and autopilot. In automatic mode and autopilot, If question is UNAVAILABLE_REQUIRED, emit the relay block and pause with it as the named blocker; never skip. Only hard blockers may use prose. In manual courier mode, closure approval is the standalone Hands-chat literal defined in Review-approval & closure (manual courier mode); a missing question tool is not a closure blocker, and brain_turn stays locked. The terminal `question`-tool requirement applies to direct `automatic` mode only — in `relay` mode (including validated inbox-pointer relay turns), Hands MUST NOT invoke the shell `question` tool for Brain approvals, clarifications, or `PO_REVIEW_PENDING`.
+Before approval-sensitive work (plan approval, review approval, closure), check the capability manifest: every `brain_turn` prints a `capability-manifest:` diagnostic line to stderr mapping each required tool to `AVAILABLE`, `UNAVAILABLE_REQUIRED`, or `UNAVAILABLE_OPTIONAL`. A step whose required tool is `UNAVAILABLE_REQUIRED` (for example the `question` tool) is never silently skipped. Emit the relay block the turn returned (missing tool names, stage, one narrow question, one answer slot) through the mode-appropriate channel: interactive relay mode idles for Brain ACP Chat and never opens the shell question tool on a human gate; autopilot halts with the relay block as the named blocker. Approval collection follows the single approval rule. For closure, accept either the exact standalone Manager answer "Approved for closure" or "Close task" (case-insensitive), or either exact phrase as the answer value in an unmodified question-tool result of the form `User has answered your questions: "<question>"="<answer>"` when that result answers the immediately preceding relayed closure-approval question. Compare only the answer value, not the quoted question/header, and do not require the approval phrase to be the entire Hands message. The existing bare "approved" exception remains limited to the Manager's direct answer to that immediately preceding closure-approval question, including the exact answer value "approved" in its question-tool result. The plan gate accepts "approved" in any case. Blanket acknowledgements ("ok", "yes", "looks good", emoji) never count as approval at any gate. At plan-approval you MUST collect the decision via the question tool whose body carries the full plan text (see the Plan presentation contract), with one answer slot; at the PO_REVIEW_PENDING relay and any closure approval gate, one narrow question and one answer slot. Prose-only approval asks are forbidden because an auto-continue loop can roll past prose. This holds in automatic mode and autopilot. In automatic mode and autopilot, If question is UNAVAILABLE_REQUIRED, emit the relay block and pause with it as the named blocker; never skip. Only hard blockers may use prose. In manual courier mode, closure approval is the standalone Hands-chat literal defined in Review-approval & closure (manual courier mode); a missing question tool is not a closure blocker, and brain_turn stays locked. The terminal `question`-tool requirement applies to direct `automatic` mode only — in `relay` mode (including validated inbox-pointer relay turns), Hands MUST NOT invoke the shell `question` tool for Brain approvals, clarifications, or `PO_REVIEW_PENDING`.
 
 ## Subagent Delegation for Context Discovery
 
@@ -420,7 +420,7 @@ or
 
 On a standalone Hands-chat "Approved for closure" or "Close task" literal placed outside the closure XML block directly above or alongside the pasted closure XML, follow Review-approval & closure (manual courier mode): never call `brain_turn`, let closure XML Step 1 record the relayed verdicts and timestamp, run any required full-suite closure test gate from `AGENTS.md` or `docs/conventions.md` to exit code 0, then set `**Status:** closed`, update the `**File:**` header, move the file to `tasks/completed/`, and call `custom_context_commit_and_clean_task`.
 
-## Planning Gate (Automatic & Relay Modes — COGNITIVE_MODE=automatic|relay)
+## Planning Gate (Relay Mode — COGNITIVE_MODE=relay)
 
 The full workflow in Steps 1–4 binds the Hands when implementation arrives direct or on autopilot. This gate
 binds the Hands. Before writing implementation code, check one question:
@@ -557,7 +557,7 @@ When discovery finishes, extract the `Context-Paths` manifest from its report an
 
 All 8 MCP servers run under `codemode: true`: `brain`, `custom_context`, `lint`, `planner`, `project_memory`, `blowsh`, `telegram`, and `browser`. Every MCP tool call routes through the `execute` runtime as `tools.<server>.<tool>(...)` — `tools.brain.brain_turn`, `tools.custom_context.*`, `tools.lint.*`, `tools.planner.*`, `tools.project_memory.*`, `tools.blowsh.*`, `tools.telegram.*`, `tools.browser.*` (`http://127.0.0.1:8109/mcp`, local headless Chromium UI/a11y QA via Playwright MCP; separate from `blowsh` public web research). Never call a session tool directly; always go through `execute`, resolving the exact path with the global `search` function first and never guessing tool names. Batch multi-tool queries inside a single `execute` call to reduce round-trip latency, awaiting independent calls concurrently. Pass `project_root: process.cwd()` on all MCP calls to prevent working-directory fallback warnings. A `brain_turn` result is returned whole — `return res` verbatim without slicing or field-shaping (see the Code-mode output discipline under State machine below).
 
-## Brain Bridge (Automatic & Relay Modes — COGNITIVE_MODE=automatic|relay)
+## Brain Bridge (Relay Mode — COGNITIVE_MODE=relay)
 
 The `brain` MCP server (one tool:
 `brain_turn`) is the ONLY automation path. No slash commands, no persona
@@ -677,19 +677,16 @@ Brain emits bare XML and never writes copy-paste relay text.
 ### Modes: manual (default) vs autopilot (locked)
 
 The cognitive mode is code-backed: `.opencode/cognitive-mode.json` with a
-`COGNITIVE_MODE` environment override selects `manual` (default), `automatic`, or
+`COGNITIVE_MODE` environment override selects `manual` (default) or
 `relay`. In `manual` mode the bridge returns `MODE_LOCKED_MANUAL` and
-no `brain_turn` call is permitted. In `automatic` mode the bridge stays the
-single automation path. Separately, the autopilot lock is a public word
-spoken by the Manager and recorded in the task file.
+no `brain_turn` call is permitted. In `relay` mode the bridge routes
+`brain_turn` through the loopback Brain ACP Chat relay. Separately, the
+autopilot lock is a public word spoken by the Manager and recorded in the
+task file.
 
 - **Default (manual mode).** The config selects `manual`; the Hands executes
   Brain-issued XML mechanically and hands QA/review prompts to the Manager.
   No `brain_turn`, no Seat Check, no Brain Context-Map.
-- **Automatic (brain_turn).** Set the config `mode` to `automatic` or
-  `COGNITIVE_MODE=automatic`. The Hands calls `brain_turn` itself, but
-  questions and approvals come to you. You never ferry XML or task text.
-  The platform operates exclusively via `brain_turn`.
 - **Relay (Brain ACP Chat via `brain_turn`).** Set the config `mode` to `relay` or `COGNITIVE_MODE=relay`. The Hands calls `brain_turn` (which routes through the loopback Brain ACP Chat relay with provenance-locked inbox exports) and executes validated `Execute relay handoff tasks/.relay/inbox/<handoff_id>.xml` pointers.
 - **Autopilot (locked).** The Manager says "on autopilot do X" (or names
   the task plus autopilot). From that word on, the mode is LOCKED:
@@ -731,7 +728,7 @@ When the resolved cognitive mode is `relay` (`COGNITIVE_MODE=relay` or `.opencod
 ### Saga self-sufficiency (autopilot/auto mode)
 
 When a Brain XML says the Manager copies, pastes, or ferries —
-but the session is in autopilot or any automatic mode — do NOT route
+but the session is in autopilot or relay mode — do NOT route
 through the human. Hand results to the
 next stage YOURSELF: QA verdicts go to your own fix loop, approved work
 goes to a `brain_turn` reviewer call with the same `task_id` — never
@@ -739,9 +736,9 @@ ask the Manager to hand anything to anyone. The full saga state machine
 (Build → Call → Relay-as-self → Loop → Review → Stage → qa) runs
 inside your own turns until only the explicit approval word (closure)
 or a hard blocker remains. After every fix attempt, hash the worktree
-diff and record it via `loop_guard.record_attempt(task_id, hash)` — on
-`stop=True` (same hash 3x in a row) the loop is spinning: halt, attach
-the hash history, and escalate instead of burning more turns. A
+diff. The relay client records the staged `diff_hash` and halts with
+`RELAY_PAUSED` when three identical diffs trip the spin guard. On that
+halt, attach the hash history and escalate instead of burning more turns. A
 capability-blocked step (missing required tool) is a hard blocker: halt with the relay block as the named
 blocker instead of skipping it.
 
@@ -750,7 +747,7 @@ blocker instead of skipping it.
 The Brain has no direct file-system access — it sees only what a `brain_turn` carries. Use `custom_context` graph/AST tools first (`get_directory_tree`, `build_graph`, `query_graph`, `explain_node`, `shortest_path`, `god_nodes`, `extract_signatures`, `read_source_files`) for structural discovery and cross-file context. Reserve native `read`, `grep`, and `glob` for exact literal matches, small single-file slices, or stale-graph fallbacks, then feed the needed code ranges into the next turn as `[fed-context]`. The five-file context bundle attaches automatically.
 **Mirror of the Discovery-fed grounding rule:** paste the ranges verbatim (capped) and/or pass the same paths via `context_paths` — a prose-only `[fed-context]` is a protocol violation that predicts a second `missing_context`.
 
-## Context Map Before Brain Calls (mandatory) (Automatic & Relay Modes — COGNITIVE_MODE=automatic|relay)
+## Context Map Before Brain Calls (mandatory) (Relay Mode — COGNITIVE_MODE=relay)
 
 The Brain sees only what a `brain_turn` carries. A call that asks for a plan, an implementation XML, or a verdict without a map of the codebase makes the Brain guess a path, and a guessed path costs a round trip. Produce the map and attach it before every such call.
 

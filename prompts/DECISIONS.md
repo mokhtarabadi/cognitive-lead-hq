@@ -1,5 +1,12 @@
 # Architectural Decisions: prompts
 
+## [2026-12-27] ADR-007: One canonical system prompt (`v10.0.0`)
+
+- **Context:** Dual-mode assembly kept `system-prompt.md` and `system-prompt.manual.md` in sync by filtering mode blocks. That split drifted from the live `manual | relay` topology and left stage artifacts in the release set.
+- **Decision:** Assemble one `system-prompt.md` at `10.0.0`. Retire the manual twin, `prompts/stage-manifest.json`, stage artifacts, and mode tags. `--check` gates only the unified prompt and fails if a leftover mode tag or retired artifact remains.
+- **Consequences:** Manual Courier and Brain ACP Chat Relay load the same prompt. Historical ADR text that quotes retired mode tags stays unchanged.
+- **Rollback:** Restore the dual-mode assembler, both prompt artifacts, and version `9.106.0`.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

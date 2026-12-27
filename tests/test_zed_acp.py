@@ -656,7 +656,7 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     for needle in (
         "harnesses/",
-        "system-prompt.manual.md",
+        "system-prompt.md",
         "acp-opencode",
         "acp-agy",
         "acp-grok",
@@ -665,7 +665,7 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
         "27",
         "28",
         "manual",
-        "automatic",
+        "relay",
         "LLM.txt",
         "project-memory",
         "workflows/global-install-upgrade",
@@ -876,11 +876,13 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     assert "zen-bridge/uv.lock" in u2_section, "U2 must copy zen-bridge/uv.lock before uv sync --frozen"
     assert u2_section.index("zen-bridge/uv.lock") < u2_section.index('zen-bridge" && uv sync --frozen')
 
-    # V2: U4 must never rm -f system-prompt.*.md blindly; execute its cleanup loop on tmp_path.
+    # V2: U4 must never rm -f system-prompt.*.md blindly; execute cleanup on tmp_path.
     u4_section = upgrade_section.split("### U4.", 1)[1].split("### U5.", 1)[0]
     assert "rm -f ~/.config/opencode/system-prompt.*.md" not in u4_section
     assert "system-prompt.manual.md" in u4_section
-    # Run the actual cleanup logic against a synthetic directory to prove manual prompt survives while stage files go.
+    assert "rm -f ~/.config/opencode/system-prompt.manual.md" in u4_section
+    # Run the actual cleanup logic against a synthetic directory to prove the
+    # unified prompt survives while the manual twin and stage files go.
     fake_root = tmp_path / "opencode"
     fake_root.mkdir()
     for fname in (
@@ -891,11 +893,11 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     ):
         (fake_root / fname).write_text("x", encoding="utf-8")
     loop_match = re.search(
-        r"(for stale_prompt in .*?done)",
+        r"(rm -f ~/.config/opencode/system-prompt\.manual\.md\nfor stale_prompt in .*?done)",
         u4_section,
         re.DOTALL,
     )
-    assert loop_match, "U4 must include an explicit stale_prompt loop skipping system-prompt.manual.md"
+    assert loop_match, "U4 must remove the manual twin and leftover stage prompt copies"
     test_loop = loop_match.group(1).replace("~/.config/opencode", str(fake_root))
     run_loop = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", test_loop],
@@ -905,7 +907,7 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     )
     assert run_loop.returncode == 0, run_loop.stderr
     assert (fake_root / "system-prompt.md").exists()
-    assert (fake_root / "system-prompt.manual.md").exists()
+    assert not (fake_root / "system-prompt.manual.md").exists()
     assert not (fake_root / "system-prompt.plan.md").exists()
     assert not (fake_root / "system-prompt.qa.md").exists()
 
@@ -916,13 +918,11 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     assert "rm -rf /tmp/cognitive-lead-hq" in u8_section, "U8 must clean /tmp/cognitive-lead-hq when CLONED_TMP=1"
     assert u8_section.rindex("diff -") < u8_section.index("rm -rf /tmp/cognitive-lead-hq")
 
-    # V4: U1 must generate gitignored build/stage-prompts/ via --stages BEFORE --check.
+    # V4: U1 must freshness-check the unified prompt and must not regenerate stage artifacts.
     u1_section = upgrade_section.split("### U1.", 1)[1].split("### U2.", 1)[0]
-    assert 'assemble_system_prompt.py" --stages' in u1_section
     assert 'assemble_system_prompt.py" --check' in u1_section
-    assert u1_section.index('assemble_system_prompt.py" --stages') < u1_section.index(
-        'assemble_system_prompt.py" --check'
-    )
+    assert 'assemble_system_prompt.py" --stages' not in u1_section
+    assert "build/stage-prompts" not in u1_section
 
     # V5: U7 mcp-telegram restart must be gated on mcp-telegram-server/main.py;
     #     U8 :8110 health curl must be gated on brain-viewer.service active;
@@ -936,9 +936,10 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
 
 
 def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
-    """LLM.txt must cite 9.106.0 and document relay token, mode, and drift checks."""
+    """LLM.txt must cite 10.0.0 and document relay token, mode, and drift checks."""
     text = (REPO / "LLM.txt").read_text(encoding="utf-8")
-    assert "9.106.0" in text
+    assert "10.0.0" in text
+    assert "9.106.0" not in text
     assert "9.105.0" not in text
     assert "9.104.2" not in text
     assert "relay_v2.py" in text

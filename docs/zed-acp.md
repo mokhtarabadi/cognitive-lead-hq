@@ -114,7 +114,7 @@ Expected output shows `RUNNING` for `opencode`, `agy`, `grok`, `cursor`, and `ge
 1. **Open the project in Zed over SSH Remote:** Connect from Zed Desktop or Mobile to the remote server and open `/home/mohammad/cognitive-lead-hq` (or any target project).
 2. **Pick your Hands in Zed's Agent Panel:** Open the Agent Panel selector and choose `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, or `Gemini CLI (Hands)`.
 3. **Run Manual Mode (`MODE: manual`) with AI Studio:**
-   - Load `system-prompt.manual.md` (or use the Prompt Composer web tool) in Google AI Studio.
+   - Load `system-prompt.md` (or use the Prompt Composer web tool) in Google AI Studio.
    - Paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks from AI Studio into the Zed Agent Panel.
    - For discovery turns, the Hands compiles one `context-reports/<file>.md` bundle and replies with its path; open that file in Zed and send it to AI Studio.
    - For implementation turns, review the changes in Zed's native Git diff viewer and pass `tasks/qa/<task>.md` back to AI Studio for `[QA Engineer]` and `[Code Reviewer]`.

@@ -8,15 +8,18 @@ equal the committed file (same contract as lint_system_prompt_sync).
 
 import json
 import re
+import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts" / "prompt-build"))
-from assemble_system_prompt import _filter_mode_blocks
+import assemble_system_prompt
+from assemble_system_prompt import _reject_mode_tags
 
 SHIPPED = REPO / "system-prompt.md"
 FRAGMENT_01 = REPO / "prompts" / "fragments" / "01-system_version.md"
@@ -53,7 +56,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.106.0"
+    assert shipped == "10.0.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -406,7 +409,7 @@ def test_executor_preflight_and_manual_protocol_match_courier_closure():
         "## Subagent Delegation for Context Discovery", 1
     )[0]
     assert "manual mode relays it" not in preflight
-    assert "interactive automatic mode relays it" in preflight
+    assert "interactive relay mode idles for Brain ACP Chat" in preflight
     courier_idx = preflight.index("In manual courier mode, closure approval")
     unavail_idx = preflight.index("If question is UNAVAILABLE_REQUIRED")
     assert courier_idx > unavail_idx
@@ -420,21 +423,22 @@ def test_executor_preflight_and_manual_protocol_match_courier_closure():
 
 
 def test_manual_step8_requires_hands_literal_verdict_log_and_closure_suite():
-    """Manual Step 8 must avoid Hands-first deadlock and require literal, verdicts, and suite gate."""
+    """Unified Step 8 keeps the Hands-chat literal, verdicts, suite gate, and Relay idle."""
     fragment = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
-    manual_prompt = _read(REPO / "system-prompt.manual.md")
-    for text in (fragment, manual_prompt):
-        scoped = text.split("<!--MODE:manual-->")[-1] if "<!--MODE:manual-->" in text else text
-        step8 = scoped.split(
+    shipped = _read(SHIPPED)
+    for text in (fragment, shipped):
+        step8 = text.split(
             "8. **Step 8: Final PO Acceptance & Atomic Commit (Manager + Hands)**", 1
         )[1].split("9. **Step 9:", 1)[0]
         assert "After that Hands-chat literal" not in step8
-        assert "After explicit Manager approval in the external Brain chat" in step8
+        assert "After explicit Manager approval" in step8
         assert "Approved for closure" in step8
         assert "Close task" in step8
         assert "Hands chat" in step8
         assert "outside the closure XML" in step8
         assert "Approval given only in the external Brain chat does not authorize the Hands to close" in step8
+        assert "Brain ACP Chat" in step8
+        assert "closure inbox pointer" in step8
         assert "`QA_PASSED`" in step8
         assert "`PO_REVIEW_PENDING`" in step8
         assert "AGENTS.md" in step8
@@ -442,21 +446,23 @@ def test_manual_step8_requires_hands_literal_verdict_log_and_closure_suite():
         assert "full-suite" in step8
 
 
-def test_automatic_step8_does_not_leak_manual_courier_rules():
-    """Automatic-mode Step 8 must stay free of manual courier paste instructions."""
+def test_unified_step8_names_courier_and_relay_without_live_automatic_mode():
+    """Unified Step 8 names Manual Courier and Relay, and does not revive LiteLLM automatic mode."""
     shipped = _read(SHIPPED)
     step8 = shipped.split(
         "8. **Step 8: Final PO Acceptance & Atomic Commit", 1
     )[1].split("9. **Step 9:", 1)[0]
-    assert "manual courier mode" not in step8
-    assert "external Brain chat" not in step8
+    assert "Manual Courier Mode" in step8
+    assert "Relay Mode" in step8
+    assert "There is no LiteLLM automatic mode" in step8
+    assert "MODE: AUTOMATIC" not in step8
 
 
 def test_manual_code_reviewer_requires_hands_chat_paste():
-    """Manual Code Reviewer must remind the Manager to paste the literal in Hands chat."""
+    """Code Reviewer must remind the Manager to paste the literal in Hands chat."""
     fragment = _read(REPO / "prompts" / "fragments" / "personas" / "code-reviewer.md")
-    manual_prompt = _read(REPO / "system-prompt.manual.md")
-    for text in (fragment, manual_prompt):
+    shipped = _read(SHIPPED)
+    for text in (fragment, shipped):
         assert "pasted in the Hands chat directly above the closure XML" in text
 
 
@@ -491,9 +497,10 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_106_0():
+def test_shipped_prompt_version_is_10_0_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.106.0" in prompt
+    assert "10.0.0" in prompt
+    assert "9.106.0" not in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -501,7 +508,6 @@ def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
     executor = _read(EXECUTOR)
     fragment = _read(FRAGMENT_09)
     shipped = _read(SHIPPED)
-    manual = _read(REPO / "system-prompt.manual.md")
     assert "## Output Contract — Simple fluent English in Markdown" in executor
     for retired in (
         "openchamber_render",
@@ -514,9 +520,6 @@ def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
         assert retired not in executor, f"retired token in executor: {retired}"
         assert retired not in fragment, f"retired token in fragment 09: {retired}"
         assert retired not in shipped, f"retired token in system-prompt.md: {retired}"
-        assert retired not in manual, (
-            f"retired token in system-prompt.manual.md: {retired}"
-        )
 
 
 def test_assembler_output_matches_shipped(tmp_path):
@@ -736,9 +739,9 @@ def test_discovery_defines_context_paths_manifest():
     )
     assert "plain paths for small ones" not in text
     summary = _read(FRAGMENT_09)
-    assert "### Context Manifest" in summary
-    assert "Context-Paths:" in summary
-    assert "- path/to/file.ext#Lstart-end" in summary
+    assert "Discovery report ready at" in summary
+    assert "brain_turn(context_paths=[...])" in summary
+    assert "### Context Manifest" not in summary
     assert "[path#Lstart-end, ...]" not in summary
 
 
@@ -752,13 +755,11 @@ def test_executor_documents_code_mode_tool_calling():
 
 
 def test_manual_handoff_assigns_brain_turn_to_hands():
-    """Manual mode must not route task text through the Manager.
+    """Relay Mode chains brain_turn; Manual Courier keeps the fenced handoff.
 
-    Regression: manual summaries and persona behaviors told the Manager
-    to copy task files and QA/review prompts between the Hands and the
-    Brain, contradicting the Bridge protocol — the Hands invokes
-    `brain_turn` directly in both modes and the Manager only gates
-    approvals and Relay questions.
+    The unified prompt serves both paths. Relay forbids Manager ferrying of
+    task text. Manual Courier still presents the tasks/qa path and the fenced
+    QA or review prompt for the external Brain.
     """
     shipped = _read(SHIPPED)
     for forbidden in (
@@ -766,16 +767,10 @@ def test_manual_handoff_assigns_brain_turn_to_hands():
         "Manager ferries task files",
         "ferries task files and XML",
         "ferries task files by hand",
-        "copies it to the Hands",
-        "brings the result back",
-        "paste the file tree and code context back",
-        "pastes the Hands",
-        "where to paste it",
-        "hand over to the Code Reviewer",
         "copy-paste relay instructions expected",
     ):
-        assert forbidden not in shipped, f"manual ferrying instruction: {forbidden}"
-    assert "only gates approvals" in shipped
+        assert forbidden not in shipped, f"relay ferrying instruction: {forbidden}"
+    assert "The Manager never ferries task text" in shipped
     impl_line = (
         '"Task implemented, reasoning logged, Git diff injected, '
         'and QA/review chained via `brain_turn`."'
@@ -786,26 +781,20 @@ def test_manual_handoff_assigns_brain_turn_to_hands():
     )
     assert shipped.count(impl_line) == 1, "impl handoff line must appear exactly once"
     assert shipped.count(combined_line) == 1, "combined handoff line must differ"
+    assert "QA/review prompt ready for the external Brain." in shipped
     agents = _read(ROOT_AGENTS)
     assert "please copy the contents of `tasks/qa/" not in agents
     assert "QA/review chained via `brain_turn`" in agents
     assert "do NOT emit copy-paste task ferrying instructions" in _read(EXECUTOR)
-    assert "Revised-plan `brain_turn` chained with the discovery manifest." in shipped
+    assert "Revised-plan `brain_turn` chained with the discovery report." in shipped
     assert "A revised-plan `brain_turn` is chained" not in shipped
-    assert "invoke a revised-plan `brain_turn` yourself" in shipped
-    assert (
-        "HALT after discovery and invoke a revised-plan `brain_turn` yourself"
-        in shipped
-    )
+    assert "Relay Mode feeds that report through `brain_turn(context_paths=[...])`" in shipped
     assert "output the context report path for Orchestrator review" not in shipped
-    assert "feeding the discovery report manifest via `context_paths=[...]`" in shipped
-    hands_call = shipped.index("invokes the QA/review `brain_turn` itself")
+    hands_call = shipped.index("the Hands invokes that QA or review `brain_turn` itself")
     done_mark = shipped.index("you are DONE")
     assert hands_call < done_mark, "DONE must not precede the QA/review chain"
     assert "chain the next `brain_turn` yourself" not in shipped
     assert "chain the fix/review `brain_turn` calls yourself" not in shipped
-    assert "the Hands invokes each next `brain_turn`" in shipped
-    assert "the Hands invokes fix/re-review `brain_turn` calls" in shipped
     assert "XX-task-name.md" not in agents
     assert "Read the active task file's `**File:**` path" in agents
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -817,66 +806,47 @@ def test_manual_handoff_assigns_brain_turn_to_hands():
 
 
 def test_unified_brain_turn_topology():
+    """The unified role names Manual Courier and Relay, and living sources carry no MODE tags."""
     role_text = (REPO / "prompts" / "fragments" / "02-role.md").read_text(
         encoding="utf-8"
     )
-    assert "never as a manual copy-paste courier" in role_text
-    assert "exclusively via `mcp-brain-bridge` (`brain_turn`)" in role_text
-    paths = list((REPO / "prompts" / "fragments").glob("*.md")) + list(
-        (REPO / "prompts" / "fragments" / "personas").glob("*.md")
-    )
+    assert "Manual Courier Mode" in role_text
+    assert "Brain ACP Chat Relay Mode" in role_text
+    assert "brain_turn" in role_text
+    paths = [
+        path
+        for path in list((REPO / "prompts" / "fragments").glob("*.md"))
+        + list((REPO / "prompts" / "fragments" / "personas").glob("*.md"))
+        if path.name not in {"DECISIONS.md", "README.md"}
+    ]
     for path in paths:
         content = path.read_text(encoding="utf-8")
-        # Stack-based order/nesting validator: reject close-before-open,
-        # nested mode tags, and mismatched modes.
-        stack = []
-        for m in re.finditer(r"<!--/?MODE:(automatic|manual)-->", content):
-            token = m.group(0)
-            if token.startswith("<!--/MODE:"):
-                mode = m.group(1)
-                if not stack or stack[-1] != mode:
-                    raise AssertionError(
-                        f"Mismatched/closed-before-open MODE tag in {path.name}: {token}"
-                    )
-                stack.pop()
-            else:
-                stack.append(m.group(1))
-        assert not stack, f"Unclosed MODE tag in {path.name}: {stack}"
+        assert "<!--MODE:" not in content, path.name
+        assert "<!--/MODE:" not in content, path.name
 
 
 def test_manual_prompt_courier_and_fenced_xml():
-    """The manual artifact must be a courier, fenced-XML prompt with no
-    automatic-only transport assumptions and no leaked MODE tags."""
-    manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.106.0</system_version>" in manual
-    assert "<!--MODE:" not in manual
-    assert "<!--/MODE:" not in manual
-    assert "Executive Technical Output Contract" in manual
-    assert "```xml" in manual
-    for automatic_only in (
-        "never as a manual copy-paste courier",
-        "exclusively via `mcp-brain-bridge` (`brain_turn`)",
-        "QA/review chained via `brain_turn`.",
-        "invoke a revised-plan `brain_turn`",
-        "Manager-Facing Concision Contract",
-        "Stop at the QA chain.",
-    ):
-        assert automatic_only not in manual, (
-            f"automatic-only phrase leaked into manual prompt: {automatic_only}"
-        )
+    """The unified prompt is a fenced courier-plus-relay artifact with no MODE tags."""
     shipped = _read(SHIPPED)
+    assert "<system_version>10.0.0</system_version>" in shipped
+    assert "<!--MODE:" not in shipped
+    assert "<!--/MODE:" not in shipped
+    assert "Executive Technical Output Contract" in shipped
+    assert "```xml" in shipped
+    assert "Manual Courier Mode" in shipped
+    assert "Relay Mode" in shipped
+    assert "There is no LiteLLM automatic mode" in shipped
     for broken in (
         "\n Only produce",
         "\n Instruct the Hands",
         "\n **Machine-Readable",
         "\n Match approval",
     ):
-        assert broken not in shipped, f"broken line in automatic: {broken!r}"
-        assert broken not in manual, f"broken line in manual: {broken!r}"
+        assert broken not in shipped, f"broken line in unified prompt: {broken!r}"
 
 
-def test_assembler_manual_output_matches_shipped(tmp_path):
-    """`--mode manual` must reproduce the committed manual artifact byte-for-byte."""
+def test_assembler_rejects_retired_manual_mode_flag(tmp_path):
+    """The retired `--mode manual` flag must exit non-zero and write no twin."""
     manual_out = tmp_path / "system-prompt.manual.md"
     proc = subprocess.run(
         [
@@ -891,8 +861,9 @@ def test_assembler_manual_output_matches_shipped(tmp_path):
         text=True,
         cwd=str(REPO),
     )
-    assert proc.returncode == 0, proc.stderr[-2000:]
-    assert manual_out.read_bytes() == (REPO / "system-prompt.manual.md").read_bytes()
+    assert proc.returncode != 0, proc.stderr[-2000:]
+    assert not manual_out.exists()
+    assert not (REPO / "system-prompt.manual.md").exists()
 
 
 def test_capability_exact_grants_memory_tools():
@@ -1046,13 +1017,13 @@ def test_approval_literal_single_home():
 def test_worked_examples_contain_literal_task_block():
     """The G1 examples are real blocks, not a description of blocks (V2).
 
-    Dual-mode: 2 automatic (unwrapped) + 2 manual (fenced) examples.
+    Unified prompt: two fenced examples, one ```xml and one ````xml.
     """
     text = _read(FRAGMENT_09)
     assert "<worked_examples>" in text
     section = text.split("<worked_examples>")[1].split("</worked_examples>")[0]
-    assert section.count("<hands_implementation_task>") == 4
-    assert section.count("</hands_implementation_task>") == 4
+    assert section.count("<hands_implementation_task>") == 2
+    assert section.count("</hands_implementation_task>") == 2
     assert "require_recipient" in section
     assert section.count("```xml") >= 1
     assert section.count("````xml") >= 1
@@ -1113,8 +1084,13 @@ def test_every_worked_example_has_validation_phase():
     """Every worked example carries one validation block (V24)."""
     text = _read(FRAGMENT_09)
     section = text.split("<worked_examples>")[1].split("</worked_examples>")[0]
-    assert section.count("<validation_phase>") == 2
-    assert section.count("</validation_phase>") == 2
+    validation_blocks = section.count("<validation_phase>") + section.count(
+        "<!--INCLUDE:shared/validation-phase.md"
+    )
+    assert validation_blocks == 2
+    assert section.count("</validation_phase>") + section.count(
+        "<!--INCLUDE:shared/validation-phase.md"
+    ) == 2
 
 
 def test_fragment_closing_tags_at_column_zero():
@@ -1289,39 +1265,26 @@ def test_concision_contract_mirrored_in_all_surfaces():
     assert hits == ["13-constraints.md"], f"unexpected concision copies: {hits}"
 
 
-def test_filter_mode_blocks_invalid_mode_raises():
-    with pytest.raises(ValueError):
-        _filter_mode_blocks("body", "invalid")
+def test_reject_mode_tags_accepts_unified_body():
+    _reject_mode_tags("unified body without markers", "fixture.md")
 
 
-def test_filter_mode_blocks_mismatched_tags_raises():
-    with pytest.raises(ValueError):
-        _filter_mode_blocks("<!--MODE:manual-->x<!--/MODE:automatic-->", "manual")
+def test_reject_mode_tags_raises_on_opening_tag():
+    with pytest.raises(ValueError, match="Leftover mode tag"):
+        _reject_mode_tags("<!--MODE:manual-->x", "fixture.md")
 
 
-def test_filter_mode_blocks_inverted_tags_raises():
-    with pytest.raises(ValueError):
-        _filter_mode_blocks("<!--/MODE:manual-->x<!--MODE:manual-->", "manual")
+def test_reject_mode_tags_raises_on_closing_tag():
+    with pytest.raises(ValueError, match="Leftover mode tag"):
+        _reject_mode_tags("x<!--/MODE:automatic-->", "fixture.md")
 
 
-def test_filter_mode_blocks_unclosed_raises():
-    with pytest.raises(ValueError):
-        _filter_mode_blocks("<!--MODE:manual-->x", "manual")
-
-
-def test_filter_mode_blocks_matching_body_exact():
-    text = "<!--MODE:manual-->\nhello\n<!--/MODE:manual-->"
-    assert _filter_mode_blocks(text, "manual") == "hello"
-
-
-def test_filter_mode_blocks_line_anchored_no_extra_blanks():
-    text = "para one.\n<!--MODE:manual-->\nhello\n<!--/MODE:manual-->\npara two."
-    assert _filter_mode_blocks(text, "manual") == "para one.\nhello\npara two."
-    dropped = "para one.\n<!--MODE:automatic-->\nbye\n<!--/MODE:automatic-->\npara two."
-    assert _filter_mode_blocks(dropped, "manual") == "para one.\npara two."
-    leading = "<!--MODE:automatic-->\nbye\n<!--/MODE:automatic-->\npara two."
-    assert _filter_mode_blocks(leading, "manual") == "para two."
-    assert _filter_mode_blocks(leading, "manual").startswith("para")
+def test_reject_mode_tags_raises_on_paired_block():
+    with pytest.raises(ValueError, match="Leftover mode tag"):
+        _reject_mode_tags(
+            "<!--MODE:manual-->\nhello\n<!--/MODE:manual-->",
+            "fixture.md",
+        )
 
 
 def test_cognitive_mode_config_is_manual_by_default():
@@ -1434,24 +1397,24 @@ def test_docs_compaction_aligned_to_200k():
 
 
 def test_prompt_composer_defaults_to_manual_prompt():
-    """The composer fetches the manual prompt by default and keeps a switcher."""
+    """The composer fetches only the unified prompt and shows no mode switcher."""
     html = (REPO / "tools" / "prompt-composer" / "index.html").read_text(
         encoding="utf-8"
     )
-    assert "system-prompt.manual.md" in html
-    # Match single or double quotes so Prettier formatting of DEFAULT_STATE does not break the check.
-    assert re.search(
-        r"""['"]prompt-mode['"]\s*:\s*['"]manual['"]""",
-        html,
-    ), "Prompt Composer DEFAULT_STATE must default prompt-mode to manual"
-    assert 'id="prompt-mode"' in html
-    assert "onPromptModeChange()" in html
+    assert "system-prompt.manual.md" not in html
+    assert "SYSTEM_PROMPT_URL" in html
+    assert 'id="prompt-mode-badge"' in html
+    assert "Unified Prompt" in html
+    assert 'id="prompt-mode"' not in html
+    assert "onPromptModeChange()" not in html
     assert "system-prompt.md" in html
+    assert '<option value="automatic">' not in html
     readme = (REPO / "tools" / "prompt-composer" / "README.md").read_text(
         encoding="utf-8"
     )
     assert "GitHub Pages" in readme
-    assert "system-prompt.manual.md" in readme
+    assert "system-prompt.md" in readme
+    assert "system-prompt.manual.md" not in readme
     for stale in ("fragment sources", "manifest.txt", "authoring workflow"):
         assert stale not in readme, f"stale composer description: {stale}"
 
@@ -1463,9 +1426,10 @@ def test_docs_reconcile_dual_mode_switch():
         for needle in (
             ".opencode/cognitive-mode.json",
             "COGNITIVE_MODE",
-            "system-prompt.manual.md",
+            "system-prompt.md",
         ):
             assert needle in text, f"{name} missing {needle}"
+        assert "system-prompt.manual.md" not in text, f"{name} still names the manual twin"
     bridge = (REPO / "docs" / "brain-bridge.md").read_text(encoding="utf-8")
     assert "MODE_LOCKED_MANUAL" in bridge
     assert "Hands invokes brain_turn directly" not in bridge
@@ -1475,7 +1439,7 @@ def test_docs_reconcile_dual_mode_switch():
 
 def test_manual_mode_discovery_is_single_file_and_concise():
     """Manual Mode discovery compiles one file and outputs one path line only."""
-    manual = _read(REPO / "system-prompt.manual.md")
+    manual = _read(SHIPPED)
     assert "<hands_discovery_task>" in manual
     discovery_block = manual.split("<hands_discovery_task>", 1)[1].split(
         "</hands_discovery_task>", 1
@@ -1500,7 +1464,7 @@ def test_manual_mode_discovery_is_single_file_and_concise():
 
 def test_task_475_amendment_role_agent_skill_contracts():
     """Verify Task 475 amendment upgrades across prompts, agents, and skills."""
-    for prompt_file in (SHIPPED, REPO / "system-prompt.manual.md"):
+    for prompt_file in (SHIPPED,):
         text = _read(prompt_file)
         for needle in (
             "Failure Modes & Blast Radius",
@@ -1547,7 +1511,6 @@ def test_task_type_enum_synced_across_linter_docs_skills_prompts_and_agents():
         REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "04-archive.md",
         REPO / "prompts" / "fragments" / "13-constraints.md",
         REPO / "system-prompt.md",
-        REPO / "system-prompt.manual.md",
         REPO / "agents" / "cognitive-executor.md",
     ]
     for path in canonical:
@@ -1569,8 +1532,7 @@ def test_single_turn_brainstorm_plus_blueprint_contract():
     frag_11 = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
     frag_12 = _read(REPO / "prompts" / "fragments" / "12-brainstorming_protocol.md")
     shipped = _read(SHIPPED)
-    manual = _read(REPO / "system-prompt.manual.md")
-    for text in (frag_11, shipped, manual):
+    for text in (frag_11, shipped):
         assert "Same-Turn Blueprint Continuity" in text
         assert "in the SAME turn" in text
     assert "full Step 3 Markdown Blueprint in the SAME turn" in frag_05
@@ -1630,10 +1592,9 @@ def test_bounded_semantic_emoji_policy_preserves_approval_and_machine_guards():
     frag_13 = _read(REPO / "prompts" / "fragments" / "13-constraints.md")
     frag_20 = _read(REPO / "prompts" / "fragments" / "20-communication_examples.md")
     shipped = _read(SHIPPED)
-    manual = _read(REPO / "system-prompt.manual.md")
     executor = _read(EXECUTOR)
 
-    for text in (frag_20, shipped, manual):
+    for text in (frag_20, shipped):
         assert "No emoji." not in text
         assert "Bounded Semantic Emoji & Visual Readability Policy" in text
         assert "at most one per heading or status badge" in text
@@ -1643,7 +1604,6 @@ def test_bounded_semantic_emoji_policy_preserves_approval_and_machine_guards():
     # Approval gate MUST keep rejecting emoji-only replies verbatim.
     assert "emoji-only replies" in frag_13
     assert "emoji-only replies" in shipped
-    assert "emoji-only replies" in manual
 
 
 def test_tri_mode_relay_documented_across_agents_skills_and_docs():
@@ -1669,10 +1629,7 @@ def test_tri_mode_relay_documented_across_agents_skills_and_docs():
         assert "Task 511" not in text, path
 
     discovery = _read(DISCOVERY)
-    assert (
-        "In `automatic` or `relay` mode" in discovery
-        or "automatic or relay mode" in discovery
-    )
+    assert "In `relay` mode the manifest feeds `brain_turn(context_paths=[...])`" in discovery
 
     skill_paths = (
         REPO / "skill-templates" / "brain-orchestration" / "SKILL.md",
@@ -1715,10 +1672,9 @@ def test_self_improvement_sensor_and_workspace_body_file_contract():
     fragment_01 = _read(FRAGMENT_01)
     fragment_21 = _read(REPO / "prompts" / "fragments" / "21-self_improvement_protocol.md")
     shipped = _read(SHIPPED)
-    manual = _read(REPO / "system-prompt.manual.md")
-    for text in (fragment_01, shipped, manual):
-        assert "<system_version>9.106.0</system_version>" in text
-    for text in (fragment_21, shipped, manual):
+    for text in (fragment_01, shipped):
+        assert "<system_version>10.0.0</system_version>" in text
+    for text in (fragment_21, shipped):
         assert "tasks/.sessions/friction-sensors.jsonl" in text
         assert "tasks/.sessions/hq-sensor-exports.jsonl" in text
         assert "build_retrospective_digest" in text
@@ -1802,3 +1758,103 @@ def test_executor_relay_mode_forbids_shell_question_tool_on_human_gates():
         assert "brain-viewer" not in text, path
         assert "render_output" not in text, path
         assert "Task 517" not in text, path
+
+
+def _copy_prompt_tree(tmp_path: Path) -> Path:
+    """Copy the live prompts tree so a negative assembly case cannot mutate sources.
+
+    Args:
+        tmp_path: Pytest scratch directory that owns the copied tree.
+
+    Returns:
+        The copied ``prompts/`` directory, whose parent layout matches the
+        assembler include resolver (``fragments/`` beside ``shared/``).
+    """
+    dest = tmp_path / "prompts"
+    shutil.copytree(REPO / "prompts", dest)
+    return dest
+
+
+def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
+    """Unified prompt contract: one artifact, no mode tags, no stage twin.
+
+    Happy: fragment and shipped prompt declare 10.0.0, the shipped prompt
+    carries zero MODE tags, and ``--check`` exits 0.
+    Boundary: the manual twin, stage manifest, and stage artifacts are gone,
+    and Prompt Composer fetches only ``system-prompt.md``.
+    Negative: a leftover MODE tag raises ``ValueError``, and the retired
+    ``--mode manual`` / ``--stages`` flags exit non-zero.
+    Concurrency: four parallel assemblies write byte-identical copies of the
+    shipped prompt.
+    """
+    fragment = _read(FRAGMENT_01)
+    shipped = _read(SHIPPED)
+    assert "<system_version>10.0.0</system_version>" in fragment
+    assert "<system_version>10.0.0</system_version>" in shipped
+    assert "<!--MODE:" not in shipped
+    assert "<!--/MODE:" not in shipped
+    check = subprocess.run(
+        [sys.executable, str(ASSEMBLER), "--check"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert check.returncode == 0, check.stderr
+
+    assert not (REPO / "system-prompt.manual.md").exists()
+    assert not (REPO / "prompts" / "stage-manifest.json").exists()
+    stage_dir = REPO / "build" / "stage-prompts"
+    stage_artifacts = (
+        sorted(stage_dir.glob("system-prompt.*.md")) if stage_dir.is_dir() else []
+    )
+    assert stage_artifacts == []
+    composer = _read(REPO / "tools" / "prompt-composer" / "index.html")
+    assert "system-prompt.md" in composer
+    assert "system-prompt.manual.md" not in composer
+    assert '<option value="automatic">' not in composer
+
+    prompts_copy = _copy_prompt_tree(tmp_path)
+    stray = prompts_copy / "fragments" / "04-ai_objective.md"
+    stray.write_text(
+        stray.read_text(encoding="utf-8")
+        + "\n<!--MODE:automatic-->\nstray automatic\n<!--/MODE:automatic-->\n"
+        + "<!--MODE:manual-->\nstray manual\n<!--/MODE:manual-->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        assemble_system_prompt.assemble(
+            output_path=str(tmp_path / "stray.md"),
+            fragments_dir=str(prompts_copy / "fragments"),
+            shared_dir=str(prompts_copy / "shared"),
+            manifest_path=str(prompts_copy / "manifest.txt"),
+        )
+    for flag in ("--mode", "--stages"):
+        args = [sys.executable, str(ASSEMBLER), flag]
+        if flag == "--mode":
+            args.append("manual")
+        proc = subprocess.run(
+            args,
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0, flag
+
+    shipped_bytes = SHIPPED.read_bytes()
+
+    def _assemble_one(index: int) -> bytes:
+        out = tmp_path / f"concurrent-{index}.md"
+        assemble_system_prompt.assemble(
+            output_path=str(out),
+            fragments_dir=str(REPO / "prompts" / "fragments"),
+            shared_dir=str(REPO / "prompts" / "shared"),
+            manifest_path=str(REPO / "prompts" / "manifest.txt"),
+        )
+        return out.read_bytes()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        blobs = list(pool.map(_assemble_one, range(4)))
+    assert len(blobs) == 4
+    assert all(blob == shipped_bytes for blob in blobs)

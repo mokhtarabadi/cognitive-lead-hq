@@ -431,47 +431,32 @@ def _slugify_heading(line: str) -> str:
     return "_".join(words) or "tail"
 
 
-def _verify_persona_routing(
-    slice_filenames: Sequence[str], stage_manifest_path: Optional[str]
-) -> None:
-    """Check the split persona slices against the stage routing manifest.
+def _verify_persona_routing(slice_filenames: Sequence[str], personas_dir: Path) -> None:
+    """Check the split persona slices against the personas manifest.
 
-    The routing manifest names the persona slice files per stage. A renamed
-    seat (or a slice added/removed without touching the manifest) must fail
-    loudly here: a silent drift would make the stage artifacts ship a roster
-    the routing table does not know about.
+    The personas manifest is the ordered roster for the unified prompt. A
+    renamed seat, or a slice added without updating that index, must fail
+    loudly here.
 
     Args:
         slice_filenames: The slice filenames written by the split.
-        stage_manifest_path: Path to the routing manifest, or None.
+        personas_dir: Directory that owns ``manifest.txt``.
 
     Raises:
-        SystemExit: via _halt() when the two sides disagree.
+        SystemExit: via _halt() when the written slices and the index disagree.
     """
-    if not stage_manifest_path:
+    manifest = personas_dir / PERSONAS_MANIFEST_NAME
+    if not manifest.is_file():
         return
-    path = Path(stage_manifest_path)
-    if not path.is_file():
-        return
-
-    data = json.loads(path.read_text(encoding="utf-8"))
-    declared = data.get("personas") or {}
-    declared_files = {
-        meta.get("file") for meta in declared.values() if isinstance(meta, dict)
-    }
-    declared_files.discard(None)
-
-    missing = [name for name in slice_filenames if name not in declared_files]
-    if missing:
+    declared = [
+        line.strip()
+        for line in manifest.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if declared != list(slice_filenames):
         _halt(
-            f"Persona slice file(s) {missing} are not declared in the stage "
-            f"routing manifest {path}."
-        )
-    extra = sorted(name for name in declared_files if name not in slice_filenames)
-    if extra:
-        _halt(
-            f"Persona slice file(s) {extra} are declared in the stage routing "
-            f"manifest {path} but are missing from the <personas> block."
+            f"Persona slice order {list(slice_filenames)} does not match "
+            f"{manifest}: {declared}."
         )
 
 
@@ -530,13 +515,6 @@ def split_system_prompt(
     Path(manifest_path).parent.mkdir(parents=True, exist_ok=True)
     personas_dir = frag_dir / PERSONAS_DIR_NAME
 
-    # The routing manifest is optional: when it sits next to the fragments it
-    # is used to verify the split persona roster against the declared
-    # personas. An explicit override always wins.
-    if stage_manifest_path is None:
-        candidate = frag_dir.parent / "stage-manifest.json"
-        stage_manifest_path = str(candidate) if candidate.is_file() else None
-
     # Reuse filenames already listed in an existing manifest, matched by the
     # part after the numeric prefix ("24-language_policy.md" -> "language_policy"), so a
     # rebuild does not renumber and rename every fragment on disk.
@@ -590,7 +568,7 @@ def split_system_prompt(
             (personas_dir / PERSONAS_MANIFEST_NAME).write_text(
                 "\n".join(slice_filenames) + "\n", encoding="utf-8"
             )
-            _verify_persona_routing(slice_filenames, stage_manifest_path)
+            _verify_persona_routing(slice_filenames, personas_dir)
 
         # --- Write the fragment file (verbatim block text, no trailing newline) ---
         # No trailing newline: the assembler joins fragments with '\n\n' and
@@ -671,12 +649,6 @@ def main() -> None:
         help="Output path for the assembly-order manifest (default: "
         "prompts/manifest.txt).",
     )
-    parser.add_argument(
-        "--stage-manifest",
-        default=None,
-        help="Path to the stage routing manifest used to verify the persona "
-        "roster (default: prompts/stage-manifest.json when present).",
-    )
     args = parser.parse_args()
 
     fragments = split_system_prompt(
@@ -684,7 +656,6 @@ def main() -> None:
         fragments_dir=args.fragments_dir,
         shared_dir=args.shared_dir,
         manifest_path=args.manifest,
-        stage_manifest_path=args.stage_manifest,
     )
     print(f"Split system-prompt.md into {len(fragments)} fragments:")
     for f in fragments:

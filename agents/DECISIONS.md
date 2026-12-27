@@ -1,3 +1,12 @@
+## Unified Prompt and Relay-Only Executor Contract
+
+Date: 2026-12-27
+Status: accepted
+Context: The executor still named automatic mode, the manual prompt twin, stage artifacts, and the retired spin-guard helper after the bridge locked to `manual | relay`.
+Decision: Point executor and discovery specs at `system-prompt.md` and Relay Mode. Keep inbox-pointer chaining, Human-Gate Idle, ZAC, friction sensors, and verification rules. Leave the legacy review-approval heading in place where tests still pin that scope guard.
+Consequences: Generated harness executors describe `manual | relay` and the unified prompt.
+Rollback: Restore the previous executor mode wording and regenerate harness copies.
+
 ## Relay Human-Gate Idle Rule
 
 Date: 2026-12-27

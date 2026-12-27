@@ -37,8 +37,8 @@ FILE="$(realpath -m -- "$FILE")"
 # The exclusion is defense in depth. Prettier has already run over these files in earlier
 # rounds and their current shape is stable, so this guard keeps that shape rather than
 # repairing it. - prompts/fragments/* and prompts/shared/*: source of system-prompt.md.
-# - system-prompt.md and build/stage-prompts/*: assembler output, pinned by the
-#   byte-identity gate. - tasks/*: files carry an injected Factual Git Diff block.
+# - system-prompt.md: assembler output, pinned by the byte-identity gate.
+# - tasks/*: files carry an injected Factual Git Diff block.
 # Refuse anything that resolves outside the repo. A `..` segment or a symlinked
 # root would otherwise survive the prefix strip below, match no exclusion arm,
 # and reach prettier. Skip rather than fail: an out-of-workspace edit is
@@ -52,7 +52,7 @@ case "$FILE" in
 esac
 REL="${FILE#"$REPO_ROOT"/}"
 case "$REL" in
-prompts/fragments/* | prompts/shared/* | system-prompt.md | build/stage-prompts/* | tasks/* | harnesses/*/agents/cognitive-brain.md | harnesses/*/brain-profile/agents/cognitive-brain.md | harnesses/*/prompts/system-prompt.manual.md | harnesses/*/prompts/brain.md)
+prompts/fragments/* | prompts/shared/* | system-prompt.md | tasks/* | harnesses/*/agents/cognitive-brain.md | harnesses/*/brain-profile/agents/cognitive-brain.md | harnesses/*/prompts/system-prompt.md | harnesses/*/prompts/brain.md)
 	exit 0
 	;;
 esac

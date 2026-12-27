@@ -1,5 +1,19 @@
 # Architectural Decisions: skill-templates
 
+## [2026-12-27] ADR-015: Brain orchestration skill describes the unified prompt
+
+- **Context:** The portable Brain orchestration skill still routed `brain_turn` stages through a stage manifest and described `automatic` as a live third cognitive mode.
+- **Decision:** Point portable authority at the deployed runbook and the unified system prompt. Keep admitted stage names for preflight. Describe `manual | relay`, and state that legacy `automatic` fails closed to `manual`.
+- **Consequences:** Downstream harnesses no longer learn a retired stage-artifact route or a live automatic provider path from this skill.
+- **Rollback:** Restore the stage-manifest routing sentence and the three-mode paragraph.
+
+## [2026-12-27] ADR-014: Versioning profile gates one system prompt
+
+- **Context:** The harness profile still told releases to regenerate stage-scoped prompt artifacts after a prompt-source change.
+- **Decision:** Keep the portable SemVer and changelog core. The harness profile now verifies `<system_version>` on `system-prompt.md` only. Stage-artifact regeneration is no longer a release requirement.
+- **Consequences:** A release that changes prompt sources regenerates and freshness-checks the unified prompt. Portable templates stay free of HQ paths.
+- **Rollback:** Restore the stage-artifact sentence in the harness profile.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Task 519 — Unify the Brain prompt and retire automatic artifacts (`v10.0.0`) (2026-12-27):** one canonical `system-prompt.md` replaces the manual twin. `system-prompt.manual.md`, `prompts/stage-manifest.json`, `build/stage-prompts/`, and `<!--MODE:...-->` blocks are retired. The assembler and Prompt Composer now build and fetch only `system-prompt.md`. Agents, core docs, `.env.example`, and `LLM.txt` describe `manual | relay`. All 8 harness bundles were rebuilt.
+
 - **Task 518 — Retire legacy automatic Brain transport and lock the bridge to manual and relay (2026-12-27):** `mcp-brain-bridge` now resolves only `manual` and `relay`. Legacy `automatic` fails closed to `manual`. `brain_turn` dispatches only relay turns and otherwise returns `MODE_LOCKED_MANUAL`. The LiteLLM dependency, automatic provider modules, and provider-only tests are removed. `parse_brain_output.py` and capability preflight stay. Bridge version is `2.0.0` with `httpx>=0.27`.
 
 - **Task 512 — Self-improvement protocol, executor retrospective trigger, archive opt-in digest, and LLM.txt `9.106.0` (2026-12-27):** fragment 21 now cites `tasks/.sessions/friction-sensors.jsonl`, `build_retrospective_digest`, rolling export caps, and workspace `--body-file`. The executor presents the read-only digest on `reflect`, `self-improve`, or `run retrospective` and never exports without Manager approval. `LLM.txt` cites `9.106.0` and the U8 drift check includes `friction_sensor.py`. Regenerated both system prompts, 8 stage artifacts, and all 8 harness bundles.

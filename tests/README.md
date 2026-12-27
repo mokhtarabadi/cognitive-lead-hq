@@ -17,7 +17,7 @@ Offline-only verification suite for the HQ platform: Brain Bridge relay and fail
 - `test_brain_relay_v2.py` — Clean-room relay client: loopback guards, export provenance, `RELAY_PAUSED` split, `Handoff-ID:` ack spin guard, no-provider import proof, and concurrent `brain_turn` isolation.
 - `test_brain_viewer.py` — Includes fail-closed closure classification for negated tool mentions, `fail closed` scans, adversarial clause-break bypasses, a Node matrix for relay gate reason, delivery badge, auto-loop styling, and login workspace a11y, plus the Hands Working lamp lifecycle, ISO elapsed parsing, ack session isolation, the `?v=21` hidden-login `::before` CSS guard, and closure provenance after a blocked `HANDS_CLOSURE`.
 - `test_brain_viewer_relay_delivery.py` — Safe tmux pointer delivery, pause/spin guards, Telegram gates, AST launch-dependency parity, prompt SSE shutdown, `cogntive:agent` pane acceptance, approved auto-delivery of implementation XML that only negates the closure tool, warning-log plus SSE `reason` coverage for provenance blocks and delivery errors, `active_handoff` hydration, `relay_handoff_acked` SSE, relay-directive gating, cross-session handoff isolation, and closure auto-delivery after a prior blocked `HANDS_CLOSURE`.
-- `test_stage_prompts.py` — Preflight stage gate, generated artifact contracts, assembler freshness gate, and release ordering. Bridge stage-prompt loader cases are retired with the automatic transport.
+- `test_stage_prompts.py` — Preflight stage gate, single-prompt assembler freshness, and prompt-surface stage literals. Generated stage-artifact contracts are retired with the unified prompt.
 - `test_mcp_servers.py` / `test_skill_registry.py` / `test_input_validation_pipeline.py` — Server contracts, registry, input pipeline.
 - `test_friction_sensor.py` — Offline friction recording, digest aggregation, Manager-gated export, and fail-soft QA/commit/relay hooks. `_load_context_server()` appends the context-server venv site-packages when `pathspec` is missing from the active test venv.
 - `test_prompt_sync.py` — Also pins inbox-pointer Relay Mode authorization and zero-copy-paste QA/review chaining in the executor and generated harness copies.
@@ -34,7 +34,7 @@ Offline tests must own every path they write. Use the pytest `tmp_path` fixture 
 - Offline only: live LLM HTTP paths are never touched in tests.
 - Prompt-sync tests are blocking gates; a drifted `system-prompt.md` must fail.
 - Prompt-sync also pins same-turn brainstorm Blueprint continuity, voice-normalization portability, always-English executor copies, and the bounded semantic emoji policy.
-- Prompt-sync and the LLM.txt suite pin tri-mode relay wording, the `9.106.0` install citation, relay cutover checks, the 19-tool registry, and the single-governed HQ slug guard.
+- Prompt-sync and the LLM.txt suite pin `manual | relay` wording, the `10.0.0` install citation, relay cutover checks, the 19-tool registry, and the single-governed HQ slug guard.
 - The retired OpenChamber render surface is pinned by absence: prompt-sync and tool-catalog tests fail if any `openchamber_*` tool name or the old render contract returns to a live prompt, agent, or docs surface.
 - Golden files are versioned truth; update them only with the behavior change that justifies the diff.
 - The zen-bridge suite replaces the upstream with a fake response object, so it never spends gateway quota.

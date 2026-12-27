@@ -7,7 +7,7 @@ description: How the Cognitive Lead Brain/Hands platform works - participants, s
 
 ## Authoritative Contract
 
-The deployed Brain Bridge runbook and stage manifest are the authoritative contract. This skill distills them for downstream harness projects. On any conflict, the deployed contract wins.
+The deployed Brain Bridge runbook and unified system prompt are the authoritative contract. This skill distills them for downstream harness projects. On any conflict, the deployed contract wins.
 
 ## Participants
 
@@ -22,7 +22,7 @@ Software Architect (system design, contracts, roadmaps), UI/UX Designer (design 
 
 ## Stages and Routing
 
-brain_turn(stage=...) selects the persona-scoped system prompt from the deployed stage manifest, the single source of stage routing in harness projects. Admitted stages: plan, implement, qa, review, closure, sprint, planner, brainstorm. Manager-term aliases: "code review" maps to review, "planning" maps to plan. Unknown stages fail loud at preflight.
+brain_turn(stage=...) names an admitted stage for preflight. The unified system prompt carries the full seven-seat roster; stage artifacts are not shipped. Admitted stages: plan, implement, qa, review, closure, sprint, planner, brainstorm. Manager-term aliases: "code review" maps to review, "planning" maps to plan. Unknown stages fail loud at preflight.
 
 ## Working Method
 
@@ -30,7 +30,7 @@ The 9-step production line: discovery, optional brainstorm (required only when c
 
 ## Modes and Approvals
 
-The platform selects one of three code-backed cognitive modes from a project mode setting; an environment override wins. `manual` (default) is the external courier: fenced XML and a saved report path for the Manager to relay. `automatic` runs `brain_turn` through the direct MCP bridge with bare XML, Context-Map, and Seat Check. `relay` runs the same `brain_turn` tool through the loopback Brain ACP Chat relay, which exports provenance-locked inbox pointers and records a `Handoff-ID:` ack plus diff-hash spin guard. Cognitive mode is separate from chat delivery posture (`manual | assisted | auto`). `MODE_LOCKED_MANUAL` means `brain_turn` made no Brain call because `manual` is active. `RELAY_APPROVAL_REQUIRED` and `HUMAN_GATE_REQUIRED` mean executable XML was withheld pending Manager approval. `RELAY_PAUSED` means the relay session is paused and the Hands must stop. External courier mode and autopilot are independent axes.
+The platform selects one of two code-backed cognitive modes from a project mode setting; an environment override wins. `manual` (default) is the external courier: fenced XML and a saved report path for the Manager to relay. `relay` runs `brain_turn` through the loopback Brain ACP Chat relay, which exports provenance-locked inbox pointers and records a `Handoff-ID:` ack plus diff-hash spin guard. Legacy `automatic` fails closed to `manual`. Cognitive mode is separate from chat delivery posture (`manual | assisted | auto`). `MODE_LOCKED_MANUAL` means `brain_turn` made no Brain call because `manual` is active. `RELAY_APPROVAL_REQUIRED` and `HUMAN_GATE_REQUIRED` mean executable XML was withheld pending Manager approval. `RELAY_PAUSED` means the relay session is paused and the Hands must stop. External courier mode and autopilot are independent axes.
 
 Manual mode: supervised approvals, the Manager gates each handoff. Autopilot: one plan-approval pause, then chained turns; only Relay questions and hard blockers interrupt. Approval phrases match as English literals only; blanket acknowledgements never count. Approval and closure questions ride the question tool; a required tool reported unavailable pauses with the relay block.
 

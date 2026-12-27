@@ -75,8 +75,7 @@ Retention: 50 files / 5 MB per session, oldest-first by mtime.
 
 ### Session Ledger
 
-Location: `tasks/.sessions/<session_id>/session_ledger.jsonl`
-Format: JSONL, append-only event log.
+Retired. `tasks/.sessions/<session_id>/session_ledger.jsonl` is no longer written. Relay turns persist raw Brain replies under the same session directory; the ledger module is gone.
 
 ## Prompt Cache Split
 

@@ -5,9 +5,8 @@
 prompts/fragments/
 prompts/shared/
 system-prompt.md
-build/stage-prompts/
 tasks/
 harnesses/*/agents/cognitive-brain.md
 harnesses/*/brain-profile/agents/cognitive-brain.md
-harnesses/*/prompts/system-prompt.manual.md
+harnesses/*/prompts/system-prompt.md
 harnesses/*/prompts/brain.md

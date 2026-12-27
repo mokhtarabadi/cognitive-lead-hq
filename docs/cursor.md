@@ -75,10 +75,10 @@ There is deliberately no Brain agent in the Cursor CLI or IDE bundle. Cursor rem
 import { Agent } from "@cursor/sdk";
 import { readFileSync } from "node:fs";
 
-const manualPrompt = readFileSync("system-prompt.manual.md", "utf8");
+const systemPrompt = readFileSync("system-prompt.md", "utf8");
 const agent = await Agent.create({
   model: { id: "composer-2.5" },
-  systemPrompt: manualPrompt,
+  systemPrompt: systemPrompt,
   tools: [],
   disallowedTools: ["mcp", "task"],
   local: { cwd: process.cwd() },

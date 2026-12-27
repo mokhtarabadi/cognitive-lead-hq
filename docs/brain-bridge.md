@@ -20,7 +20,7 @@ only; no copy-paste relay instructions` for a relay turn, `MODE: MANUAL
    topology: `manual` returns `MODE_LOCKED_MANUAL` with no relay call,
    legacy `automatic` fails closed to `manual`, and `relay` routes
    `brain_turn` through the loopback brain-viewer API v2. External courier
-   sessions use `system-prompt.manual.md`.
+   sessions use `system-prompt.md`.
 2. **The bridge resolves mode before any transport.** `relay` dispatches
    to `relay_v2.py` against loopback Brain ACP Chat. `manual`, unset
    mode, invalid values, malformed config, and retired `automatic` all
@@ -165,7 +165,7 @@ python3 mcp-brain-bridge/parse_brain_output.py <artifact-path>
 
 ## Stage Contract
 
-Admitted stages: `plan`, `implement`, `qa`, `review`, `sprint`, `planner`, `closure`, `brainstorm` — declared as the same set in `mcp-brain-bridge/preflight.py` `ALLOWED_STAGES`, `prompts/stage-manifest.json`, and the stage-set constant in `tests/test_stage_prompts.py`. Manager-term aliases: "code review" is the `review` stage, "planning" is the `plan` stage, sprint scope work is the `sprint` stage, Kanban file-state work is the `planner` stage. The bridge no longer loads stage prompt artifacts. Unknown stages are still rejected by request preflight. Any `stage=...` literal inside prompt-facing Markdown must name an admitted stage (regression-tested).
+Admitted stages: `plan`, `implement`, `qa`, `review`, `sprint`, `planner`, `closure`, `brainstorm` — declared as the same set in `mcp-brain-bridge/preflight.py` `ALLOWED_STAGES` and the stage-set constant in `tests/test_stage_prompts.py`. Manager-term aliases: "code review" is the `review` stage, "planning" is the `plan` stage, sprint scope work is the `sprint` stage, Kanban file-state work is the `planner` stage. The bridge no longer loads stage prompt artifacts. Unknown stages are still rejected by request preflight. Any `stage=...` literal inside prompt-facing Markdown must name an admitted stage (regression-tested).
 
 ## Verify
 

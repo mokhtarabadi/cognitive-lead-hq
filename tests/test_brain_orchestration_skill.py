@@ -70,7 +70,7 @@ def test_skill_uses_portable_authority_wording():
     text = SKILL.read_text(encoding="utf-8")
     for token in (
         "deployed Brain Bridge runbook",
-        "stage manifest",
+        "unified system prompt",
         "authoritative contract",
         "On any conflict, the deployed contract wins",
     ):
@@ -88,14 +88,16 @@ def test_skill_hard_codes_no_hq_repository_paths():
 
 
 def test_skill_documents_code_backed_dual_mode():
-    """The portable skill describes both modes without HQ repository paths."""
+    """The portable skill describes manual and relay without HQ repository paths."""
     text = SKILL.read_text(encoding="utf-8")
     for token in (
         "manual",
-        "automatic",
+        "relay",
         "MODE_LOCKED_MANUAL",
         "external courier",
+        "fails closed to `manual`",
     ):
-        assert token in text, f"dual-mode contract missing from skill: {token}"
+        assert token in text, f"manual|relay contract missing from skill: {token}"
+    assert "one of three code-backed cognitive modes" not in text
     for banned in ("cognitive-lead-hq", "tasks/qa", "system-prompt.manual.md"):
         assert banned not in text, f"HQ path leaked into portable skill: {banned}"

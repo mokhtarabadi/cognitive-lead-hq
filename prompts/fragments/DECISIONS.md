@@ -1,3 +1,10 @@
+## [2026-12-27] ADR-021: Unify fragments and retire mode blocks (`v10.0.0`)
+
+- **Context:** Thirteen fragment and persona files still wrapped courier text in mode tags and deleted automatic blocks at assembly time. The live topology is `manual | relay` on one prompt.
+- **Decision:** Delete automatic mode blocks, unwrap manual mode blocks, and bump `01-system_version.md` to `10.0.0`. Residual courier-only wording now names both Manual Courier and Brain ACP Chat Relay. Historical ADR bodies that quote retired mode tags stay unchanged.
+- **Consequences:** The assembler ships one prompt body and fails loud if a mode tag returns.
+- **Rollback:** Restore the mode-tagged fragments and version `9.106.0`, then regenerate the previous prompt set.
+
 ## [2026-12-12] Register OpenUI Skill and Bump System Prompt to 9.101.0
 
 Date: 2026-12-12

@@ -69,7 +69,7 @@ Apply this section only in workspaces that ship the platform agent files and Kan
 2. The active task file lives in `tasks/`; record final reasoning under its "Execution Log & Reasoning" section.
 3. If `system-prompt.md` was edited, verify `<system_version>` at the top is bumped per SemVer.
 4. If a release changes system behavior, skills, MCP servers, task templates, or workflow rules, the `system-prompt.md` version MUST be bumped.
-5. If the repository generates stage-scoped prompt artifacts, every release that changes prompt sources must regenerate the full prompt and every declared stage artifact, then pass the repository freshness gate before deployment. A release with a stale stage artifact is incomplete.
+5. If the repository generates a shipped system prompt, every release that changes prompt sources must regenerate that prompt, then pass the repository freshness gate before deployment. A release with a stale prompt is incomplete.
 6. Stage via the `custom_context_stage_and_inject_diff` MCP tool with the active task file path; it stages the code and injects the factual diff. Parallel sessions: if the staged diff carries another task's hunks, call `custom_context_unstage_files` with exactly those files (index-only, worktree untouched), redo hunk-level staging, then re-run staging with `skip_add=True`. Never commit or checkout — both stay forbidden.
 7. Closure commits go ONLY through the `custom_context_commit_and_clean_task` MCP tool (ZAC-compliant), with a message whose type is in `feat|fix|docs|refactor|chore` and first line at most 72 characters; the tool rejects free-form text — fix the message, never bypass.
 8. Service restarts after a prompt deploy are owner-gated: the Manager performs them; an agent never restarts the running services.

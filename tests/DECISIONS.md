@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-27] ADR-020: Pin the unified prompt and retired dual-mode artifacts
+
+- **Context:** Prompt, harness, and LLM.txt tests still required the manual twin, stage manifest, stage artifacts, and the `9.106.0` install citation.
+- **Decision:** Align surviving tests to `system-prompt.md` at `10.0.0`, `manual | relay`, the single-URL Prompt Composer, and absence of retired prompt artifacts. Keep relay chaining, human-gate idle, rtk, OpenUI, and fail-closed `automatic` coverage.
+- **Consequences:** A restored manual prompt, stage artifact, or dual-mode composer selector fails the suite.
+- **Rollback:** Restore the previous dual-prompt assertions and version pins.
+
 ## [2026-12-27] ADR-019: Pin no-provider bridge import and fail-closed automatic retirement
 
 - **Context:** The automatic provider suite, session-ledger suite, spin-guard suite, and JEV suites described a transport the bridge no longer runs. Surviving coverage still has to prove import without that provider, fail-closed `automatic`, relay dispatch, and concurrent `brain_turn` isolation.

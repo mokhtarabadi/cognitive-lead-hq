@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-27] ADR-024: Assembler and harness builder ship one system prompt
+
+- **Context:** The assembler still offered mode and stage flags, and the harness builder copied `system-prompt.manual.md` into Brain profiles.
+- **Decision:** Assemble only `system-prompt.md`, reject leftover mode tags, and point the builder at that unified prompt. Freshness `--check` fails if a retired manual prompt, stage manifest, or stage artifact remains. Harness copies use `prompts/system-prompt.md`.
+- **Consequences:** A stale manual or stage artifact fails the release gate. Brain profiles load the same prompt as courier and relay sessions.
+- **Rollback:** Restore the dual-mode assembler flags and the manual prompt copy path.
+
 ## [2026-12-16] ADR-012: Brain launchers stay free of auto-approve flags (superseded headless pipe)
 
 - **Context:** Earlier headless `agy` runs needed `--dangerously-skip-permissions` to call `render_output`, while interactive `*-brain` launchers stayed clean. Task 484 removed the `render_output` MCP server and the executor headless pipe in favor of the loopback ACP Brain chat.

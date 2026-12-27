@@ -62,16 +62,16 @@ def test_brain_expected_files_emitted_for_all_supporting_harnesses():
     ]
 
     gemini = builder.expected_gemini_files()
-    assert builder.GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md" in gemini
+    assert builder.GEMINI_PLUGIN / "prompts" / "system-prompt.md" in gemini
     assert builder.GEMINI_PLUGIN / "settings.brain.json" in gemini
 
     claude = builder.expected_claude_files()
-    assert builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md" in claude
+    assert builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.md" in claude
     assert claude[builder.CLAUDE_PLUGIN / "scripts" / "launch-brain.sh"]
 
 
 def test_brain_agent_bodies_byte_identical_to_manual_prompt():
-    # Brain bodies are manual prompt + OpenUI skill via _brain_prompt_body(),
+    # Brain bodies are unified prompt + OpenUI skill via _brain_prompt_body(),
     # with zero MCP tools and no brain-viewer output contract.
     expected = [
         builder.expected_files()[builder.PLUGIN / "agents" / "cognitive-brain.md"],
@@ -99,10 +99,10 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
         assert "root = Stack" in text
         assert "platform layer (generated; edit the OpenCode source" not in text
 
-    prompt_bytes = builder._manual_prompt_body().encode("utf-8")
+    prompt_bytes = builder._system_prompt_body().encode("utf-8")
     gemini = builder.expected_gemini_files()
     assert (
-        gemini[builder.GEMINI_PLUGIN / "prompts" / "system-prompt.manual.md"]
+        gemini[builder.GEMINI_PLUGIN / "prompts" / "system-prompt.md"]
         == prompt_bytes
     )
     assert gemini[
@@ -111,7 +111,7 @@ def test_brain_agent_bodies_byte_identical_to_manual_prompt():
     assert builder.GEMINI_PLUGIN / "prompts" / "brain-viewer.md" not in gemini
     claude = builder.expected_claude_files()
     assert (
-        claude[builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.manual.md"]
+        claude[builder.CLAUDE_PLUGIN / "prompts" / "system-prompt.md"]
         == prompt_bytes
     )
     assert claude[
@@ -196,27 +196,27 @@ def test_launch_brain_script_passes_bash_syntax(tmp_path):
 
 
 def test_manual_prompt_body_rejects_minijinja_delimiter(tmp_path, monkeypatch):
-    poisoned = tmp_path / "system-prompt.manual.md"
+    poisoned = tmp_path / "system-prompt.md"
     poisoned.write_text("prompt with ${{ delimiter\n", encoding="utf-8")
-    monkeypatch.setattr(builder, "MANUAL_PROMPT", poisoned)
+    monkeypatch.setattr(builder, "SYSTEM_PROMPT", poisoned)
     with pytest.raises(SystemExit):
-        builder._manual_prompt_body()
+        builder._system_prompt_body()
 
 
 def test_manual_prompt_body_rejects_gemini_substitution_token(tmp_path, monkeypatch):
-    poisoned = tmp_path / "system-prompt.manual.md"
+    poisoned = tmp_path / "system-prompt.md"
     poisoned.write_text("prompt with ${AgentSkills} token\n", encoding="utf-8")
-    monkeypatch.setattr(builder, "MANUAL_PROMPT", poisoned)
+    monkeypatch.setattr(builder, "SYSTEM_PROMPT", poisoned)
     with pytest.raises(SystemExit):
-        builder._manual_prompt_body()
+        builder._system_prompt_body()
 
 
 def test_manual_prompt_body_rejects_unresolved_mode_tag(tmp_path, monkeypatch):
-    poisoned = tmp_path / "system-prompt.manual.md"
+    poisoned = tmp_path / "system-prompt.md"
     poisoned.write_text("<!--MODE:manual--> leftover\n", encoding="utf-8")
-    monkeypatch.setattr(builder, "MANUAL_PROMPT", poisoned)
+    monkeypatch.setattr(builder, "SYSTEM_PROMPT", poisoned)
     with pytest.raises(SystemExit):
-        builder._manual_prompt_body()
+        builder._system_prompt_body()
 
 
 def test_brain_agents_listed_in_plugin_manifests():
@@ -408,7 +408,8 @@ def test_all_eight_harnesses_ship_zero_tool_brain_artifacts():
         builder.MUSE_PLUGIN,
     ):
         assert (plugin_dir / "prompts" / "brain.md").is_file()
-        assert (plugin_dir / "prompts" / "system-prompt.manual.md").is_file()
+        assert (plugin_dir / "prompts" / "system-prompt.md").is_file()
+        assert not (plugin_dir / "prompts" / "system-prompt.manual.md").exists()
 
 
 def test_grok_brain_launcher_fails_closed_on_missing_or_empty_profile(tmp_path):

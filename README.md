@@ -35,11 +35,11 @@ flowchart LR
   M <-->|Code & Terminal Side-by-Side| IDE["code-server :8080 / Zed ACP"]
   IDE --> H["Hands CLI\n(agy-hands, oc-hands, grok-hands, cursor, gemini)"]
   H <-->|Code Mode MCP| MCP["8 Loopback MCP Singletons\n(:8101–:8109)"]
-  H <-->|automatic mode only| BB["mcp-brain-bridge (:8105)\n-> zen-bridge (:8081)"]
+  H <-->|relay mode only| BB["mcp-brain-bridge (:8105)\n-> Brain ACP Chat"]
 ```
 
-- **`manual` mode (default):** `.opencode/cognitive-mode.json` (`mode: "manual"`). The Brain runs in `brain-viewer/` (`system-prompt.manual.md`) or interactive `*-brain` launchers with zero tools; the Hands compiles discovery into one `context-reports/*.md` file and hands fenced QA/review prompts to the Manager.
-- **`automatic` mode (opt-in):** Set `mode: "automatic"` or `COGNITIVE_MODE=automatic`. The Hands calls `brain_turn` via `mcp-brain-bridge` (`system-prompt.md` + stage artifacts), chaining discovery, planning, QA, and Code Review while keeping approvals and closure Manager-gated.
+- **`manual` mode (default):** `.opencode/cognitive-mode.json` (`mode: "manual"`). The Brain runs in Brain ACP Chat (`system-prompt.md`) or interactive `*-brain` launchers with zero tools; the Hands compiles discovery into one `context-reports/*.md` file and hands fenced QA/review prompts to the Manager.
+- **`relay` mode (opt-in):** Set `mode: "relay"` or `COGNITIVE_MODE=relay`. The Hands calls `brain_turn` via `mcp-brain-bridge` (`system-prompt.md`), chaining discovery, planning, QA, and Code Review through Brain ACP Chat while keeping approvals and closure Manager-gated. Legacy `automatic` fails closed to `manual`.
 
 ### 9-Step Production Line
 

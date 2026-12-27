@@ -1,5 +1,12 @@
 # Architectural Decisions: prompt-composer
 
+## [2026-12-27] ADR-005: Composer fetches only the unified system prompt
+
+- **Context:** The Brain prompt is now one canonical `system-prompt.md`. A dual URL map and mode selector would keep fetching the retired manual twin.
+- **Decision:** Replace the mode selector with a static `Unified Prompt` badge, fetch only `system-prompt.md`, and ignore a leftover `prompt-mode` key in `localStorage` without throwing.
+- **Consequences:** Opening the composer always loads the unified prompt. Existing saved projects remain readable because the stale mode key is dropped on sync.
+- **Rollback:** Restore `SYSTEM_PROMPT_URLS`, the mode selector, and the previous README fetch contract.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

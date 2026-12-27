@@ -72,16 +72,12 @@ prompts/
    Every version change to `system-prompt.md` must be reflected in the fragment
    source (not by hand-editing the generated file).
 
-5. **Dual-mode assembly:** fragments carry balanced
-   `<!--MODE:automatic-->…<!--/MODE:automatic-->` and
-   `<!--MODE:manual-->…<!--/MODE:manual-->` blocks. The assembler's `--mode`
-   filter keeps only the matching block:
+5. **Unified assembly:** fragments carry one prompt body. The assembler
+   writes only `system-prompt.md` and rejects leftover mode tags:
 
    ```bash
-   python3 scripts/prompt-build/assemble_system_prompt.py                 # automatic → system-prompt.md
-   python3 scripts/prompt-build/assemble_system_prompt.py --stages        # automatic stage artifacts
-   python3 scripts/prompt-build/assemble_system_prompt.py --mode manual   # manual → system-prompt.manual.md
-   python3 scripts/prompt-build/assemble_system_prompt.py --check         # gate both prompts + stages
+   python3 scripts/prompt-build/assemble_system_prompt.py
+   python3 scripts/prompt-build/assemble_system_prompt.py --check
    ```
 
 ## How It Works
@@ -133,17 +129,16 @@ security boundary applies to its entries as to include paths:
 - **Parent-directory traversal in manifest entries** (e.g. `../outside.md`)
   is rejected by the assembler with a `ValueError` naming the unsafe entry.
 
-## Stage Prompt Freshness
+## Prompt Freshness
 
-A fragment or version edit makes all eight stage artifacts stale because `01-system_version.md` and every other common fragment ships inside each of them. Regenerate the full prompt and every stage artifact before release:
+A fragment or version edit makes `system-prompt.md` stale. Regenerate the unified prompt before release:
 
 ```bash
 python3 scripts/prompt-build/assemble_system_prompt.py
-python3 scripts/prompt-build/assemble_system_prompt.py --stages
 python3 scripts/prompt-build/assemble_system_prompt.py --check
 ```
 
-`--check` is the machine gate: it regenerates into a temporary directory, compares exact bytes, and exits 1 on any missing or stale artifact. `build/` stays gitignored, so the gate and the release script, not a commit of generated files, are the enforcement.
+`--check` is the machine gate: it regenerates into a temporary directory, compares exact bytes, and exits 1 on a missing or stale prompt, or if a retired manual prompt, stage manifest, or stage artifact is still present.
 
 ## Sync Verification
 
@@ -152,9 +147,9 @@ assembler to a temp path and compares the result to the committed
 `system-prompt.md`. Run it before any commit to confirm the fragments (the
 true source of truth) and the generated file are in sync.
 
-## Current Prompt Contract (`v9.106.0`)
+## Current Prompt Contract (`v10.0.0`)
 
-Shipped `<system_version>` is `9.106.0`. Grounded Phase 1.5 brainstorming emits the winning option's Step 3 Markdown Blueprint in the same turn, then pauses once at Step 4. If codebase context is absent, the Brain still halts for Discovery first. Self-improvement scans may also read `tasks/.sessions/friction-sensors.jsonl` and call `build_retrospective_digest` after an explicit retrospective trigger.
+Shipped `<system_version>` is `10.0.0`. One `system-prompt.md` serves Manual Courier and Brain ACP Chat Relay. Grounded Phase 1.5 brainstorming emits the winning option's Step 3 Markdown Blueprint in the same turn, then pauses once at Step 4. If codebase context is absent, the Brain still halts for Discovery first. Self-improvement scans may also read `tasks/.sessions/friction-sensors.jsonl` and call `build_retrospective_digest` after an explicit retrospective trigger.
 
 Step 0.7 voice-to-text normalization strips fillers, hesitations, and false starts, resolves mid-sentence backtracking, and restores canonical English technical tokens in backticks before translation. Non-English, mixed-language, and voice-dictated input stays always-English and loads `prompt-refactor`, except standalone English approval literals.
 
