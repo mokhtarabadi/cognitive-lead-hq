@@ -411,3 +411,37 @@ def test_resolve_cognitive_mode_missing_file_and_unset_env_is_unset(
     proj = _mk_project(tmp_path)
     monkeypatch.delenv("COGNITIVE_MODE", raising=False)
     assert preflight.resolve_cognitive_mode(proj) == (None, "unset")
+
+
+def test_resolve_cognitive_mode_relay_config_and_env(tmp_path, monkeypatch):
+    """Relay is a first-class mode, while invalid inputs still fail closed."""
+    proj = _mk_project(tmp_path)
+    cfg = proj / ".opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "cognitive-mode.json").write_text('{"mode": "relay"}', encoding="utf-8")
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "relay",
+        "config:.opencode/cognitive-mode.json",
+    )
+
+    (cfg / "cognitive-mode.json").write_text('{"mode": "manual"}', encoding="utf-8")
+    monkeypatch.setenv("COGNITIVE_MODE", "relay")
+    assert preflight.resolve_cognitive_mode(proj) == ("relay", "env:COGNITIVE_MODE")
+
+    (cfg / "cognitive-mode.json").write_text('{"mode": "relay"}', encoding="utf-8")
+    monkeypatch.setenv("COGNITIVE_MODE", "manual")
+    assert preflight.resolve_cognitive_mode(proj) == ("manual", "env:COGNITIVE_MODE")
+
+    monkeypatch.setenv("COGNITIVE_MODE", "bogus")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-env:bogus",
+    )
+
+    monkeypatch.delenv("COGNITIVE_MODE", raising=False)
+    (cfg / "cognitive-mode.json").write_text("{not json", encoding="utf-8")
+    assert preflight.resolve_cognitive_mode(proj) == (
+        "manual",
+        "fallback:invalid-config",
+    )

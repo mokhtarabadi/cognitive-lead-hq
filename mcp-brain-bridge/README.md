@@ -9,7 +9,8 @@ Brain Bridge MCP daemon: single-tool (`brain_turn`) automation path for planning
 - `server.py` — MCP daemon entrypoint exposing `brain_turn` (only automation path).
 - `parse_brain_output.py` — Shared deterministic Hands helper for inspecting and validating one persisted artifact without executing its XML.
 - `capability.py` — Capability preflight mapping required tools to AVAILABLE/UNAVAILABLE.
-- `preflight.py` — Request validation (project_root must hold `tasks/`, memory binding).
+- `preflight.py` — Request validation (project_root must hold `tasks/`, memory binding) and cognitive-mode resolution (`manual`, `automatic`, `relay`).
+- `relay_v2.py` — Clean-room `brain_turn` v2 client. When mode is `relay`, it talks only to the loopback brain-viewer API v2 and returns executable Hands XML only after provenance-gated `/relay/export`.
 - `loop_guard.py` — Diff-hash spin guard (same hash 3x stops autopilot fix loop).
 - `jev_adapter.py` — Default-off JEV shadow routing adapter (offline, advisory only; never changes live routing).
 - `jev_live.py` — Opt-in live JEV routing adapter (pure, transport-injected; `server.py` owns the network call and credential).
@@ -39,6 +40,17 @@ Brain Bridge MCP daemon: single-tool (`brain_turn`) automation path for planning
   `server.py`) is opt-in and default-off; the deterministic resolver result is
   returned on every failure path, and the credential is read only inside
   `server.py`, never logged.
+
+## Relay Mode (brain_turn v2)
+
+`mode: "relay"` in `<project>/.opencode/cognitive-mode.json`, or `COGNITIVE_MODE=relay`, routes `brain_turn` through `relay_v2.py` instead of the LiteLLM path. `manual` still locks the bridge. Invalid mode values still fail closed to `manual`.
+
+- `BRAIN_VIEWER_URL` defaults to `http://127.0.0.1:8110`. Only loopback hosts (`127.0.0.1`, `localhost`, `::1`) are accepted. Non-loopback URLs, embedded credentials, queries, and fragments fail closed as `RELAY_NON_LOOPBACK_URL`.
+- Bearer token precedence is `BRAIN_VIEWER_TOKEN`, then `BRAIN_VIEWER_TOKEN_FILE`, then `~/.config/opencode/brain-viewer-relay.token`. The file must be a non-symlink with mode `0600`. Mint with `uv run python brain-viewer/server.py --create-token brain-bridge-v2 --token-scopes read,chat,relay --out-file <path>`.
+- `BRAIN_RELAY_TIMEOUT_S` defaults to `900`. `BRAIN_RELAY_MAX_PROMPT_CHARS` defaults to `400000`. The owned HTTP client sets `trust_env=False` so ambient proxies cannot intercept loopback traffic.
+- The client resolves the bound session, submits the prompt with `sender=hands`, waits on `GET /api/events?session_id=...`, and falls back to `GET /api/sessions/{sid}/turns/{turn_id}` after a fast turn, a post-subscribe race, or an SSE drop. Timeout returns `RELAY_TIMEOUT` and does not call `/cancel`.
+- `/relay/export` provenance: `HANDS_DISCOVERY` and `HANDS_HOTFIX` may export from a `sender="hands"` turn. `HANDS_IMPLEMENTATION` and `HANDS_CLOSURE` export only when the assistant XML directly follows the Manager approval turn in Brain ACP Chat. A later `sender="hands"` prompt does not unlock that gate. Unapproved export withholds `xml_blocks`, returns `REPORT` with `RELAY_APPROVAL_REQUIRED`, and still persists the raw reply.
+- Post-deploy cutover: copy the updated bridge into the `mcp-brain.service` install, mint the `0600` token against the live brain-viewer database, and restart only when the Manager orders that cutover. This slice does not restart the unit.
 
 ## Transport: LiteLLM, No Retries
 

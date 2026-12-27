@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-27] ADR-019: Clean-Room brain_turn v2 Relay Mode over Brain Viewer API v2
+
+- **Context:** automatic `brain_turn` still spoke LiteLLM and a legacy JSONL transcript, while Brain ACP Chat already exposes loopback API v2, SSE, and provenance-gated inbox export. A relay client had to reuse that live chat without importing LiteLLM, JEV, or the old transcript path, and without changing the viewer gate.
+- **Decision:** add cognitive mode `relay` beside `manual` and `automatic`. `mcp-brain-bridge/relay_v2.py` is a clean-room client: loopback-only URL, `0600` non-symlink token, injectable HTTP client and clocks, SSE at `/api/events?session_id=...` with authoritative turn polling, and executable `xml_blocks` only after `POST /relay/export` returns HTTP 200. Path 2 keeps `brain-viewer/relay.py` provenance unchanged: discovery and hotfix XML may export from a Hands turn; implementation and closure XML export only directly after the Manager approval turn, and a later Hands prompt stays `RELAY_APPROVAL_REQUIRED`.
+- **Consequences:** `manual` still returns `MODE_LOCKED_MANUAL`. `automatic` keeps the LiteLLM path. Relay turns persist raw output under the project session artifacts and never write `transcript.jsonl`. Operators must mint a `read,chat,relay` token and point `BRAIN_VIEWER_URL` at loopback before enabling `relay`. The deployed `mcp-brain.service` copy is not restarted by this change.
+- **Rollback:** remove `relay_v2.py`, restore `COGNITIVE_MODES` to `manual` and `automatic`, drop the relay dispatch in `server.py`, and delete the relay tests and docs. Viewer provenance needs no rollback because it was not modified.
+
 ## [2026-12-03] ADR-017: Live JEV routing wired opt-in behind the pure resolver
 
 - **Context:** the shadow adapter records agreement only and never routes. The Manager ordered a real live JEV path. OpenRouter exposes JEV as a typed decision model (`typesafe/jev-1.14`) on the Decisions API, and `jev-router` as a model/effort router. Live routing adds latency, cost, and a new failure mode, so it cannot be unconditional.

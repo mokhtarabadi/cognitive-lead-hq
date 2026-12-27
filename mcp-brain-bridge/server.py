@@ -181,6 +181,17 @@ except ImportError:
         validate_request as _validate_request,
     )
 
+# Clean-room relay client: same guarded import as preflight. Required so
+# mode ``relay`` can dispatch without touching the LiteLLM transport.
+try:
+    from mcp_brain_bridge.relay_v2 import (  # type: ignore[import-not-found]
+        run_relay_turn as _run_relay_v2_turn,
+    )
+except ImportError:
+    from relay_v2 import (  # type: ignore[import-not-found]
+        run_relay_turn as _run_relay_v2_turn,
+    )
+
 # Capability preflight lives in capability, the session ledger in
 # session_ledger (both stdlib-only, zero coupling back to this module).
 # Same guarded import as preflight above; REQUIRED for the same reason.
@@ -4643,6 +4654,25 @@ def brain_turn(
             "retry_count": 0,
             "prompt_cache_split": None,
         }
+    # Relay mode leaves the legacy LiteLLM path untouched and returns only
+    # the brain-viewer API v2 result, including provenance-gated XML.
+    if _active_mode == "relay":
+        return _run_relay_v2_turn(
+            user_prompt=user_prompt,
+            pre=_pre,
+            requested_root=_requested_root,
+            mode_source=_mode_source,
+            include_bundle=include_bundle,
+            include_diff=include_diff,
+            context_paths=context_paths,
+            stage=stage,
+            task_candidate_fn=_task_candidate,
+            diff_candidate_fn=_diff_candidate,
+            path_candidates_fn=_path_candidates,
+            qa_like_fn=_qa_like_prompt,
+            persist_fn=persist_brain_turn_output,
+            shape_fn=_shape_oversized_result,
+        )
     task_id = _pre.task_id
     session_id = _pre.session_id
     project_root = str(_pre.project_root) if _pre.project_root is not None else None

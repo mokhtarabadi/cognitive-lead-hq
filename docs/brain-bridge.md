@@ -19,8 +19,9 @@ only; no copy-paste relay instructions` for a bridge turn, `MODE: MANUAL
    posture; they do not enable the bridge. The code-backed switch in
    `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` override) decides the
    topology: `manual` returns `MODE_LOCKED_MANUAL` with no provider call,
-   while `automatic` keeps the bridge path. External courier sessions use
-   `system-prompt.manual.md`; bridge sessions use `system-prompt.md`.
+   `automatic` keeps the LiteLLM bridge path, and `relay` routes
+   `brain_turn` through the loopback brain-viewer API v2. External courier
+   sessions use `system-prompt.manual.md`; bridge sessions use `system-prompt.md`.
 2. **The bridge loads the system prompt** from the global install
    (`~/.config/opencode/system-prompt.md`, override via
    `BRAIN_SYSTEM_PROMPT`) and sends system + history + new prompt
@@ -135,7 +136,12 @@ repo-root `.env`). Real process env wins; blank counts as unset. See
 | `BRAIN_SYSTEM_PROMPT`           | `~/.config/opencode/system-prompt.md`                                                                                                                |
 | `BRAIN_SESSIONS_ROOT`           | `~/.config/opencode/brain-sessions`                                                                                                                  |
 | `OPENCODE_SESSION_ID`           | _(ambient, set by OpenCode V2)_ — auto-binds the turn to the active session when `session_id` is omitted; explicit `session_id` always wins          |
-| `COGNITIVE_MODE`                | unset — falls back to `<project_root>/.opencode/cognitive-mode.json`; `manual` or `automatic` override the file; invalid values and malformed config fail safe to `manual` |
+| `COGNITIVE_MODE`                | unset — falls back to `<project_root>/.opencode/cognitive-mode.json`; `manual`, `automatic`, or `relay` override the file; invalid values and malformed config fail safe to `manual` |
+| `BRAIN_VIEWER_URL`              | `http://127.0.0.1:8110` — relay mode only; loopback hosts only |
+| `BRAIN_VIEWER_TOKEN`            | unset — relay Bearer token; overrides the token file when set |
+| `BRAIN_VIEWER_TOKEN_FILE`       | `~/.config/opencode/brain-viewer-relay.token` — must be a non-symlink `0600` file |
+| `BRAIN_RELAY_TIMEOUT_S`         | `900` — relay wait bound; timeout does not cancel the live Brain turn |
+| `BRAIN_RELAY_MAX_PROMPT_CHARS`  | `400000` — relay prompt cap after the user prompt |
 | `DECISION_MODEL`                | _(falls back to `BRAIN_MODEL` default)_                                                                                                              |
 | `DECISION_TEMPERATURE`          | `1.0`                                                                                                                                                |
 | `BRAIN_RISK_ROUTING_ENABLED`    | `true` (routing ON; set a falsy value to disable)                                                                                                    |
@@ -161,6 +167,10 @@ repo-root `.env`). Real process env wins; blank counts as unset. See
 | `BRAIN_COMPACTION_THRESHOLD`    | `100000` — token threshold for `context_management` compaction (F3)                                                                                  |
 | `BRAIN_HTTP_READ_TIMEOUT`       | `600` code default; deployed `960` — provider read timeout for one LiteLLM call                                                                      |
 | `BRAIN_OVERALL_DEADLINE_S`      | retired — the bridge does not retry, so no outer deadline exists                                                                                     |
+
+## Relay mode
+
+Set `mode` to `relay` in the project cognitive-mode file, or set `COGNITIVE_MODE=relay`. The bridge then calls brain-viewer on loopback instead of LiteLLM. Mint the token with `uv run python brain-viewer/server.py --create-token brain-bridge-v2 --token-scopes read,chat,relay --out-file ~/.config/opencode/brain-viewer-relay.token` and keep that file mode `0600`. Discovery and hotfix XML may export from a Hands turn. Implementation and closure XML export only directly after the Manager approval turn in Brain ACP Chat. A later Hands prompt does not unlock that gate. After a deploy, sync the updated bridge into the `mcp-brain.service` install and restart that unit only when the Manager orders the cutover.
 
 The deployed Brain uses `http://127.0.0.1:8081/go/resp` with
 `responses`, `muse-spark-1.3-contributor` as the default and T0 model,

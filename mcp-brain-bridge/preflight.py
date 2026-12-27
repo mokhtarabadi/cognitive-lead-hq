@@ -211,10 +211,12 @@ def _check_required_tools(required_tools: object) -> tuple:
     return tuple(t.strip() for t in required_tools)
 
 
-#: The two supported cognitive modes. ``manual`` locks the Bridge transport
-#: and hands fenced prompts to the Manager; ``automatic`` keeps the
-#: headless ``brain_turn`` path. Anything else fails closed to ``manual``.
-COGNITIVE_MODES = ("manual", "automatic")
+#: The three supported cognitive modes. ``manual`` locks the Bridge transport
+#: and hands fenced prompts to the Manager; ``automatic`` keeps the legacy
+#: direct LiteLLM ``brain_turn`` path; ``relay`` routes ``brain_turn`` v2
+#: through the live loopback ``brain-viewer`` API v2 and SSE stream.
+#: Anything else fails closed to ``manual``.
+COGNITIVE_MODES = ("manual", "automatic", "relay")
 
 
 def resolve_cognitive_mode(
