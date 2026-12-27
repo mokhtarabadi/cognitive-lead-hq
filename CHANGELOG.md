@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Task 516 — Harness-agnostic Hands Working lamp and relay prose directive (2026-12-27):** Brain ACP Chat `?v=21` hydrates `#relay-working-badge` from `active_handoff` and `relay_handoff`, then settles it on `relay_handoff_acked`. Assisted and auto sessions prepend `ACP_CHAT_RELAY_AUTO_DIRECTIVE` at runtime without editing prompt files.
+
 - **Task 512 — Passive friction sensor, retrospective digest, and Manager-gated HQ exporter (`v9.106.0`) (2026-12-27):** added stdlib-only `mcp-context-server/friction_sensor.py`, three `CustomContext` tools (`record_friction_event`, `build_retrospective_digest`, `export_hq_sensor_issue`), fail-soft hooks in `qa_transition`, `commit_and_clean_task`, and `relay_v2.py`, plus workspace `--body-file` export under `tasks/.sessions/`. Bumped `<system_version>` from `9.105.0` to `9.106.0` before prompt rebuild.
 
 - **Task 509 — Safe tmux pointer delivery, auto-loop pause, and Telegram gate pings (2026-12-27):** Brain ACP Chat `?v=19` writes Hands XML to the `0600` inbox first, then pastes only a verified one-line pointer when `driver="tmux"`. Unsafe panes fall back to inbox. Auto mode caps hotfix rounds at 3, three identical `diff_hash` values trip a spin pause, and Pause/Resume is the operator kill switch. Opt-in Bot API Telegram pings stay HTML-escaped, cooldown-throttled, and free of prompts or diffs.
@@ -29,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Task 510 — Prompt and executor upgrades (`v9.105.0`) (2026-12-27):** grounded Phase 1.5 brainstorming now emits the winning Step 3 Markdown Blueprint in the same turn, Step 0.7 and `prompt-refactor` normalize voice-to-text disfluencies, backtracking, and canonical technical tokens, every executor copy enforces always-English replies plus standalone approval-literal bypass, and bounded semantic emoji plus an OpenUI Visual Composition Playbook replace the blanket prose ban while approval and machine-channel guards stay strict. Regenerated both system prompts, 8 stage artifacts, and all 8 harness bundles.
 
 ### Fixed
+
+- **Task 516 — Hidden login glyph leak and delivery-badge cleanup (2026-12-27):** CSS now forces `display: none !important` on `[hidden]`, `#viewer-view[hidden]`, and `.chat-workspace[hidden]`, and suppresses `[hidden] .bi::before` so the 37 hidden workspace icon glyphs stay out of the login accessibility tree. `showLogin()` also clears `#relay-working-badge` and `#relay-delivery-badge`. QA hotfix: `selectSession()` no longer races a second `/relay` read, elapsed time parses ISO-8601 stamps, and `relay_handoff_acked` ignores a missing or foreign `session_id`.
 
 - **Task 515 — Full-auto relay chaining, Brain ACP Chat UI feedback, and test venv parity (2026-12-27):** a validated inbox pointer now authorizes Relay Mode QA and Code Review chaining even when git mode stays `manual`. Brain ACP Chat `?v=20` shows relay gate reasons, delivery target and handoff id, auto-loop state, and login workspace `aria-hidden` plus `inert`. The friction suite discovers `pathspec` from the context-server venv.
 

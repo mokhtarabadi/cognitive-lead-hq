@@ -829,6 +829,7 @@ def create_app(
                 "in_flight": in_flight,
                 "pending": pending,
                 "active_gate": _active_gate_for_session(sid),
+                "active_handoff": store.get_active_relay_handoff(sid),
             }
         )
 
@@ -1109,6 +1110,7 @@ def create_app(
                         pastes=pastes,
                         saved_config=saved_cfg or None,
                         attachments=attachments or None,
+                        relay_mode=str(sess.get("relay_mode") or "manual"),
                     )
                 except asyncio.CancelledError:
                     store.update_relay_turn(turn_id, status="cancelled", finished=True)
@@ -1688,6 +1690,7 @@ def create_app(
                 "last_diff_hashes": list(sess.get("last_diff_hashes") or []),
                 "active_gate": _active_gate_for_session(sid),
                 "handoffs": store.list_relay_handoffs(sid),
+                "active_handoff": store.get_active_relay_handoff(sid),
             }
         )
 
@@ -1892,6 +1895,19 @@ def create_app(
                     },
                 )
                 _schedule_telegram_ping(spin_res, "LOOP_SPIN_DETECTED", spin_reason)
+        # Broadcast completion only after the handoff row exists and the ack persisted.
+        if updated is not None:
+            hub.publish(
+                "relay_handoff_acked",
+                {
+                    "session_id": sid,
+                    "handoff_id": handoff_id,
+                    "status": status,
+                    "error": error,
+                    "spin_detected": spin_detected,
+                    "handoff": updated,
+                },
+            )
         payload: dict[str, Any] = {
             "ok": True,
             "handoff": updated,

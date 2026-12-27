@@ -1118,7 +1118,7 @@ def test_node_viewer_js_v19_pause_driver_window_and_sse() -> None:
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
     viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    assert "?v=20" in index_html
+    assert "?v=21" in index_html
     assert 'id="btn-relay-pause"' in index_html
     assert 'id="relay-paused-badge"' in index_html
     assert 'id="relay-driver-select"' in index_html
@@ -1714,3 +1714,221 @@ def test_autodelivery_provenance_block_and_delivery_error_log_warnings_and_emit_
         assert fail_gates
         assert fail_gates[-1].get("gate_label") == "Relay delivery failed: tmux pane missing"
         assert fail_gates[-1].get("reason") == "tmux pane missing"
+
+
+def _lamp_client(tmp_path: Path):
+    """Return an authenticated viewer app, client context is opened by the caller."""
+    import test_brain_viewer as viewer_tests
+
+    app, _users, _conns, _procs, _mods = viewer_tests._make_test_app(tmp_path)
+    return app
+
+
+def _insert_handoff(store, sid: str, handoff_id: str, *, status: str = "delivered") -> dict:
+    """Persist one unacked relay handoff for lamp hydration tests."""
+    return store.create_relay_handoff(
+        session_id=sid,
+        message_id=f"msg-{handoff_id}",
+        project_root="/tmp/lamp-proj",
+        kind="HANDS_IMPLEMENTATION",
+        status=status,
+        handoff_id=handoff_id,
+    )
+
+
+def test_active_handoff_hydrated_on_session_and_cleared_on_ack(tmp_path: Path) -> None:
+    """Newest unacked handoff hydrates both session reads and clears after ack."""
+    import test_brain_viewer as viewer_tests
+
+    app = _lamp_client(tmp_path)
+    header = {"X-Requested-With": "brain-viewer"}
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Lamp"})
+        sid = created.json()["session"]["session_id"]
+        store = app.state.store
+        older = _insert_handoff(store, sid, "hoff_old001", status="exported")
+        newer = _insert_handoff(store, sid, "hoff_new002", status="delivered")
+        assert older["acked_at"] is None
+        assert isinstance(newer["created_at"], int)
+        assert newer["created_at"] > 0
+        session_body = client.get(f"/api/sessions/{sid}").json()
+        relay_body = client.get(f"/api/sessions/{sid}/relay").json()
+        assert session_body["active_handoff"]["handoff_id"] == newer["handoff_id"]
+        assert relay_body["active_handoff"]["handoff_id"] == newer["handoff_id"]
+        acked = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": newer["handoff_id"], "status": "acked"},
+            headers=header,
+        )
+        assert acked.status_code == 200, acked.text
+        # Acking the newest row leaves the older unacked handoff active.
+        assert client.get(f"/api/sessions/{sid}").json()["active_handoff"]["handoff_id"] == older["handoff_id"]
+        older_ack = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": older["handoff_id"], "status": "acked"},
+            headers=header,
+        )
+        assert older_ack.status_code == 200, older_ack.text
+        assert client.get(f"/api/sessions/{sid}").json()["active_handoff"] is None
+        assert client.get(f"/api/sessions/{sid}/relay").json()["active_handoff"] is None
+
+
+def test_ack_relay_publishes_relay_handoff_acked_sse_event(tmp_path: Path) -> None:
+    """Ack and failure publish relay_handoff_acked; an unknown id publishes nothing."""
+    import test_brain_viewer as viewer_tests
+
+    app = _lamp_client(tmp_path)
+    events: list[tuple[str, dict]] = []
+    live_hub = app.state.hub
+    orig_publish = live_hub.publish
+
+    def capture(event_name, payload):
+        events.append((event_name, payload))
+        return orig_publish(event_name, payload)
+
+    live_hub.publish = capture  # type: ignore[method-assign]
+    header = {"X-Requested-With": "brain-viewer"}
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        created = client.post("/api/sessions", json={"harness": "agy", "title": "Ack"})
+        sid = created.json()["session"]["session_id"]
+        store = app.state.store
+        delivered = _insert_handoff(store, sid, "hoff_ack001", status="delivered")
+        failed = _insert_handoff(store, sid, "hoff_fail002", status="exported")
+        ack = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": delivered["handoff_id"], "status": "acked"},
+            headers=header,
+        )
+        assert ack.status_code == 200, ack.text
+        acked_events = [payload for name, payload in events if name == "relay_handoff_acked"]
+        assert len(acked_events) == 1
+        payload = acked_events[0]
+        assert payload["session_id"] == sid
+        assert payload["handoff_id"] == delivered["handoff_id"]
+        assert payload["status"] == "acked"
+        assert payload["error"] == ""
+        assert payload["spin_detected"] is False
+        assert payload["handoff"]["handoff_id"] == delivered["handoff_id"]
+        fail = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": failed["handoff_id"], "status": "failed", "error": "pane refused"},
+            headers=header,
+        )
+        assert fail.status_code == 200, fail.text
+        failed_events = [payload for name, payload in events if name == "relay_handoff_acked"]
+        assert len(failed_events) == 2
+        assert failed_events[-1]["status"] == "failed"
+        assert failed_events[-1]["error"] == "pane refused"
+        assert failed_events[-1]["handoff_id"] == failed["handoff_id"]
+        before = len([name for name, _payload in events if name == "relay_handoff_acked"])
+        missing = client.post(
+            f"/api/sessions/{sid}/relay/ack",
+            json={"handoff_id": "hoff_missing", "status": "acked"},
+            headers=header,
+        )
+        assert missing.status_code == 404
+        after = len([name for name, _payload in events if name == "relay_handoff_acked"])
+        assert after == before
+
+
+def test_acp_bridge_relay_auto_directive_gating(tmp_path: Path) -> None:
+    """Relay directive is prepended only for assisted/auto non-slash prompts."""
+    import contextlib
+    from types import SimpleNamespace
+
+    from acp_bridge import (
+        ACP_CHAT_OPENUI_PREFERENCE,
+        ACP_CHAT_RELAY_AUTO_DIRECTIVE,
+        AcpBridgeManager,
+        apply_relay_mode_directive,
+    )
+
+    assert apply_relay_mode_directive("Plan X", "manual") == "Plan X"
+    assert apply_relay_mode_directive("Plan X", None) == "Plan X"
+    assert apply_relay_mode_directive("/usage", "auto") == "/usage"
+    once = apply_relay_mode_directive("Plan X", "auto")
+    assert once.startswith(ACP_CHAT_RELAY_AUTO_DIRECTIVE)
+    assert apply_relay_mode_directive(once, "assisted") == once
+
+    recorded: list[list[str]] = []
+
+    class _FakeConn:
+        def __init__(self) -> None:
+            self.session_id = "acp-relay"
+
+        async def initialize(self, **_kw):
+            return SimpleNamespace(agent_capabilities=None, agent_info=None)
+
+        async def new_session(self, **_kw):
+            return SimpleNamespace(session_id=self.session_id, config_options=[])
+
+        async def prompt(self, *, prompt, session_id):
+            recorded.append([getattr(block, "text", "") for block in prompt if hasattr(block, "text")])
+            return SimpleNamespace(stop_reason="end_turn", usage=None)
+
+        async def cancel(self, **_kw):
+            return None
+
+        async def close(self):
+            return None
+
+    async def _fake_connect(_spec, _client, _cwd):
+        return _FakeConn(), None, contextlib.AsyncExitStack()
+
+    async def _run() -> None:
+        mgr = AcpBridgeManager(tmp_path, publish_fn=lambda *_a, **_k: None, connector=_fake_connect)
+        acp_sid, _cfg = await mgr.open_session("local-relay", "agy")
+        await mgr.send_prompt("local-relay", "agy", acp_sid, "Plan X", relay_mode="auto")
+        await mgr.send_prompt("local-relay", "agy", acp_sid, "Plan Y", relay_mode="assisted")
+        await mgr.send_prompt("local-relay", "agy", acp_sid, "Plan Z", relay_mode="manual")
+        await mgr.send_prompt("local-relay", "agy", acp_sid, "/usage", relay_mode="auto")
+        await mgr.send_prompt(
+            "local-relay",
+            "agy",
+            acp_sid,
+            ACP_CHAT_RELAY_AUTO_DIRECTIVE + "\nPlan again",
+            relay_mode="auto",
+        )
+        await mgr.shutdown()
+
+    asyncio.run(_run())
+    assert ACP_CHAT_RELAY_AUTO_DIRECTIVE in recorded[0][-1] or ACP_CHAT_RELAY_AUTO_DIRECTIVE in "".join(recorded[0])
+    assert ACP_CHAT_OPENUI_PREFERENCE in recorded[0][0]
+    assert any(ACP_CHAT_RELAY_AUTO_DIRECTIVE in text for text in recorded[1])
+    assert all(ACP_CHAT_RELAY_AUTO_DIRECTIVE not in text for text in recorded[2])
+    assert recorded[3] == ["/usage"]
+    joined = "\n".join(recorded[4])
+    assert joined.count(ACP_CHAT_RELAY_AUTO_DIRECTIVE) == 1
+
+
+def test_active_handoff_isolated_across_concurrent_sessions(tmp_path: Path) -> None:
+    """Acking one session must not clear another session's active handoff."""
+    import test_brain_viewer as viewer_tests
+
+    app = _lamp_client(tmp_path)
+    header = {"X-Requested-With": "brain-viewer"}
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        s1 = client.post("/api/sessions", json={"harness": "agy", "title": "S1"}).json()["session"]["session_id"]
+        s2 = client.post("/api/sessions", json={"harness": "agy", "title": "S2"}).json()["session"]["session_id"]
+        store = app.state.store
+        h1 = _insert_handoff(store, s1, "hoff_s1aaaa")
+        h2 = _insert_handoff(store, s2, "hoff_s2bbbb")
+        ack2 = client.post(
+            f"/api/sessions/{s2}/relay/ack",
+            json={"handoff_id": h2["handoff_id"], "status": "acked"},
+            headers=header,
+        )
+        assert ack2.status_code == 200, ack2.text
+        assert client.get(f"/api/sessions/{s1}").json()["active_handoff"]["handoff_id"] == h1["handoff_id"]
+        assert client.get(f"/api/sessions/{s2}").json()["active_handoff"] is None
+        ack1 = client.post(
+            f"/api/sessions/{s1}/relay/ack",
+            json={"handoff_id": h1["handoff_id"], "status": "acked"},
+            headers=header,
+        )
+        assert ack1.status_code == 200, ack1.text
+        assert client.get(f"/api/sessions/{s1}/relay").json()["active_handoff"] is None
+        assert client.get(f"/api/sessions/{s2}/relay").json()["active_handoff"] is None

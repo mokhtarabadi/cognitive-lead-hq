@@ -123,6 +123,15 @@
 
 <!-- provenance: tasks/in-progress/514-fix-closure-xml-classification-and-relay-observability.md -->
 
+## [2026-12-27] ADR-017: Pin Hands Working lamp, relay directive, ack SSE, and hidden login CSS
+
+- **Context:** Session reads did not expose an active relay handoff, ack did not publish a completion event, assisted and auto prompts lacked a runtime relay directive, and the login CSS guard was not pinned offline. QA later found a `/relay` hydration race, ISO timestamp reset, fail-open ack `session_id`, and a display-only guard that left Bootstrap `::before` glyphs in the login snapshot.
+- **Decision:** Add `test_active_handoff_hydrated_on_session_and_cleared_on_ack`, `test_ack_relay_publishes_relay_handoff_acked_sse_event`, `test_acp_bridge_relay_auto_directive_gating`, `test_active_handoff_isolated_across_concurrent_sessions`, `test_hands_working_lamp_lifecycle_and_show_login_cleanup`, and `test_static_assets_v21_and_hidden_login_a11y_css_guard`. The lamp test now rejects a `selectSession()` `/relay` fetch, accepts ISO-8601 elapsed time, ignores foreign or missing ack `session_id`, and settles `inbox_fallback`. The CSS test pins `[hidden] .bi::before` suppression. The hydration test asserts `created_at` is a positive integer.
+- **Consequences:** A regression that drops lamp hydration, ack SSE, relay-directive gating, session isolation, login cleanup, timestamp parsing, ack session isolation, or the `?v=21` hidden icon guard fails offline.
+- **Rollback:** Remove the six regression tests and restore the previous asset-version assertions.
+
+<!-- provenance: tasks/in-progress/516-hands-working-lamp-relay-prose-and-login-a11y.md -->
+
 ## [2026-12-27] ADR-016: Pin relay chaining, viewer feedback, login a11y, and friction venv parity
 
 - **Context:** Inbox-pointer Relay Mode chaining was undocumented, the chat UI ignored relay gate reasons and delivery targets, and the friction suite failed under the brain-bridge venv because `pathspec` lived only in the context-server venv.

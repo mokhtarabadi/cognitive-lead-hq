@@ -87,6 +87,10 @@
   var relayProjectBadgeEl = document.getElementById("relay-project-badge");
   var relayGateBadgeEl = document.getElementById("relay-gate-badge");
   var relayDeliveryBadgeEl = document.getElementById("relay-delivery-badge");
+  var relayWorkingBadgeEl = document.getElementById("relay-working-badge");
+  var relayWorkingTextEl = document.getElementById("relay-working-text");
+  var relayWorkingTimer = null;
+  var relayWorkingCreatedAt = 0;
   var relayPausedBadgeEl = document.getElementById("relay-paused-badge");
   var btnRelayPauseEl = document.getElementById("btn-relay-pause");
   var relayProjectRootEl = document.getElementById("relay-project-root");
@@ -829,6 +833,101 @@
     relayDeliveryBadgeEl.textContent = value;
     relayDeliveryBadgeEl.title = String(title || "");
     relayDeliveryBadgeEl.hidden = !value;
+  }
+
+  /** Parse epoch-millisecond numbers, numeric strings, or ISO-8601 UTC timestamps. */
+  function parseTimestampMs(val) {
+    if (typeof val === "number" && isFinite(val) && val > 0) return val;
+    if (typeof val === "string") {
+      var trimmed = val.trim();
+      if (!trimmed) return 0;
+      var numeric = Number(trimmed);
+      if (isFinite(numeric) && numeric > 0) return numeric;
+      var parsed = Date.parse(trimmed);
+      if (isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return 0;
+  }
+
+  /** Format elapsed lamp time as mm:ss from epoch milliseconds or ISO-8601 UTC strings. */
+  function formatElapsedMmSs(createdAtMs, nowMs) {
+    var now = parseTimestampMs(nowMs);
+    if (!now) now = Date.now();
+    var start = parseTimestampMs(createdAtMs);
+    if (!start) start = now;
+    var elapsed = Math.max(0, Math.floor((now - start) / 1000));
+    var minutes = Math.floor(elapsed / 60);
+    var seconds = elapsed % 60;
+    return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+  }
+
+  /** Stop the Hands Working elapsed timer without changing the badge text. */
+  function stopRelayWorkingTimer() {
+    if (relayWorkingTimer !== null) {
+      clearInterval(relayWorkingTimer);
+      relayWorkingTimer = null;
+    }
+  }
+
+  /** Hide the Hands Working lamp and clear its timer and text. */
+  function clearRelayWorkingBadge() {
+    stopRelayWorkingTimer();
+    relayWorkingCreatedAt = 0;
+    if (relayWorkingBadgeEl) {
+      relayWorkingBadgeEl.hidden = true;
+      if (relayWorkingBadgeEl.classList) {
+        relayWorkingBadgeEl.classList.remove("is-working", "is-acked", "is-failed");
+      }
+    }
+    if (relayWorkingTextEl) relayWorkingTextEl.textContent = "";
+    if (relayWorkingBadgeEl) relayWorkingBadgeEl.title = "";
+  }
+
+  /**
+   * Render the harness-agnostic Hands Working lamp.
+   * Text uses textContent only so a handoff id or error cannot inject HTML.
+   */
+  function renderRelayWorkingBadge(handoff, state, extraText) {
+    if (!relayWorkingBadgeEl || !relayWorkingTextEl) return;
+    var row = handoff || {};
+    var handoffId = String(row.handoff_id || "");
+    relayWorkingBadgeEl.hidden = false;
+    if (relayWorkingBadgeEl.classList) {
+      relayWorkingBadgeEl.classList.remove("is-working", "is-acked", "is-failed");
+    }
+    if (state === "working") {
+      if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-working");
+      relayWorkingCreatedAt = parseTimestampMs(row.created_at) || Date.now();
+      var paint = function () {
+        relayWorkingTextEl.textContent =
+          "Hands working · " + formatElapsedMmSs(relayWorkingCreatedAt, Date.now());
+        relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
+      };
+      stopRelayWorkingTimer();
+      paint();
+      relayWorkingTimer = setInterval(paint, 1000);
+      return;
+    }
+    stopRelayWorkingTimer();
+    if (state === "acked") {
+      if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-acked");
+      relayWorkingTextEl.textContent = "Hands replied · " + handoffId;
+      relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
+      return;
+    }
+    if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-failed");
+    var reason = String(extraText || row.error || "delivery failed");
+    relayWorkingTextEl.textContent = "Hands failed · " + reason;
+    relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
+  }
+
+  /** Hydrate the lamp from a session or relay payload, or clear it when idle. */
+  function hydrateRelayWorkingBadge(activeHandoff) {
+    if (activeHandoff && activeHandoff.handoff_id) {
+      renderRelayWorkingBadge(activeHandoff, "working");
+      return;
+    }
+    clearRelayWorkingBadge();
   }
 
   /** Show an inline relay error without destroying XML copy actions. */
@@ -1582,6 +1681,8 @@
     closeRelayPopover();
     activeRelaySession = null;
     activeRelayGate = null;
+    clearRelayWorkingBadge();
+    setRelayDeliveryBadge("", "");
     renderRelayStrip(null, null, false);
     clearNotifyTitle();
     renderReviewCommentsTray();
@@ -3097,6 +3198,7 @@
     );
     renderSessionMeta(data.session.meta);
     setRelayDeliveryBadge("", "");
+    hydrateRelayWorkingBadge(data.active_handoff || null);
     renderRelayStrip(data.session, data.active_gate || null, Boolean(data.in_flight));
     feedEl.replaceChildren();
     clearStreamTimer();
@@ -3493,6 +3595,17 @@
     es.addEventListener("relay_handoff", function (evt) {
       var data = safeJsonParse(evt.data);
       if (!data || data.session_id !== activeSessionId) return;
+      var handoffRow = data.handoff || {};
+      var handoffStatus = String(handoffRow.status || (data.tmux_delivered ? "delivered" : "exported"));
+      // Delivery starts the elapsed lamp. An inbox fallback settles it without a spinner.
+      if (handoffStatus === "inbox_fallback") {
+        renderRelayWorkingBadge(handoffRow, "failed", data.tmux_warning || handoffRow.error || "");
+      } else if (handoffStatus === "delivered" || handoffStatus === "exported") {
+        if (!handoffRow.created_at) {
+          handoffRow = Object.assign({}, handoffRow, { created_at: Date.now() });
+        }
+        renderRelayWorkingBadge(handoffRow, "working");
+      }
       var handoffId = data.handoff && data.handoff.handoff_id ? String(data.handoff.handoff_id) : "";
       var target = data.tmux_target ? String(data.tmux_target) : "";
       if (data.tmux_delivered) {
@@ -3514,6 +3627,16 @@
         setRelayError(String(data.tmux_warning));
         announceA11y(String(data.tmux_warning));
       }
+    });
+    es.addEventListener("relay_handoff_acked", function (evt) {
+      var data = safeJsonParse(evt.data);
+      if (!data || data.session_id !== activeSessionId) return;
+      var handoffObj = data.handoff || { handoff_id: data.handoff_id, error: data.error || "" };
+      renderRelayWorkingBadge(
+        handoffObj,
+        data.status === "acked" ? "acked" : "failed",
+        data.error || ""
+      );
     });
     es.addEventListener("turn_error", function (evt) {
       var data = safeJsonParse(evt.data);
@@ -3568,6 +3691,7 @@
     hidePhrasesMenu();
     closeNotifyPopover();
     activeRelayGate = null;
+    clearRelayWorkingBadge();
     setRelayDeliveryBadge("", "");
     closeRelayPopover();
     clearStreamTimer();
@@ -3733,6 +3857,14 @@
       voiceState === "sending"
     ) {
       return;
+    }
+    // A new prompt dismisses a settled Hands reply before the next turn starts.
+    if (
+      relayWorkingBadgeEl &&
+      relayWorkingBadgeEl.classList &&
+      relayWorkingBadgeEl.classList.contains("is-acked")
+    ) {
+      clearRelayWorkingBadge();
     }
     hidePhrasesMenu();
     var originalDraft = chatInputEl.value;

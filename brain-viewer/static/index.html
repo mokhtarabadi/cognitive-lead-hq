@@ -30,8 +30,8 @@
       integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=20" />
-    <link rel="stylesheet" href="/static/viewer.css?v=20" />
+    <link rel="stylesheet" href="/composer/theme.css?v=21" />
+    <link rel="stylesheet" href="/static/viewer.css?v=21" />
   </head>
   <body>
     <main class="app-root">
@@ -361,6 +361,13 @@
             <span id="relay-project-badge" class="relay-project-badge">Manual · Unbound</span>
             <span id="relay-gate-badge" class="relay-gate-badge" hidden></span>
             <span id="relay-delivery-badge" class="relay-delivery-badge" hidden></span>
+            <span
+              id="relay-working-badge"
+              class="relay-working-badge"
+              role="status"
+              aria-live="polite"
+              hidden
+            ><span class="relay-working-dot" aria-hidden="true"></span><span id="relay-working-text"></span></span>
             <span id="relay-paused-badge" class="relay-paused-badge" hidden>Paused</span>
             <button
               type="button"
@@ -757,14 +764,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=20"></script>
-    <script src="/static/safe-markdown.js?v=20"></script>
-    <script src="/static/segmenter.js?v=20"></script>
+    <script src="/composer/openui-preview.js?v=21"></script>
+    <script src="/static/safe-markdown.js?v=21"></script>
+    <script src="/static/segmenter.js?v=21"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=20"></script>
+    <script src="/static/viewer.js?v=21"></script>
   </body>
 </html>

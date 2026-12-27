@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-27] ADR-025: Harness-agnostic Hands Working lamp, runtime relay directive, and hidden login guard
+
+- **Context:** Operators could not see whether Hands was still working after a relay delivery. Manual Brain prompts still asked the Manager to copy-paste XML even in assisted or auto sessions. The login accessibility tree still exposed 37 Bootstrap icon `::before` glyphs from the hidden `#viewer-view`, even though HEAD CSS already forced `[hidden] { display: none !important; }`.
+- **Decision:** Persist no new schema. `get_active_relay_handoff` returns the newest unacked `delivered` or `exported` row, and both session reads expose it as `active_handoff`. A successful ack publishes `relay_handoff_acked`. The chat UI shows `#relay-working-badge` from that row and from `relay_handoff`, using text only. `selectSession()` hydrates the lamp from `GET /api/sessions/{id}` and does not issue a second `/relay` read. Elapsed time parses epoch milliseconds and ISO-8601 strings, and ack events fail closed unless `session_id` matches the active session. Option O1 prepends `ACP_CHAT_RELAY_AUTO_DIRECTIVE` at runtime for assisted and auto non-slash prompts instead of editing prompt files. CSS forces `display: none !important` on `[hidden]`, `#viewer-view[hidden]`, and `.chat-workspace[hidden]`, and suppresses `[hidden] .bi::before` generated content. Static assets stay on `?v=21`.
+- **Consequences:** The Hands Working lamp survives reloads and session switches without a stale `/relay` clobber. Assisted and auto Brain turns stop asking for manual XML ferrying while approval gates stay intact. Hidden login icon glyphs are suppressed at the generated-content layer.
+- **Rollback:** Revert `brain-viewer/`, the new regression tests, and this note. The `relay_handoffs` schema stays unchanged.
+
+<!-- provenance: tasks/in-progress/516-hands-working-lamp-relay-prose-and-login-a11y.md -->
+
 ## [2026-12-27] ADR-024: Relay gate reason, delivery badge, auto-loop styling, and login workspace a11y
 
 - **Context:** `relay_gate` published a delivery `reason`, but the chat UI ignored it and kept an empty classification label. Successful tmux delivery announced only `Delivered to tmux`, with no target or handoff id. Auto sessions had no loop counter or `.is-auto` state. The hidden `#viewer-view` stayed in the accessibility tree on the login screen.

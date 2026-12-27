@@ -1197,6 +1197,29 @@ class ViewerStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_active_relay_handoff(self, session_id: str) -> dict[str, Any] | None:
+        """Return the newest unacknowledged delivered or exported relay handoff.
+
+        ``GET /api/sessions/{id}`` and ``GET /api/sessions/{id}/relay`` use this
+        row to hydrate the harness-agnostic Hands Working lamp after a reload or
+        session switch. The query needs no schema migration and no harness poll.
+        """
+        # Latest open handoff whose delivery started and has not yet been acked.
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT * FROM relay_handoffs
+                WHERE session_id = ?
+                  AND status IN ('delivered', 'exported')
+                  AND acked_at IS NULL
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT 1
+                """,
+                (session_id,),
+            ).fetchone()
+        # Reuse the same dict(row) conversion as list_relay_handoffs.
+        return dict(row) if row else None
+
     def get_relay_handoff(self, handoff_id: str) -> dict[str, Any] | None:
         """Return one relay handoff."""
         with self._lock:

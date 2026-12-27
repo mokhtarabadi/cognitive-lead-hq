@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=20" in index_html
-    assert "/composer/theme.css?v=20" in index_html
-    assert "/static/viewer.css?v=20" in index_html
-    assert "/static/viewer.js?v=20" in index_html
+    assert "?v=21" in index_html
+    assert "/composer/theme.css?v=21" in index_html
+    assert "/static/viewer.css?v=21" in index_html
+    assert "/static/viewer.js?v=21" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5294,7 +5294,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=20" in index_html
+    assert "?v=21" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -8482,4 +8482,368 @@ def test_node_viewer_js_relay_reason_delivery_badge_auto_and_login_a11y() -> Non
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
     assert "BRAIN_RELAY_FEEDBACK_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_hands_working_lamp_lifecycle_and_show_login_cleanup() -> None:
+    """Hands Working lamp starts, hydrates, ignores foreign sessions, and clears on login."""
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const classes = new Set();
+      const attrs = {};
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        inert: false,
+        value: "",
+        title: "",
+        textContent: "",
+        innerHTMLWrites: 0,
+        children: [],
+        dataset: {},
+        style: {},
+        className: "",
+        listeners,
+        classList: {
+          add: function () { for (var i = 0; i < arguments.length; i++) classes.add(arguments[i]); },
+          remove: function () { for (var i = 0; i < arguments.length; i++) classes.delete(arguments[i]); },
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        removeAttribute(k) { delete attrs[k]; },
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        removeEventListener() {},
+        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
+        replaceChildren(...nodes) { el.children = nodes; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        focus() {},
+        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
+        scrollHeight: 48,
+      };
+      Object.defineProperty(el, "innerHTML", {
+        get() { return ""; },
+        set() { el.innerHTMLWrites += 1; },
+      });
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
+      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
+      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
+      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
+      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
+      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
+      "relay-gate-badge","relay-delivery-badge","relay-working-badge","relay-working-text","relay-paused-badge","btn-relay-pause",
+      "relay-project-root","relay-mode-select","relay-driver-select","relay-tmux-session",
+      "relay-tmux-window","relay-hands-cli","relay-auto-spawn","relay-telegram-ping","relay-error",
+      "btn-relay-save","btn-relay-unbind","btn-relay-create-token","relay-token-output","bv-a11y-status",
+      "btn-install-app","btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment",
+      "selection-comment-editor","selection-comment-location","selection-comment-quote",
+      "selection-comment-input","selection-comment-error","btn-selection-comment-save",
+      "btn-selection-comment-cancel","review-comments-tray","review-comments-count",
+      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
+      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add",
+      "btn-voice-download","voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete",
+      "btn-voice-send"
+    ].forEach(id => { elements[id] = makeEl("div", id); });
+    elements["relay-delivery-badge"].hidden = true;
+    elements["relay-working-badge"].hidden = true;
+    elements["relay-gate-badge"].hidden = true;
+    elements["relay-error"].hidden = true;
+    elements["viewer-view"].hidden = true;
+
+    const intervals = [];
+    const esInstances = [];
+    const fetchUrls = [];
+    const session = {
+      session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z",
+      config_options: [], meta: {}, pinned: false, archived: false,
+      project_root: "/tmp/proj", project_slug: "proj", relay_mode: "auto",
+      relay_paused: false, auto_hotfix_rounds: 0, hands_target: { driver: "inbox" }
+    };
+    const other = {
+      session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z",
+      config_options: [], meta: {}, pinned: false, archived: false,
+      project_root: "", project_slug: "", relay_mode: "manual", hands_target: {}
+    };
+    const activeHandoff = { handoff_id: "hoff_live01", status: "delivered", created_at: Date.now() - 65000, session_id: "s1" };
+    const sandbox = {
+      console, URL, URLSearchParams, Map, Set, Date, Promise, JSON, encodeURIComponent, TextEncoder,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      setTimeout, clearTimeout,
+      setInterval: (fn) => { const id = intervals.length + 1; intervals.push({ id, fn, cleared: false }); return id; },
+      clearInterval: (id) => { intervals.forEach(item => { if (item.id === id) item.cleared = true; }); },
+      requestAnimationFrame: fn => { fn(); return 1; },
+      cancelAnimationFrame() {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      addEventListener() {},
+      navigator: { clipboard: { writeText: () => Promise.resolve() }, serviceWorker: { register: () => Promise.resolve({}) } },
+      Notification: function () {},
+      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
+      BrainViewerMarkdown: {
+        renderSafeMarkdown: (c) => String(c || ""),
+        sanitizeHtmlAllowlist: (h) => String(h || ""),
+        detectTextDirection: () => "ltr",
+      },
+      document: {
+        title: "Brain ACP Chat",
+        hidden: true,
+        visibilityState: "hidden",
+        hasFocus() { return false; },
+        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
+        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
+        getElementById: id => elements[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: (tag) => makeEl(tag),
+        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
+        addEventListener() {},
+      },
+      window: null,
+      fetch: (url) => {
+        const path = String(url);
+        fetchUrls.push(path);
+        const json = (body) => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) });
+        if (path === "/api/session") return json({ authenticated: true, username: "admin" });
+        if (path === "/api/harnesses") return json({ harnesses: [{ id: "agy", label: "Agy", available: true }] });
+        if (path === "/api/sessions") return json({ sessions: [session, other] });
+        if (path === "/api/logout") return json({});
+        if (path.indexOf("/api/sessions/s1/relay") === 0) return json({ session_id: "s1", active_handoff: activeHandoff });
+        if (path.indexOf("/api/sessions/s1") === 0) {
+          return json({ session: session, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null, active_handoff: activeHandoff });
+        }
+        if (path.indexOf("/api/sessions/s2") === 0) {
+          return json({ session: other, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null, active_handoff: null });
+        }
+        if (path.indexOf("/prompt") >= 0) return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ turn_id: "t1" })) });
+        return json({});
+      },
+      EventSource: function EventSource() {
+        this.listeners = {};
+        esInstances.push(this);
+        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
+        this.close = function () {};
+      },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    };
+    sandbox.Notification.permission = "denied";
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.window.localStorage = sandbox.localStorage;
+    sandbox.window.addEventListener = sandbox.addEventListener;
+    sandbox.window.matchMedia = sandbox.matchMedia;
+    sandbox.window.Notification = sandbox.Notification;
+    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    const flush = async () => { for (let i = 0; i < 24; i++) await new Promise(r => setImmediate(r)); };
+    function emitSse(name, data) {
+      const es = esInstances[esInstances.length - 1];
+      assert(es, "sse missing");
+      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
+    }
+    function findByClass(root, cls) {
+      const hits = [];
+      const walk = (node) => {
+        if (!node) return;
+        const names = String(node.className || "").split(/\s+/);
+        if (names.indexOf(cls) >= 0) hits.push(node);
+        (node.children || []).forEach(walk);
+      };
+      walk(root);
+      return hits;
+    }
+
+    (async () => {
+      await flush();
+      const badge = elements["relay-working-badge"];
+      const text = elements["relay-working-text"];
+      assert.strictEqual(badge.hidden, false);
+      assert.strictEqual(badge.classList.contains("is-working"), true);
+      assert.ok(/\d{2}:\d{2}/.test(String(text.textContent || "")));
+      assert.strictEqual(text.innerHTMLWrites, 0);
+      // M1: session selection hydrates from GET /api/sessions/{id} and must not race a second /relay read.
+      assert.strictEqual(fetchUrls.some(path => path.indexOf("/relay") >= 0), false);
+      assert.match(String(text.textContent || ""), /01:0[4-7]/);
+      assert.strictEqual(String(badge.title || ""), String(text.textContent || ""));
+
+      const beforeForeign = String(text.textContent || "");
+      emitSse("relay_handoff", {
+        session_id: "s2",
+        handoff: { handoff_id: "hoff_foreign", status: "delivered", created_at: Date.now() },
+        tmux_delivered: true,
+      });
+      await flush();
+      assert.strictEqual(String(text.textContent || ""), beforeForeign);
+
+      // M3: foreign or missing ack session_id must not settle the active lamp.
+      emitSse("relay_handoff_acked", {
+        session_id: "s2",
+        handoff_id: "hoff_live01",
+        status: "acked",
+        error: "",
+        handoff: activeHandoff,
+      });
+      emitSse("relay_handoff_acked", {
+        handoff_id: "hoff_live01",
+        status: "acked",
+      });
+      await flush();
+      assert.strictEqual(badge.classList.contains("is-working"), true);
+      assert.strictEqual(String(text.textContent || ""), beforeForeign);
+
+      emitSse("relay_handoff_acked", {
+        session_id: "s1",
+        handoff_id: "hoff_live01",
+        status: "acked",
+        error: "",
+        spin_detected: false,
+        handoff: activeHandoff,
+      });
+      await flush();
+      assert.strictEqual(badge.classList.contains("is-acked"), true);
+      assert.strictEqual(String(text.textContent || ""), "Hands replied · hoff_live01");
+      assert.ok(intervals.some(item => item.cleared));
+
+      elements["chat-input"].value = "next prompt";
+      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault() {} }));
+      await flush();
+      assert.strictEqual(badge.hidden, true);
+
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        handoff: { handoff_id: "hoff_live02", status: "exported", created_at: Date.now() },
+        tmux_delivered: false,
+      });
+      await flush();
+      assert.strictEqual(badge.hidden, false);
+      assert.strictEqual(badge.classList.contains("is-working"), true);
+
+      emitSse("relay_handoff_acked", {
+        session_id: "s1",
+        handoff_id: "hoff_live02",
+        status: "failed",
+        error: "pane refused",
+        spin_detected: false,
+        handoff: { handoff_id: "hoff_live02", status: "failed" },
+      });
+      await flush();
+      assert.strictEqual(badge.classList.contains("is-failed"), true);
+      assert.strictEqual(String(text.textContent || ""), "Hands failed · pane refused");
+
+      // M2: ISO-8601 created_at must keep a real elapsed clock, and invalid stamps stay 00:00.
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        handoff: {
+          handoff_id: "hoff_iso",
+          status: "delivered",
+          created_at: new Date(Date.now() - 65000).toISOString(),
+        },
+        tmux_delivered: true,
+      });
+      await flush();
+      assert.match(String(text.textContent || ""), /01:0[4-7]/);
+      assert.strictEqual(String(text.textContent || "").indexOf("NaN"), -1);
+
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        handoff: { handoff_id: "hoff_bad", status: "delivered", created_at: "not-a-time" },
+        tmux_delivered: true,
+      });
+      await flush();
+      assert.strictEqual(String(text.textContent || ""), "Hands working · 00:00");
+      assert.strictEqual(String(text.textContent || "").indexOf("NaN"), -1);
+
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        handoff: { handoff_id: "hoff_fallback", status: "inbox_fallback", error: "" },
+        tmux_warning: "unsafe pane",
+        tmux_delivered: false,
+      });
+      await flush();
+      assert.strictEqual(badge.classList.contains("is-failed"), true);
+      assert.ok(String(text.textContent || "").indexOf("unsafe pane") >= 0);
+      assert.ok(intervals.some(item => item.cleared));
+
+      const tabs = findByClass(elements["session-tabs"], "session-tab-btn");
+      assert.ok(tabs.length >= 1, "session tabs must render");
+      // Force a delivery badge, then switch sessions and confirm both badges clear.
+      elements["relay-delivery-badge"].hidden = false;
+      elements["relay-delivery-badge"].textContent = "Delivered · hoff_live02";
+      const otherBtn = tabs.find(btn => String(btn.textContent || "").indexOf("Two") >= 0) || tabs[tabs.length - 1];
+      otherBtn.click();
+      await flush();
+      assert.strictEqual(badge.hidden, true);
+      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
+
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        handoff: { handoff_id: "hoff_back", status: "delivered", created_at: Date.now() },
+        tmux_delivered: true,
+        tmux_target: "cog:hands",
+      });
+      await flush();
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(badge.hidden, true);
+      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
+      console.log("HANDS_WORKING_LAMP_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "HANDS_WORKING_LAMP_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
+    """Static assets use ?v=21 and the hidden login workspace stays out of the layout."""
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+    sw_js = (STATIC / "sw.js").read_text(encoding="utf-8")
+    assert "?v=21" in index_html
+    assert "?v=20" not in index_html
+    assert "?v=21" in sw_js
+    assert "?v=20" not in sw_js
+    badge = index_html.split('id="relay-working-badge"', 1)[1].split(">", 1)[0]
+    assert 'role="status"' in badge
+    assert 'aria-live="polite"' in badge
+    assert "[hidden]" in viewer_css
+    assert "#viewer-view[hidden]" in viewer_css
+    assert ".chat-workspace[hidden]" in viewer_css
+    guard = viewer_css.split("#viewer-view[hidden]", 1)[1].split("}", 1)[0]
+    assert "display: none !important" in guard
+    # M4: generated Bootstrap icon content inside a hidden workspace must be suppressed.
+    assert "[hidden] .bi::before" in viewer_css
+    assert "#viewer-view[hidden] .bi::before" in viewer_css
+    assert ".chat-workspace[hidden] .bi::before" in viewer_css
+    icon_guard = viewer_css.split("[hidden] .bi::before", 1)[1].split("}", 1)[0]
+    assert "content: none !important" in icon_guard
+    assert "display: none !important" in icon_guard
+    assert "prefers-reduced-motion: reduce" in viewer_css
+    reduced = viewer_css.rsplit("prefers-reduced-motion: reduce", 1)[1]
+    assert ".relay-working-dot" in reduced
+    assert "animation: none" in reduced or "animation:none" in reduced
 

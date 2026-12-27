@@ -87,7 +87,20 @@
   opacity: 0.45;
 }
 
-[hidden] {
+/* Guarantee HTML [hidden] beats author flex/grid layout rules so hidden views and
+   Bootstrap Icon ::before glyphs never leak into Chromium's accessibility tree. */
+[hidden],
+#viewer-view[hidden],
+.chat-workspace[hidden] {
+  display: none !important;
+}
+
+/* Bootstrap Icons paint private-use ::before glyphs that can leak from a hidden
+   workspace into Chromium's accessibility snapshot even when the host is inert. */
+[hidden] .bi::before,
+#viewer-view[hidden] .bi::before,
+.chat-workspace[hidden] .bi::before {
+  content: none !important;
   display: none !important;
 }
 
@@ -1805,6 +1818,78 @@ a:focus-visible {
 
 .relay-delivery-badge[hidden] {
   display: none;
+}
+
+.relay-working-badge {
+  align-items: center;
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-border);
+  border-radius: 999px;
+  color: var(--gd-text);
+  display: inline-flex;
+  font-size: 0.76rem;
+  gap: 0.35rem;
+  max-width: 16rem;
+  overflow: hidden;
+  padding: 0.12rem 0.55rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relay-working-badge[hidden] {
+  display: none !important;
+}
+
+.relay-working-dot {
+  background: var(--gd-accent);
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  height: 0.5rem;
+  width: 0.5rem;
+}
+
+.relay-working-badge.is-working {
+  border-color: var(--gd-accent);
+  color: var(--gd-accent);
+}
+
+.relay-working-badge.is-working .relay-working-dot {
+  animation: relay-working-pulse 1.2s ease-in-out infinite;
+}
+
+.relay-working-badge.is-acked {
+  border-color: var(--gd-success);
+  color: var(--gd-success);
+}
+
+.relay-working-badge.is-acked .relay-working-dot {
+  background: var(--gd-success);
+}
+
+.relay-working-badge.is-failed {
+  border-color: var(--gd-danger);
+  color: var(--gd-danger);
+}
+
+.relay-working-badge.is-failed .relay-working-dot {
+  background: var(--gd-danger);
+}
+
+@keyframes relay-working-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .relay-working-badge.is-working .relay-working-dot {
+    animation: none;
+  }
 }
 
 .relay-project-badge.is-auto {
