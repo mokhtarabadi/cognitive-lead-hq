@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=18" in index_html
-    assert "/composer/theme.css?v=18" in index_html
-    assert "/static/viewer.css?v=18" in index_html
-    assert "/static/viewer.js?v=18" in index_html
+    assert "?v=19" in index_html
+    assert "/composer/theme.css?v=19" in index_html
+    assert "/static/viewer.css?v=19" in index_html
+    assert "/static/viewer.js?v=19" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5294,7 +5294,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=18" in index_html
+    assert "?v=19" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html

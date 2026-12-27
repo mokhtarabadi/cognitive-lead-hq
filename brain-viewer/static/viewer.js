@@ -86,9 +86,13 @@
   var relayStatusBarEl = document.getElementById("relay-status-bar");
   var relayProjectBadgeEl = document.getElementById("relay-project-badge");
   var relayGateBadgeEl = document.getElementById("relay-gate-badge");
+  var relayPausedBadgeEl = document.getElementById("relay-paused-badge");
+  var btnRelayPauseEl = document.getElementById("btn-relay-pause");
   var relayProjectRootEl = document.getElementById("relay-project-root");
   var relayModeSelectEl = document.getElementById("relay-mode-select");
+  var relayDriverSelectEl = document.getElementById("relay-driver-select");
   var relayTmuxSessionEl = document.getElementById("relay-tmux-session");
+  var relayTmuxWindowEl = document.getElementById("relay-tmux-window");
   var relayHandsCliEl = document.getElementById("relay-hands-cli");
   var relayAutoSpawnEl = document.getElementById("relay-auto-spawn");
   var relayTelegramPingEl = document.getElementById("relay-telegram-ping");
@@ -769,6 +773,7 @@
   var activeRelaySession = null;
   var activeRelayGate = null;
   var relayExportBusy = false;
+  var relayPauseBusy = false;
 
   /** Close the Project & Relay popover and wipe a one-time minted token. */
   function closeRelayPopover() {
@@ -800,7 +805,10 @@
     var target = sess.hands_target || {};
     if (relayProjectRootEl) relayProjectRootEl.value = sess.project_root || "";
     if (relayModeSelectEl) relayModeSelectEl.value = sess.relay_mode || "manual";
+    // Driver and window stay operator-controlled; missing values fall back to inbox/hands.
+    if (relayDriverSelectEl) relayDriverSelectEl.value = target.driver === "tmux" ? "tmux" : "inbox";
     if (relayTmuxSessionEl) relayTmuxSessionEl.value = target.tmux_session || "";
+    if (relayTmuxWindowEl) relayTmuxWindowEl.value = target.tmux_window || "hands";
     if (relayHandsCliEl) relayHandsCliEl.value = target.hands_cli || "";
     if (relayAutoSpawnEl) relayAutoSpawnEl.checked = Boolean(target.auto_spawn);
     if (relayTelegramPingEl) relayTelegramPingEl.checked = Boolean(target.telegram_ping);
@@ -845,7 +853,86 @@
       relayGateBadgeEl.textContent = gateLabel;
       relayGateBadgeEl.hidden = !gateLabel;
     }
+    // Pause badge and toggle use textContent / aria only so Brain labels cannot inject HTML.
+    var paused = Boolean(sess.relay_paused);
+    if (relayPausedBadgeEl) {
+      var pauseReason = String(sess.relay_pause_reason || "");
+      relayPausedBadgeEl.textContent = pauseReason ? "Paused · " + pauseReason : "Paused";
+      relayPausedBadgeEl.hidden = !paused;
+    }
+    if (btnRelayPauseEl) {
+      btnRelayPauseEl.hidden = !bound;
+      btnRelayPauseEl.setAttribute("aria-pressed", paused ? "true" : "false");
+      setButtonIcon(
+        btnRelayPauseEl,
+        paused ? "bi-play-circle" : "bi-pause-circle",
+        paused ? "Resume relay" : "Pause relay",
+        {
+          title: paused ? "Resume relay" : "Pause relay",
+          ariaLabel: paused ? "Resume relay" : "Pause relay",
+        }
+      );
+    }
     if (relayStatusBarEl) relayStatusBarEl.hidden = false;
+  }
+
+  /**
+   * Toggle the operator pause kill switch for the active bound session.
+   * Resume sends reset_loop so a halted auto-loop can continue after review.
+   */
+  function toggleRelayPause() {
+    if (!activeSessionId || relayPauseBusy) return;
+    var paused = Boolean(activeRelaySession && activeRelaySession.relay_paused);
+    var path = paused ? "/relay/resume" : "/relay/pause";
+    var payload = paused ? { reset_loop: true } : {};
+    // Bind the response to the session that started the request.
+    var targetSessionId = activeSessionId;
+    relayPauseBusy = true;
+    if (btnRelayPauseEl) {
+      btnRelayPauseEl.disabled = true;
+      btnRelayPauseEl.setAttribute("aria-busy", "true");
+    }
+    function clearRelayPauseBusy() {
+      relayPauseBusy = false;
+      if (btnRelayPauseEl) {
+        btnRelayPauseEl.disabled = false;
+        btnRelayPauseEl.setAttribute("aria-busy", "false");
+      }
+    }
+    fetchWithTimeout("/api/sessions/" + encodeURIComponent(targetSessionId) + path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
+      body: JSON.stringify(payload),
+    })
+      .then(parseJsonResponse)
+      .then(function (res) {
+        clearRelayPauseBusy();
+        if (!res) return;
+        if (!res.ok || !res.data.session) {
+          if (activeSessionId === targetSessionId) {
+            var reason = (res.data && res.data.error) || "Failed to update relay pause";
+            setRelayError(reason);
+            announceA11y(reason);
+          }
+          return;
+        }
+        // Keep the in-memory session list current even if the operator switched chats.
+        sessions = sessions.map(function (s) {
+          return s.session_id === res.data.session.session_id ? res.data.session : s;
+        });
+        if (activeSessionId !== targetSessionId) return;
+        activeRelaySession = res.data.session;
+        setRelayError("");
+        renderRelayStrip(res.data.session, activeRelayGate, false);
+        announceA11y(res.data.session.relay_paused ? "Relay paused" : "Relay resumed");
+      })
+      .catch(function () {
+        clearRelayPauseBusy();
+        if (activeSessionId !== targetSessionId) return;
+        setRelayError("Failed to update relay pause");
+        announceA11y("Failed to update relay pause");
+      });
   }
 
   /**
@@ -857,6 +944,8 @@
     if (relayExportBusy) return;
     var messageId = msg.message_id || "";
     if (!messageId) return;
+    // Capture the session that started the export so a later switch cannot paint a stale error.
+    var targetSessionId = activeSessionId;
     relayExportBusy = true;
     renderRelayStrip(activeRelaySession, activeRelayGate, true);
     if (exportBtn) {
@@ -865,7 +954,7 @@
         exportBtn.setAttribute("aria-busy", "true");
       }
     }
-    fetchWithTimeout("/api/sessions/" + encodeURIComponent(activeSessionId) + "/relay/export", {
+    fetchWithTimeout("/api/sessions/" + encodeURIComponent(targetSessionId) + "/relay/export", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
@@ -874,6 +963,8 @@
       .then(parseJsonResponse)
       .then(function (res) {
         relayExportBusy = false;
+        // Ignore UI mutations when the operator already switched away from the exporting session.
+        if (activeSessionId !== targetSessionId) return;
         renderRelayStrip(activeRelaySession, activeRelayGate, false);
         if (!res) return;
         if (!res.ok) {
@@ -888,6 +979,7 @@
           return;
         }
         var trigger = String((res.data && res.data.trigger_text) || "");
+        var warning = String((res.data && res.data.tmux_warning) || "");
         if (exportBtn) {
           setButtonIcon(exportBtn, "bi-check2", "Exported", {
             title: "Exported",
@@ -900,11 +992,13 @@
         if (trigger) {
           copyTextToClipboard(trigger).catch(function () {});
         }
-        announceA11y("Exported");
-        setRelayError("");
+        announceA11y(warning ? "Exported with tmux fallback" : "Exported");
+        // Inbox fallback still copies the trigger, then surfaces the tmux warning inline.
+        setRelayError(warning);
       })
       .catch(function () {
         relayExportBusy = false;
+        if (activeSessionId !== targetSessionId) return;
         renderRelayStrip(activeRelaySession, activeRelayGate, false);
         setRelayError("Export failed");
         announceA11y("Export failed");
@@ -956,7 +1050,13 @@
 
   /** Bind the Project & Relay popover controls. Missing DOM ids are ignored. */
   function installBrainRelayUi() {
-    closeRelayPopover({ wipeToken: true });
+    closeRelayPopover();
+    if (btnRelayPauseEl) {
+      btnRelayPauseEl.addEventListener("click", function (evt) {
+        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+        toggleRelayPause();
+      });
+    }
     if (btnRelaySettingsEl) {
       btnRelaySettingsEl.addEventListener("click", function (evt) {
         if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
@@ -967,10 +1067,12 @@
       btnRelaySaveEl.addEventListener("click", function () {
         var root = relayProjectRootEl ? String(relayProjectRootEl.value || "").trim() : "";
         var mode = relayModeSelectEl ? String(relayModeSelectEl.value || "manual") : "manual";
+        var driver = relayDriverSelectEl && relayDriverSelectEl.value === "tmux" ? "tmux" : "inbox";
+        var windowName = relayTmuxWindowEl ? String(relayTmuxWindowEl.value || "").trim() : "";
         var target = {
-          driver: "inbox",
+          driver: driver,
           tmux_session: relayTmuxSessionEl ? String(relayTmuxSessionEl.value || "").trim() : "",
-          tmux_window: "hands",
+          tmux_window: windowName || "hands",
           hands_cli: relayHandsCliEl ? String(relayHandsCliEl.value || "") : "",
           auto_spawn: Boolean(relayAutoSpawnEl && relayAutoSpawnEl.checked),
           telegram_ping: Boolean(relayTelegramPingEl && relayTelegramPingEl.checked),
@@ -1458,7 +1560,7 @@
     pendingComments = [];
     cancelSessionPin();
     closeNotifyPopover();
-    closeRelayPopover({ wipeToken: true });
+    closeRelayPopover();
     activeRelaySession = null;
     activeRelayGate = null;
     renderRelayStrip(null, null, false);
@@ -3327,6 +3429,33 @@
       renderRelayStrip(activeRelaySession, data.classification || { gate_required: true, gate_label: data.gate_label }, false);
       if (data.gate_label) announceA11y(String(data.gate_label));
       deliverTurnNotification("relay_gate", data);
+    });
+    es.addEventListener("relay_state", function (evt) {
+      var data = safeJsonParse(evt.data);
+      if (!data || data.session_id !== activeSessionId) return;
+      var next = data.session || data;
+      if (next && next.session_id) {
+        activeRelaySession = next;
+        sessions = sessions.map(function (s) {
+          return s.session_id === next.session_id ? Object.assign({}, s, next) : s;
+        });
+      }
+      renderRelayStrip(activeRelaySession, activeRelayGate, false);
+      announceA11y(next && next.relay_paused ? "Relay paused" : "Relay state updated");
+    });
+    es.addEventListener("relay_handoff", function (evt) {
+      var data = safeJsonParse(evt.data);
+      if (!data || data.session_id !== activeSessionId) return;
+      if (data.tmux_delivered) {
+        setRelayError("");
+        announceA11y("Delivered to tmux");
+        return;
+      }
+      // Fallback warnings stay inline and never hide the manual XML export controls.
+      if (data.tmux_warning) {
+        setRelayError(String(data.tmux_warning));
+        announceA11y(String(data.tmux_warning));
+      }
     });
     es.addEventListener("turn_error", function (evt) {
       var data = safeJsonParse(evt.data);

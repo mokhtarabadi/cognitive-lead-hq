@@ -30,8 +30,8 @@
       integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=18" />
-    <link rel="stylesheet" href="/static/viewer.css?v=18" />
+    <link rel="stylesheet" href="/composer/theme.css?v=19" />
+    <link rel="stylesheet" href="/static/viewer.css?v=19" />
   </head>
   <body>
     <main class="app-root">
@@ -360,6 +360,19 @@
           >
             <span id="relay-project-badge" class="relay-project-badge">Manual · Unbound</span>
             <span id="relay-gate-badge" class="relay-gate-badge" hidden></span>
+            <span id="relay-paused-badge" class="relay-paused-badge" hidden>Paused</span>
+            <button
+              type="button"
+              id="btn-relay-pause"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Pause relay"
+              aria-label="Pause relay"
+              aria-pressed="false"
+              hidden
+            >
+              <i class="bi bi-pause-circle" aria-hidden="true"></i>
+              <span class="sr-only">Pause relay</span>
+            </button>
           </div>
           <div
             id="notify-popover"
@@ -415,8 +428,15 @@
               <option value="assisted">assisted</option>
               <option value="auto">auto</option>
             </select>
+            <label for="relay-driver-select">Delivery driver</label>
+            <select id="relay-driver-select">
+              <option value="inbox">Inbox file only</option>
+              <option value="tmux">Inbox + tmux pointer</option>
+            </select>
             <label for="relay-tmux-session">tmux session</label>
             <input id="relay-tmux-session" type="text" autocomplete="off" spellcheck="false" />
+            <label for="relay-tmux-window">tmux window</label>
+            <input id="relay-tmux-window" type="text" value="hands" autocomplete="off" spellcheck="false" />
             <label for="relay-hands-cli">Hands CLI</label>
             <select id="relay-hands-cli">
               <option value="">(default)</option>
@@ -736,14 +756,14 @@
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=18"></script>
-    <script src="/static/safe-markdown.js?v=18"></script>
-    <script src="/static/segmenter.js?v=18"></script>
+    <script src="/composer/openui-preview.js?v=19"></script>
+    <script src="/static/safe-markdown.js?v=19"></script>
+    <script src="/static/segmenter.js?v=19"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=18"></script>
+    <script src="/static/viewer.js?v=19"></script>
   </body>
 </html>

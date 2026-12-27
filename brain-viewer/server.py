@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import os
 import secrets
@@ -54,7 +55,6 @@ from pwa_icons import (
 from relay import (
     VALID_RELAY_MODES,
     HandsDeliveryPort,
-    InboxFileDelivery,
     derive_project_slug,
     validate_hands_target,
     validate_project_root,
@@ -62,6 +62,8 @@ from relay import (
     verify_export_provenance,
 )
 from store import ProjectBindingConflictError, ViewerStore
+from telegram_notifier import BotApiTelegramNotifier, TelegramNotifierPort
+from tmux_delivery import SafeTmuxPointerDelivery
 
 SESSION_COOKIE = "bv_session"
 SESSION_TTL_SECONDS = 12 * 3600
@@ -311,6 +313,7 @@ def create_app(
     bridge: AcpBridgeManager | None = None,
     audio_transcoder: AudioTranscoder | None = None,
     delivery_port: HandsDeliveryPort | None = None,
+    telegram_notifier: TelegramNotifierPort | None = None,
 ) -> Starlette:
     """Build the Starlette ACP Brain chat application."""
     live_clock = clock or SystemClock()
@@ -323,8 +326,49 @@ def create_app(
         workspace_root=repo_root, publish_fn=hub.publish
     )
     transcoder = audio_transcoder or AudioTranscoder()
-    delivery = delivery_port or InboxFileDelivery()
+    # Default delivery writes the inbox first, then pastes a verified tmux pointer.
+    delivery = delivery_port or SafeTmuxPointerDelivery()
+    notifier = telegram_notifier or BotApiTelegramNotifier(clock=live_clock)
     active_turns: dict[str, asyncio.Task] = {}
+    bg_tasks: set[asyncio.Task] = set()
+
+    def _publish_relay_state(sess: dict[str, Any] | None) -> None:
+        """Publish the current pause and loop fields for one session."""
+        if not sess:
+            return
+        hub.publish(
+            "relay_state",
+            {
+                "session_id": sess.get("session_id"),
+                "session": sess,
+                "relay_paused": bool(sess.get("relay_paused")),
+                "relay_pause_reason": str(sess.get("relay_pause_reason") or ""),
+                "auto_hotfix_rounds": int(sess.get("auto_hotfix_rounds") or 0),
+                "last_diff_hashes": list(sess.get("last_diff_hashes") or []),
+            },
+        )
+
+    def _schedule_telegram_ping(
+        sess: dict[str, Any] | None, gate_kind: str, gate_label: str
+    ) -> None:
+        """Fire one opt-in Telegram gate ping without blocking the turn."""
+        if not sess:
+            return
+        target = sess.get("hands_target") or {}
+        if not bool(target.get("telegram_ping")):
+            return
+
+        async def _ping() -> None:
+            await notifier.notify_gate(
+                session_id=str(sess.get("session_id") or ""),
+                project_slug=str(sess.get("project_slug") or ""),
+                gate_kind=str(gate_kind or "HUMAN_GATE"),
+                gate_label=str(gate_label or "Action required"),
+            )
+
+        task = asyncio.create_task(_ping())
+        bg_tasks.add(task)
+        task.add_done_callback(bg_tasks.discard)
 
     def _cookie_username(request: Request) -> str | None:
         """Validate the bv_session cookie and return the active username."""
@@ -1126,17 +1170,153 @@ def create_app(
                         "classification": summary,
                     },
                 )
-                if classification.get("gate_required") and result.get("stop_reason") != "cancelled":
-                    hub.publish(
-                        "relay_gate",
-                        {
-                            "session_id": sid,
-                            "turn_id": turn_id,
-                            "project_slug": (updated_sess or sess).get("project_slug") or "",
-                            "gate_label": classification.get("gate_label") or "",
-                            "classification": summary,
-                        },
+                if turn_status == "done":
+                    kind = str(classification.get("kind") or "")
+                    provenance_ok = False
+                    approved_by = None
+                    # Approved implementation/closure XML is a resolved gate, not a human ping.
+                    if kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE") and classification.get(
+                        "xml_blocks"
+                    ):
+                        provenance_ok, _prov_reason, approved_by = verify_export_provenance(
+                            classification,
+                            store.list_messages(sid),
+                            str(assistant_msg["message_id"]),
+                        )
+                    # Reset only after a passed review, PO gate, or approved Hands XML.
+                    if (
+                        classification.get("verdict") == "QA_PASSED"
+                        or kind == "HUMAN_GATE_PO_REVIEW"
+                        or (
+                            kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE")
+                            and provenance_ok
+                        )
+                    ):
+                        reset_sess = store.reset_relay_loop(sid)
+                        if reset_sess is not None:
+                            updated_sess = reset_sess
+                    unresolved_gate = bool(classification.get("gate_required")) and not (
+                        kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE") and provenance_ok
                     )
+                    if unresolved_gate and result.get("stop_reason") != "cancelled":
+                        hub.publish(
+                            "relay_gate",
+                            {
+                                "session_id": sid,
+                                "turn_id": turn_id,
+                                "project_slug": (updated_sess or sess).get("project_slug") or "",
+                                "gate_label": classification.get("gate_label") or "",
+                                "classification": summary,
+                            },
+                        )
+                        _schedule_telegram_ping(
+                            updated_sess or sess,
+                            str(classification.get("kind") or "HUMAN_GATE"),
+                            str(classification.get("gate_label") or "Action required"),
+                        )
+                    # Only a Manager turn may auto-deliver. Hands turns stay silent so
+                    # brain_turn v2 export does not double-poke the same XML.
+                    if sender == "manager" and result.get("stop_reason") != "cancelled":
+                        live_sess = store.get_chat_session(sid) or updated_sess or sess
+                        mode = str(live_sess.get("relay_mode") or "manual")
+                        eligible = {"HANDS_DISCOVERY", "HANDS_IMPLEMENTATION", "HANDS_CLOSURE"}
+                        if mode == "auto":
+                            eligible.add("HANDS_HOTFIX")
+                        if (
+                            bool((live_sess.get("project_root") or "").strip())
+                            and not live_sess.get("relay_paused")
+                            and mode in ("assisted", "auto")
+                            and bool(classification.get("xml_blocks"))
+                            and kind in eligible
+                        ):
+                            # Reuse the upfront provenance result for implementation/closure.
+                            if kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE"):
+                                ok = provenance_ok
+                            else:
+                                ok, _reason, approved_by = verify_export_provenance(
+                                    classification,
+                                    store.list_messages(sid),
+                                    str(assistant_msg["message_id"]),
+                                )
+                            if ok:
+                                xml_text = "\n\n".join(
+                                    block["xml"] for block in classification["xml_blocks"]
+                                )
+                                halted = False
+                                if kind == "HANDS_HOTFIX" and mode == "auto":
+                                    fingerprint = hashlib.sha256(
+                                        xml_text.encode("utf-8")
+                                    ).hexdigest()[:16]
+                                    loop_res = store.record_hotfix_round(sid, fingerprint)
+                                    if loop_res and loop_res.get("halted"):
+                                        halted = True
+                                        _publish_relay_state(loop_res)
+                                        hub.publish(
+                                            "relay_gate",
+                                            {
+                                                "session_id": sid,
+                                                "turn_id": turn_id,
+                                                "project_slug": live_sess.get("project_slug") or "",
+                                                "gate_label": loop_res.get("reason") or "",
+                                                "classification": summary,
+                                            },
+                                        )
+                                        _schedule_telegram_ping(
+                                            loop_res,
+                                            "AUTO_LOOP_HALTED",
+                                            str(loop_res.get("reason") or "Auto loop halted"),
+                                        )
+                                if not halted:
+                                    handoff_id = f"hoff_{uuid.uuid4().hex[:12]}"
+                                    try:
+                                        delivered = await asyncio.to_thread(
+                                            delivery.deliver,
+                                            project_root=Path(str(live_sess["project_root"])),
+                                            handoff_id=handoff_id,
+                                            xml_text=xml_text,
+                                            metadata={
+                                                "session_id": sid,
+                                                "message_id": assistant_msg["message_id"],
+                                                "kind": kind,
+                                                "hands_target": live_sess.get("hands_target") or {},
+                                                "project_slug": live_sess.get("project_slug") or "",
+                                            },
+                                        )
+                                    except (PermissionError, ValueError, OSError):
+                                        delivered = None
+                                    if delivered is not None:
+                                        handoff = store.create_relay_handoff(
+                                            session_id=sid,
+                                            message_id=str(assistant_msg["message_id"]),
+                                            project_root=str(live_sess["project_root"]),
+                                            kind=kind,
+                                            status=(
+                                                "delivered"
+                                                if delivered.get("tmux_delivered")
+                                                else "exported"
+                                            ),
+                                            inbox_path=str(delivered.get("inbox_path") or ""),
+                                            approved_by_message_id=str(approved_by or ""),
+                                            error=str(delivered.get("tmux_warning") or ""),
+                                            handoff_id=handoff_id,
+                                        )
+                                        hub.publish(
+                                            "relay_handoff",
+                                            {
+                                                "session_id": sid,
+                                                "turn_id": turn_id,
+                                                "handoff": handoff,
+                                                "inbox_relpath": delivered.get("inbox_relpath"),
+                                                "trigger_text": delivered.get("trigger_text"),
+                                                "delivery_mode": delivered.get("delivery_mode"),
+                                                "tmux_delivered": bool(
+                                                    delivered.get("tmux_delivered")
+                                                ),
+                                                "tmux_target": delivered.get("tmux_target") or "",
+                                                "tmux_warning": delivered.get("tmux_warning") or "",
+                                                "spawned": bool(delivered.get("spawned")),
+                                            },
+                                        )
             finally:
                 if active_turns.get(sid) is asyncio.current_task():
                     active_turns.pop(sid, None)
@@ -1444,21 +1624,73 @@ def create_app(
                 "project_slug": sess.get("project_slug") or "",
                 "relay_mode": sess.get("relay_mode") or "manual",
                 "hands_target": sess.get("hands_target") or {},
+                "relay_paused": bool(sess.get("relay_paused")),
+                "relay_pause_reason": str(sess.get("relay_pause_reason") or ""),
+                "auto_hotfix_rounds": int(sess.get("auto_hotfix_rounds") or 0),
+                "last_diff_hashes": list(sess.get("last_diff_hashes") or []),
                 "active_gate": _active_gate_for_session(sid),
                 "handoffs": store.list_relay_handoffs(sid),
             }
         )
 
-    async def export_relay(request: Request) -> JSONResponse:
+    async def pause_relay(request: Request) -> JSONResponse:
+        """Pause relay delivery for one bound or unbound session."""
         _principal, auth_err = _require_auth(
             request, scope="relay", check_csrf=True, require_explicit_header=True
         )
         if auth_err is not None:
             return auth_err
         sid = str(request.path_params.get("session_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await _read_json_object(request, allow_empty=True)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        reason = str(body.get("reason") or "")
+        updated = store.set_relay_paused(sid, True, reason)
+        if updated is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        _publish_relay_state(updated)
+        return JSONResponse({"ok": True, "session": updated})
+
+    async def resume_relay(request: Request) -> JSONResponse:
+        """Resume relay delivery and optionally reset the auto-loop counters."""
+        _principal, auth_err = _require_auth(
+            request, scope="relay", check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        sid = str(request.path_params.get("session_id") or "")
+        if store.get_chat_session(sid) is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await _read_json_object(request, allow_empty=True)
+        if body is None:
+            return JSONResponse({"error": "invalid json"}, status_code=400)
+        reset_loop = False
+        if "reset_loop" in body:
+            if not isinstance(body.get("reset_loop"), bool):
+                return JSONResponse({"error": "reset_loop must be a boolean"}, status_code=400)
+            reset_loop = bool(body.get("reset_loop"))
+        updated = store.set_relay_paused(sid, False, "", reset_loop=reset_loop)
+        if updated is None:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        _publish_relay_state(updated)
+        return JSONResponse({"ok": True, "session": updated})
+
+    async def export_relay(request: Request) -> JSONResponse:
+        principal, auth_err = _require_auth(
+            request, scope="relay", check_csrf=True, require_explicit_header=True
+        )
+        if auth_err is not None:
+            return auth_err
+        assert principal is not None
+        sid = str(request.path_params.get("session_id") or "")
         sess = store.get_chat_session(sid)
         if sess is None:
             return JSONResponse({"error": "not found"}, status_code=404)
+        if sess.get("relay_paused") and principal.get("kind") == "bearer":
+            reason = str(sess.get("relay_pause_reason") or "operator paused")
+            return JSONResponse({"error": f"relay is paused: {reason}"}, status_code=409)
         if not (sess.get("project_root") or "").strip():
             return JSONResponse({"error": "session is unbound"}, status_code=400)
         body = await _read_json_object(request, allow_empty=True)
@@ -1487,9 +1719,36 @@ def create_app(
         if not ok:
             return JSONResponse({"error": reason}, status_code=409)
         xml_text = "\n\n".join(block["xml"] for block in classification["xml_blocks"])
+        if classification.get("kind") == "HANDS_HOTFIX" and sess.get("relay_mode") == "auto":
+            fingerprint = hashlib.sha256(xml_text.encode("utf-8")).hexdigest()[:16]
+            loop_res = store.record_hotfix_round(sid, fingerprint)
+            if loop_res and loop_res.get("halted"):
+                _publish_relay_state(loop_res)
+                hub.publish(
+                    "relay_gate",
+                    {
+                        "session_id": sid,
+                        "gate_label": loop_res.get("reason") or "",
+                        "project_slug": sess.get("project_slug") or "",
+                    },
+                )
+                _schedule_telegram_ping(
+                    loop_res,
+                    "AUTO_LOOP_HALTED",
+                    str(loop_res.get("reason") or "Auto loop halted"),
+                )
+                return JSONResponse(
+                    {
+                        "error": loop_res.get("reason"),
+                        "relay_paused": True,
+                        "auto_hotfix_rounds": loop_res.get("rounds"),
+                    },
+                    status_code=409,
+                )
         handoff_id = f"hoff_{uuid.uuid4().hex[:12]}"
         try:
-            delivered = delivery.deliver(
+            delivered = await asyncio.to_thread(
+                delivery.deliver,
                 project_root=Path(str(sess["project_root"])),
                 handoff_id=handoff_id,
                 xml_text=xml_text,
@@ -1497,6 +1756,8 @@ def create_app(
                     "session_id": sid,
                     "message_id": target["message_id"],
                     "kind": classification.get("kind"),
+                    "hands_target": sess.get("hands_target") or {},
+                    "project_slug": sess.get("project_slug") or "",
                 },
             )
         except PermissionError as exc:
@@ -1508,9 +1769,10 @@ def create_app(
             message_id=str(target["message_id"]),
             project_root=str(sess["project_root"]),
             kind=str(classification.get("kind") or ""),
-            status="exported",
+            status="delivered" if delivered.get("tmux_delivered") else "exported",
             inbox_path=str(delivered.get("inbox_path") or ""),
             approved_by_message_id=str(approved_by or ""),
+            error=str(delivered.get("tmux_warning") or ""),
             handoff_id=handoff_id,
         )
         return JSONResponse(
@@ -1519,6 +1781,11 @@ def create_app(
                 "handoff": handoff,
                 "inbox_relpath": delivered.get("inbox_relpath"),
                 "trigger_text": delivered.get("trigger_text"),
+                "delivery_mode": delivered.get("delivery_mode") or "inbox",
+                "tmux_delivered": bool(delivered.get("tmux_delivered")),
+                "tmux_target": delivered.get("tmux_target") or "",
+                "tmux_warning": delivered.get("tmux_warning") or "",
+                "spawned": bool(delivered.get("spawned")),
             }
         )
 
@@ -1543,19 +1810,52 @@ def create_app(
         if existing is None or existing.get("session_id") != sid:
             return JSONResponse({"error": "not found"}, status_code=404)
         updated = store.ack_relay_handoff(handoff_id, status=status, error=error)
-        return JSONResponse({"ok": True, "handoff": updated})
+        sess = store.get_chat_session(sid) or {}
+        spin_detected = False
+        spin_reason = ""
+        if "diff_hash" in body and body.get("diff_hash") is not None:
+            diff_hash = body.get("diff_hash")
+            if not isinstance(diff_hash, str) or not diff_hash.strip() or len(diff_hash) > 128:
+                return JSONResponse({"error": "invalid diff_hash"}, status_code=400)
+            spin_res = store.record_diff_hash(sid, diff_hash)
+            if spin_res is None:
+                return JSONResponse({"error": "not found"}, status_code=404)
+            spin_detected = bool(spin_res.get("spin_detected"))
+            spin_reason = str(spin_res.get("reason") or "")
+            sess = spin_res
+            if spin_detected:
+                _publish_relay_state(spin_res)
+                hub.publish(
+                    "relay_gate",
+                    {
+                        "session_id": sid,
+                        "gate_label": spin_reason,
+                        "project_slug": spin_res.get("project_slug") or "",
+                    },
+                )
+                _schedule_telegram_ping(spin_res, "LOOP_SPIN_DETECTED", spin_reason)
+        payload: dict[str, Any] = {
+            "ok": True,
+            "handoff": updated,
+            "spin_detected": spin_detected,
+            "relay_paused": bool(sess.get("relay_paused")),
+        }
+        if spin_detected:
+            payload["reason"] = spin_reason
+        return JSONResponse(payload)
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
         try:
             yield
         finally:
-            tasks = list(active_turns.values())
+            tasks = list(active_turns.values()) + list(bg_tasks)
             for task in tasks:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
             active_turns.clear()
+            bg_tasks.clear()
             await acp_bridge.shutdown()
             store.close()
 
@@ -1612,6 +1912,8 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/api/sessions/{session_id}/relay/ack", ack_relay, methods=["POST"]),
+            Route("/api/sessions/{session_id}/relay/pause", pause_relay, methods=["POST"]),
+            Route("/api/sessions/{session_id}/relay/resume", resume_relay, methods=["POST"]),
             Route("/api/events", sse_events, methods=["GET"]),
             Route("/events", sse_events, methods=["GET"]),
         ],
@@ -1623,6 +1925,8 @@ def create_app(
     app.state.active_turns = active_turns
     app.state.audio_transcoder = transcoder
     app.state.delivery_port = delivery
+    app.state.telegram_notifier = notifier
+    app.state.bg_tasks = bg_tasks
     app.add_middleware(_SecurityHeadersMiddleware)
     return app
 

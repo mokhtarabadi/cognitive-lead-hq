@@ -1,5 +1,5 @@
 # Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
-"""SQLite WAL store for ACP Brain chat sessions, messages, paste metadata, and auth sessions."""
+"""SQLite WAL store for ACP Brain chat sessions, messages, paste metadata, auth, and relay loop state."""
 
 from __future__ import annotations
 
@@ -14,6 +14,30 @@ from clock import Clock, SystemClock
 
 MAX_SQLITE_INT = (1 << 63) - 1
 LAST_USED_THROTTLE_MS = 60_000
+MAX_DIFF_HASH_HISTORY = 6
+
+
+def _parse_hash_list(raw: object) -> list[str]:
+    """Parse a JSON hash history into a list of non-empty strings."""
+    try:
+        parsed = json.loads(raw or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out: list[str] = []
+    for item in parsed:
+        if isinstance(item, str) and item:
+            out.append(item)
+    return out
+
+
+def _trailing_identical(items: list[str], count: int) -> bool:
+    """Return True when the last ``count`` hashes are identical and non-empty."""
+    if count <= 0 or len(items) < count:
+        return False
+    tail = items[-count:]
+    return bool(tail[0]) and len(set(tail)) == 1
 
 
 class ProjectBindingConflictError(ValueError):
@@ -43,6 +67,10 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     project_slug TEXT NOT NULL DEFAULT '',
     relay_mode TEXT NOT NULL DEFAULT 'manual',
     hands_target_json TEXT NOT NULL DEFAULT '{}',
+    relay_paused INTEGER NOT NULL DEFAULT 0,
+    relay_pause_reason TEXT NOT NULL DEFAULT '',
+    auto_hotfix_rounds INTEGER NOT NULL DEFAULT 0,
+    last_diff_hashes_json TEXT NOT NULL DEFAULT '[]',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -166,6 +194,23 @@ class ViewerStore:
                 self._conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN hands_target_json TEXT NOT NULL DEFAULT '{}'"
                 )
+            # Schema v3 pause and loop columns are additive and default closed.
+            if "relay_paused" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN relay_paused INTEGER NOT NULL DEFAULT 0"
+                )
+            if "relay_pause_reason" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN relay_pause_reason TEXT NOT NULL DEFAULT ''"
+                )
+            if "auto_hotfix_rounds" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN auto_hotfix_rounds INTEGER NOT NULL DEFAULT 0"
+                )
+            if "last_diff_hashes_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE chat_sessions ADD COLUMN last_diff_hashes_json TEXT NOT NULL DEFAULT '[]'"
+                )
             msg_cols = {
                 row["name"]
                 for row in self._conn.execute("PRAGMA table_info(chat_messages)").fetchall()
@@ -252,6 +297,16 @@ class ViewerStore:
             "relay_mode": row["relay_mode"] if "relay_mode" in row.keys() else "manual",
             "hands_target": json.loads(
                 (row["hands_target_json"] if "hands_target_json" in row.keys() else "{}") or "{}"
+            ),
+            "relay_paused": bool(row["relay_paused"]) if "relay_paused" in row.keys() else False,
+            "relay_pause_reason": (
+                str(row["relay_pause_reason"] or "") if "relay_pause_reason" in row.keys() else ""
+            ),
+            "auto_hotfix_rounds": (
+                int(row["auto_hotfix_rounds"] or 0) if "auto_hotfix_rounds" in row.keys() else 0
+            ),
+            "last_diff_hashes": _parse_hash_list(
+                row["last_diff_hashes_json"] if "last_diff_hashes_json" in row.keys() else "[]"
             ),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -398,12 +453,29 @@ class ViewerStore:
             else:
                 new_target = json.dumps(hands_target, ensure_ascii=False)
             # Empty project_root unbinds the session and resets relay defaults unless overridden.
+            new_paused = int(row["relay_paused"]) if "relay_paused" in row.keys() else 0
+            new_pause_reason = (
+                str(row["relay_pause_reason"] or "") if "relay_pause_reason" in row.keys() else ""
+            )
+            new_rounds = (
+                int(row["auto_hotfix_rounds"] or 0) if "auto_hotfix_rounds" in row.keys() else 0
+            )
+            new_hashes = (
+                str(row["last_diff_hashes_json"] or "[]")
+                if "last_diff_hashes_json" in row.keys()
+                else "[]"
+            )
             if project_root is not None and project_root == "":
                 new_root = ""
                 if project_slug is None:
                     new_slug = ""
                 if relay_mode is None:
                     new_mode = "manual"
+                # Unbind also clears the pause kill switch and auto-loop history.
+                new_paused = 0
+                new_pause_reason = ""
+                new_rounds = 0
+                new_hashes = "[]"
             elif new_root and new_archived == 0:
                 self._enforce_project_binding_locked(
                     session_id, new_root, force_rebind=force_rebind
@@ -414,7 +486,8 @@ class ViewerStore:
                 SET title = ?, acp_session_id = ?, config_options_json = ?,
                     selected_config_json = ?, meta_json = ?, pinned = ?, archived = ?,
                     project_root = ?, project_slug = ?, relay_mode = ?, hands_target_json = ?,
-                    updated_at = ?
+                    relay_paused = ?, relay_pause_reason = ?, auto_hotfix_rounds = ?,
+                    last_diff_hashes_json = ?, updated_at = ?
                 WHERE session_id = ?
                 """,
                 (
@@ -429,6 +502,10 @@ class ViewerStore:
                     new_slug,
                     new_mode,
                     new_target,
+                    new_paused,
+                    new_pause_reason,
+                    new_rounds,
+                    new_hashes,
                     new_updated,
                     session_id,
                 ),
@@ -886,6 +963,187 @@ class ViewerStore:
                 "SELECT * FROM relay_turns WHERE turn_id = ?", (turn_id,)
             ).fetchone()
         return dict(row) if row else None
+
+    def set_relay_paused(
+        self,
+        session_id: str,
+        paused: bool,
+        reason: str = "",
+        *,
+        reset_loop: bool = False,
+    ) -> dict[str, Any] | None:
+        """Atomically set or clear the relay pause kill switch."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            # Resume clears the stored reason; pause keeps the operator or guard text.
+            next_reason = str(reason or "") if paused else ""
+            rounds = int(row["auto_hotfix_rounds"] or 0) if "auto_hotfix_rounds" in row.keys() else 0
+            hashes = (
+                str(row["last_diff_hashes_json"] or "[]")
+                if "last_diff_hashes_json" in row.keys()
+                else "[]"
+            )
+            if reset_loop:
+                rounds = 0
+                hashes = "[]"
+            self._conn.execute(
+                """
+                UPDATE chat_sessions
+                SET relay_paused = ?, relay_pause_reason = ?, auto_hotfix_rounds = ?,
+                    last_diff_hashes_json = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+                (1 if paused else 0, next_reason, rounds, hashes, now, session_id),
+            )
+            updated = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return self._row_to_session(updated) if updated else None
+
+    def reset_relay_loop(self, session_id: str) -> dict[str, Any] | None:
+        """Clear hotfix rounds and diff-hash history without changing pause state."""
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT session_id FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute(
+                """
+                UPDATE chat_sessions
+                SET auto_hotfix_rounds = 0, last_diff_hashes_json = '[]', updated_at = ?
+                WHERE session_id = ?
+                """,
+                (now, session_id),
+            )
+            updated = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return self._row_to_session(updated) if updated else None
+
+    def record_hotfix_round(
+        self,
+        session_id: str,
+        fingerprint: str,
+        *,
+        max_rounds: int = 3,
+        spin_count: int = 3,
+    ) -> dict[str, Any] | None:
+        """Increment the auto-hotfix counter and pause when the round cap is exceeded.
+
+        ``last_diff_hashes_json`` stays owned by ``record_diff_hash`` so interleaved
+        hotfix exports cannot break consecutive ack diff-hash tracking. The allowed
+        auto loop is rounds 1..max_rounds; the next attempt pauses. ``fingerprint``
+        and ``spin_count`` are accepted for call-site symmetry with the diff-hash
+        guard; identical hotfix XML within the allowed rounds must still export.
+        """
+        _ = spin_count
+        _ = fingerprint
+        now = self._clock.now_epoch_ms()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            current = int(row["auto_hotfix_rounds"] or 0) if "auto_hotfix_rounds" in row.keys() else 0
+            next_rounds = current + 1
+            halted = next_rounds > max(int(max_rounds), 0)
+            reason = ""
+            paused = int(row["relay_paused"] or 0) if "relay_paused" in row.keys() else 0
+            pause_reason = (
+                str(row["relay_pause_reason"] or "") if "relay_pause_reason" in row.keys() else ""
+            )
+            if halted:
+                reason = f"auto hotfix loop halted after {max_rounds} rounds"
+                paused = 1
+                pause_reason = reason
+            self._conn.execute(
+                """
+                UPDATE chat_sessions
+                SET auto_hotfix_rounds = ?, relay_paused = ?,
+                    relay_pause_reason = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+                (
+                    next_rounds,
+                    paused,
+                    pause_reason,
+                    now,
+                    session_id,
+                ),
+            )
+            updated = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        session = self._row_to_session(updated) if updated else None
+        if session is None:
+            return None
+        return {
+            **session,
+            "halted": halted,
+            "reason": reason,
+            "rounds": next_rounds,
+        }
+
+    def record_diff_hash(
+        self,
+        session_id: str,
+        diff_hash: str,
+        *,
+        spin_count: int = 3,
+    ) -> dict[str, Any] | None:
+        """Append one diff hash and pause when the trailing hashes spin."""
+        now = self._clock.now_epoch_ms()
+        clean = str(diff_hash or "").strip()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            hashes = _parse_hash_list(
+                row["last_diff_hashes_json"] if "last_diff_hashes_json" in row.keys() else "[]"
+            )
+            if clean:
+                hashes.append(clean)
+                hashes = hashes[-MAX_DIFF_HASH_HISTORY:]
+            spin = _trailing_identical(hashes, max(int(spin_count), 1))
+            paused = int(row["relay_paused"] or 0) if "relay_paused" in row.keys() else 0
+            pause_reason = (
+                str(row["relay_pause_reason"] or "") if "relay_pause_reason" in row.keys() else ""
+            )
+            reason = ""
+            if spin:
+                reason = "diff hash spin detected"
+                paused = 1
+                pause_reason = reason
+            self._conn.execute(
+                """
+                UPDATE chat_sessions
+                SET last_diff_hashes_json = ?, relay_paused = ?, relay_pause_reason = ?,
+                    updated_at = ?
+                WHERE session_id = ?
+                """,
+                (json.dumps(hashes, ensure_ascii=False), paused, pause_reason, now, session_id),
+            )
+            updated = self._conn.execute(
+                "SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        session = self._row_to_session(updated) if updated else None
+        if session is None:
+            return None
+        return {
+            **session,
+            "spin_detected": spin,
+            "reason": reason,
+        }
 
     def create_relay_handoff(
         self,

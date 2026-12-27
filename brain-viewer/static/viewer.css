@@ -1717,6 +1717,7 @@ a:focus-visible {
   .notify-toggle,
   #btn-notify-settings,
   #btn-relay-settings,
+  #btn-relay-pause,
   .btn-relay-export {
     min-height: 44px;
     min-width: 44px;
@@ -1735,7 +1736,8 @@ a:focus-visible {
 }
 
 .relay-project-badge,
-.relay-gate-badge {
+.relay-gate-badge,
+.relay-paused-badge {
   background: var(--gd-surface, #141a23);
   border: 1px solid var(--gd-border, #263141);
   border-radius: 999px;
@@ -1743,6 +1745,32 @@ a:focus-visible {
   display: inline-flex;
   font-size: 0.76rem;
   padding: 0.12rem 0.55rem;
+}
+
+.relay-paused-badge {
+  background: var(--gd-raised, #1b2430);
+  border-color: var(--gd-warning, #fbbf24);
+  color: var(--gd-warning, #fbbf24);
+}
+
+.relay-paused-badge[hidden],
+#btn-relay-pause[hidden] {
+  display: none;
+}
+
+#btn-relay-pause {
+  min-height: 32px;
+  min-width: 32px;
+}
+
+#btn-relay-pause:focus-visible {
+  outline: 2px solid var(--gd-accent, #5eead4);
+  outline-offset: 2px;
+}
+
+#btn-relay-pause[aria-pressed="true"] {
+  border-color: var(--gd-danger, #f87171);
+  color: var(--gd-danger, #f87171);
 }
 
 .relay-project-badge.is-active {
