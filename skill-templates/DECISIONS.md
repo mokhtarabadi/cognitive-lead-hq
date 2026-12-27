@@ -79,3 +79,12 @@
 - **Decision:** Add a single-file `<18 KB` `skill-templates/openui/SKILL.md` blueprint covering `@openuidev/*` (React, Vue, Svelte, Angular, Channels), SwiftUI, Jetpack Compose, `openui-server`, and OpenUI Lang 1.0 grammar, scoped strictly to OpenUI projects or explicit Manager requests.
 - **Consequences:** All 26 skill templates fit cleanly within Antigravity's per-file limit without reference splitting, while default HQ Brain/Hands handoffs remain plain technical English Markdown.
 - **Rollback:** Delete `skill-templates/openui/`, remove the registry and matrix rows, and rebuild multi-harness plugins.
+
+## [2026-12-27] ADR-011: Voice normalization in prompt-refactor and OpenUI visual composition playbook
+
+- **Context:** Voice-dictated and mixed-language input needed portable disfluency, backtracking, and technical-token rules. On-demand OpenUI chat previews also needed a compact composition order without dropping the HQ Chat Boundary or exceeding the 23,000-byte cap.
+- **Decision:** Add a Voice-to-Text and Mixed-Language Normalization subsection to `prompt-refactor` before translation. Keep the template always-English, free of HQ repository paths, and able to bypass standalone English approval literals. Append a Visual Composition Playbook to `openui/SKILL.md` that uses existing OpenUI 1.3 signatures and stays strictly under 23,000 bytes.
+- **Consequences:** Downstream projects get the same voice-normalization workflow. OpenUI previews can open with header, KPI strip, callout, table, and steps without changing default Markdown handoffs.
+- **Rollback:** Remove the new prompt-refactor subsection and OpenUI playbook section, then rebuild harness skill copies.
+
+<!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->

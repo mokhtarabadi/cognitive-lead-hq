@@ -148,6 +148,7 @@ Before any `brain_turn` carrying a planning or verdict request, the Hands MUST p
 ### Non-English Translation
 
 All non-English input MUST first pass raw-input validation and typo correction. Translate it to technical English before intent expansion, restructuring, execution planning, task generation, or any prompt-refactoring operation beyond Step 0. Step 0 raw-input validation and typo correction are the only prompt-refactor operations permitted before translation. No execution may occur before the translation step is complete.
+Voice-dictated and mixed-language inputs also pass Step 0.7 normalization before translation: strip spoken fillers, hesitations, and false starts; resolve mid-sentence backtracking by discarding retracted clauses and keeping only the final intended directive; and restore phonetically transcribed technical tokens (paths, CLI flags, symbols, library names) to exact canonical English spelling in backticks using active conversation and repository context. Standalone English approval literals bypass `prompt-refactor` unmodified.
 
 ## MCP Environment Loading & Blank-Means-Unset Convention
 

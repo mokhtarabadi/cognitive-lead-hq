@@ -41,6 +41,8 @@ def test_openui_skill_file_and_registry_sync():
         "BarChart(",
     ):
         assert token in text, f"openui/SKILL.md missing core reference: {token}"
+    assert "Visual Composition Playbook" in text
+    assert "HQ Chat Boundary" in text
 
     assert "- **openui**:" in FRAGMENT_07.read_text(encoding="utf-8")
     assert "`openui`" in EXECUTOR_MD.read_text(encoding="utf-8")

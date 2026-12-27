@@ -53,7 +53,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "9.104.2"
+    assert shipped == "9.105.0"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -491,9 +491,9 @@ def test_executor_contains_full_dto_mandate():
     )
 
 
-def test_shipped_prompt_version_is_9_104_2():
+def test_shipped_prompt_version_is_9_105_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "9.104.2" in prompt
+    assert "9.105.0" in prompt
 
 
 def test_openui_and_openchamber_render_purged_from_prompts_and_executor():
@@ -848,7 +848,7 @@ def test_manual_prompt_courier_and_fenced_xml():
     """The manual artifact must be a courier, fenced-XML prompt with no
     automatic-only transport assumptions and no leaked MODE tags."""
     manual = _read(REPO / "system-prompt.manual.md")
-    assert "<system_version>9.104.2</system_version>" in manual
+    assert "<system_version>9.105.0</system_version>" in manual
     assert "<!--MODE:" not in manual
     assert "<!--/MODE:" not in manual
     assert "Executive Technical Output Contract" in manual
@@ -1561,3 +1561,86 @@ def test_task_type_enum_synced_across_linter_docs_skills_prompts_and_agents():
     assert skill_copies, "expected generated harness kanban-lifecycle SKILL.md copies"
     for path in executor_copies + skill_copies:
         assert enum in _read(path), f"{path.relative_to(REPO)} missing {enum}"
+
+
+def test_single_turn_brainstorm_plus_blueprint_contract():
+    """Grounded brainstorm turns must deliver the Step 3 Blueprint in the same turn."""
+    frag_05 = _read(REPO / "prompts" / "fragments" / "05-user_input_processing.md")
+    frag_11 = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
+    frag_12 = _read(REPO / "prompts" / "fragments" / "12-brainstorming_protocol.md")
+    shipped = _read(SHIPPED)
+    manual = _read(REPO / "system-prompt.manual.md")
+    for text in (frag_11, shipped, manual):
+        assert "Same-Turn Blueprint Continuity" in text
+        assert "in the SAME turn" in text
+    assert "full Step 3 Markdown Blueprint in the SAME turn" in frag_05
+    assert "full Step 3 Markdown Blueprint for the selected path in the same turn" in frag_12
+    # Context-Before-Plan halt must remain enforced.
+    assert "halt for Discovery first" in frag_05
+
+
+def test_voice_normalization_wispr_rules_portable_and_english_only():
+    """Step 0.7 and prompt-refactor cover disfluency, backtracking, and code-switching without leaks."""
+    frag_05 = _read(REPO / "prompts" / "fragments" / "05-user_input_processing.md")
+    skill = _read(REPO / "skill-templates" / "prompt-refactor" / "SKILL.md")
+    executor = _read(EXECUTOR)
+    conventions = _read(REPO / "docs" / "conventions.md")
+    for text in (frag_05, skill, executor):
+        lower = text.lower()
+        assert "backtracking" in lower
+        assert "false starts" in lower
+        assert "canonical" in lower or "backticks" in lower
+    assert "Voice-to-Text & Mixed-Language Normalization" in skill
+    assert "backtracking" in conventions.lower()
+    # Skill portability: zero HQ-specific repo paths in prompt-refactor template.
+    for forbidden_hq in ("cognitive-lead-hq", "/home/mohammad", "mcp-brain-bridge"):
+        assert forbidden_hq not in skill, f"HQ path leaked into portable skill: {forbidden_hq}"
+    # English-only prompt artifact purity: zero Persian/Arabic script characters in these sources.
+    non_latin = re.compile(r"[\u0600-\u06FF]")
+    for label, text in (
+        ("05-user_input_processing.md", frag_05),
+        ("prompt-refactor/SKILL.md", skill),
+        ("agents/cognitive-executor.md", executor),
+    ):
+        assert not non_latin.search(text), f"non-English literal leaked into {label}"
+
+
+def test_executor_and_harnesses_enforce_always_english_and_prompt_refactor():
+    """Every executor copy must forbid language mirroring and keep approval-literal bypass."""
+    lang_policy = _read(REPO / "prompts" / "fragments" / "24-language_policy.md")
+    assert "never mirror non-English user input" in lang_policy
+    assert "standalone English approval literals" in lang_policy
+
+    copies = [EXECUTOR]
+    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
+    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
+    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
+    for path in copies:
+        text = _read(path)
+        assert "Language & Normalization Hard Gate" in text, path
+        assert "NEVER mirror Persian or any other non-English input language" in text, path
+        assert "standalone English approval literals" in text, path
+        # Zero task numbers or forbidden headless tokens in prompt-facing agent files.
+        assert "Task 510" not in text, path
+        assert "brain-viewer" not in text, path
+
+
+def test_bounded_semantic_emoji_policy_preserves_approval_and_machine_guards():
+    """Bounded semantic icons replace blanket prose ban while approval & machine gates stay strict."""
+    frag_13 = _read(REPO / "prompts" / "fragments" / "13-constraints.md")
+    frag_20 = _read(REPO / "prompts" / "fragments" / "20-communication_examples.md")
+    shipped = _read(SHIPPED)
+    manual = _read(REPO / "system-prompt.manual.md")
+    executor = _read(EXECUTOR)
+
+    for text in (frag_20, shipped, manual):
+        assert "No emoji." not in text
+        assert "Bounded Semantic Emoji & Visual Readability Policy" in text
+        assert "at most one per heading or status badge" in text
+        assert "machine/audit channels" in text
+    assert "never emit emoji" not in executor
+    assert "restrained semantic status icon" in executor.lower()
+    # Approval gate MUST keep rejecting emoji-only replies verbatim.
+    assert "emoji-only replies" in frag_13
+    assert "emoji-only replies" in shipped
+    assert "emoji-only replies" in manual

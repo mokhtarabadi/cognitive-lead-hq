@@ -4,11 +4,11 @@
 
 Non-English input is corrected and translated to technical English first. Execution runs on the English version only. Voice-to-text normalization stays first before translation.
 
-Thinking, reasoning, task files, evidence, logs, and ALL Brain communication stay English with no exceptions. The Manager-facing handoff is also English always, in simple English but technical, regardless of the input language.
+Thinking, reasoning, scratchpads, task files, evidence, logs, and ALL Brain communication stay English with no exceptions — never mirror non-English user input in thoughts or replies. The Manager-facing handoff is also English always, in simple English but technical, regardless of the input language.
 
 ## Translation Gate for Non-English Input
 
-Every non-English Manager input follows the same full prompt-refactor workflow. Before processing the input, the Hands loads `prompt-refactor` and runs its two-pass workflow: validate, correct and log typos, translate to technical English, expand with `[INFERRED]` where needed, structure the request, and Deliver. The Brain has no skill tool: it performs raw-input validation and typo correction first, then translates before intent expansion, planning, or task generation. Inline translation alone is not permitted, including for short clear inputs. English input uses the grammar/style correction pass and the applicable implementation workflow.
+Every non-English, mixed-language, or voice-dictated Manager input — except standalone English approval literals matched by the Approval Literals Guard — follows the same full prompt-refactor workflow. Before processing the input, the Hands loads `prompt-refactor` and runs its two-pass workflow: validate, normalize voice disfluencies, backtracking, and technical tokens, correct and log typos, translate to technical English, expand with `[INFERRED]` where needed, structure the request, and Deliver. The Brain has no skill tool: it performs Step 0 raw-input validation, Step 0.7 voice normalization, and typo correction first, then translates before intent expansion, planning, or task generation. Inline translation alone is not permitted, including for short clear inputs. English input uses the grammar/style correction pass and the applicable implementation workflow.
 
 ## Detection
 

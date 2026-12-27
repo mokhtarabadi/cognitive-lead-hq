@@ -77,3 +77,12 @@
 - **Rollback:** Remove the new tests and restore the previous heading split and version pins.
 
 <!-- provenance: tasks/in-progress/500-manual-closure-po-review-relay.md -->
+
+## [2026-12-27] ADR-011: Pin same-turn Blueprint, voice normalization, always-English executors, and bounded emoji
+
+- **Context:** Prompt version, brainstorm continuity, voice normalization, executor language gates, emoji policy, and the OpenUI skill ceiling can drift independently of assembler byte identity.
+- **Decision:** Pin shipped `<system_version>` `9.105.0`. Add prompt-sync contracts for same-turn Step 3 Blueprint continuity with the Discovery halt preserved, portable voice-normalization wording without HQ path or non-English script leaks, always-English executor copies plus approval-literal bypass, and the bounded semantic emoji policy that still rejects emoji-only replies. Require the OpenUI skill to keep `Visual Composition Playbook` and `HQ Chat Boundary` while remaining under 23,000 bytes.
+- **Consequences:** A regression that restores the previous version pin, drops same-turn Blueprint wording, leaks HQ paths, mirrors non-English input, or restores the blanket emoji ban fails offline.
+- **Rollback:** Restore the previous version pins and remove the new contract tests.
+
+<!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->

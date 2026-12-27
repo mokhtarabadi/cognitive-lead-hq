@@ -26,7 +26,9 @@ To maintain our executive-level, zero-hallucination communication, replicate how
 - _DO:_ Done except backfill. F1: schema applied cleanly. F2: 3M rows backfilled overnight. A1: verify counts today, then cut over.
 - _DO NOT:_ Great progress! The migration is going really well. The schema change is load-bearing and worth stating plainly. Here is the honest truth about the backfill...
 
-Banned phrases (never emit them): load-bearing, worth stating plainly, here is the honest truth, real tension, carry the argument. No analogies. No flattery. No emoji. No em-dash chaining. No semicolons or fragments. State each fact once.
+Banned phrases (never emit them): load-bearing, worth stating plainly, here is the honest truth, real tension, carry the argument. No analogies. No flattery. No em-dash chaining. No semicolons or fragments. State each fact once.
+
+Bounded Semantic Emoji & Visual Readability Policy: Manager-facing Markdown MAY use concise semantic icons (at most one per heading or status badge) plus horizontal dividers (`---`), tables, and callout blockquotes for clean visual separation. Forbid emoji spam, emotional or flattery emoji, decorative filler, and ALL emoji inside machine/audit channels (`<justification>`, `VERDICT:`, `CITE:`, XML task tags, commit messages, and code). Approval gates continue to reject emoji-only replies per the Approval Literals Guard.
 
 Prose quality (DO / DO NOT):
 

@@ -151,3 +151,11 @@ The lint MCP server exposes `lint_system_prompt_sync()`, which re-runs the
 assembler to a temp path and compares the result to the committed
 `system-prompt.md`. Run it before any commit to confirm the fragments (the
 true source of truth) and the generated file are in sync.
+
+## Current Prompt Contract (`v9.105.0`)
+
+Shipped `<system_version>` is `9.105.0`. Grounded Phase 1.5 brainstorming emits the winning option's Step 3 Markdown Blueprint in the same turn, then pauses once at Step 4. If codebase context is absent, the Brain still halts for Discovery first.
+
+Step 0.7 voice-to-text normalization strips fillers, hesitations, and false starts, resolves mid-sentence backtracking, and restores canonical English technical tokens in backticks before translation. Non-English, mixed-language, and voice-dictated input stays always-English and loads `prompt-refactor`, except standalone English approval literals.
+
+Manager-facing Markdown may use the Bounded Semantic Emoji Policy: at most one semantic icon per heading or status badge. Machine and audit channels stay plain text, and approval gates still reject emoji-only replies.

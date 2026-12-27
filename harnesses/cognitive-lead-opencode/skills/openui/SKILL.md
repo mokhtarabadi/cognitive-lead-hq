@@ -104,3 +104,13 @@ steps = Steps([{title: "Task 464-467", markdown: "Zed ACP persistent daemons liv
    @import "@openuidev/react-ui/layered/styles/index.css";
    ```
    Import one React UI stylesheet only once at the global entry point.
+
+## 5. Visual Composition Playbook (On-Demand Chat Previews)
+
+When the Manager explicitly requests OpenUI output in chat (honoring the `HQ Chat Boundary` above), compose high-clarity visual hierarchy rather than dumping unstyled prose:
+
+1. **Header + KPI Strip first:** Open with `CardHeader(title, subtitle)` followed by a 3–4 item `KeyValue([...])` strip for version, status, counts, or verdict.
+2. **Decision / Verdict Highlight:** Place a `Callout("info"|"success"|"warning"|"error", title, description)` immediately after KPIs for gates, warnings, or verdicts.
+3. **Structured Comparisons:** Use `Table([Col(...), ...])` (strictly equal column lengths, crisp cell text) for options, matrices, or findings, and `BarChart`/`LineChart` when numeric series aid scanning.
+4. **Actionable Sequence & Multi-Domain Layouts:** Use `Steps([...])` for phased plans/checklists and `Tabs([TabItem(...), ...])` when organizing multi-seat brainstorms or layered blueprints.
+5. **No Duplication:** Let the `openui-lang` card carry the visual dashboard while Markdown prose delivers rationale, `file:line` citations, Mermaid diagrams, and fenced XML handoffs.

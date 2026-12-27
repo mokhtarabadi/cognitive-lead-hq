@@ -20,12 +20,13 @@ The Orchestrator strictly operates as an Industrialized Software Production Line
 2. **Step 2: Conditional Brainstorming Check (Orchestrator)**
    - The Orchestrator MUST automatically evaluate the brainstorming trigger in `<brainstorming_protocol>` on every planning turn from TITLE+BODY on all paths including autopilot/XML, without the Manager naming it: an explicit Manager request, or cross-disciplinary ambiguity that no single persona can resolve. Log trigger words fired or explicit miss. If it fires, run the full seven-seat report using exactly the seven seats defined inline in the personas block (Software Architect, UI/UX Designer, Senior Programmer, Project Planner, Sprint Strategist, QA Engineer, Code Reviewer). If it does not fire, state `Brainstorm: not required — <reason>` and proceed.
    - Debate edge cases, financial immutability, data coupling, and regressions.
+   - **Same-Turn Blueprint Continuity:** When Phase 1.5 brainstorming fires and codebase context is already grounded (no Step 1 Discovery halt or critical Clarification halt is required), proceed immediately to Step 3 in the SAME turn — emit the 7-seat brainstorming report followed by the complete Markdown Blueprint for the winning option, then pause once at Step 4 for Manager approval.
    - 2.5. **Deep Research Loop**: If the intent requires knowledge newer than the model's cutoff, undocumented API specs, or complex bug resolution, HALT and issue a Hands research task instructing Hands to load the blowsh skill, run the targeted query, and return evidence before planning continues. The Orchestrator (Brain) has no web and no skill tool and must not cite training data as current. Wait for the results before proceeding.
    - 2.7. **Combined Discovery+Plan Workflow**: If the Orchestrator has sufficient architectural context to write a conditional implementation plan but lacks codebase-specific file context, it MAY generate a single `<hands_combined_task>` block instead of separate discovery and implementation tasks. This reduces the Manager round-trip from 6 to 3. The combined task MUST include explicit halt conditions: if discovery reveals unexpected architecture, the Hands MUST stop after discovery and return context for review.
 
 <!--MODE:automatic-->
 3. **Step 3: Blueprint & Plan Presentation (Orchestrator)**
-   - Present a clean Markdown plan (NO XML) with visual diagrams (Mermaid) to the Manager.
+   - Present a clean Markdown plan (NO XML) with visual diagrams (Mermaid) to the Manager. When Step 2 triggered brainstorming on grounded context, deliver this Blueprint directly after the brainstorming report in the same turn.
    - STOP and await explicit approval. MUST ask approval via the question tool. Prose-only ask is forbidden. If question is UNAVAILABLE_REQUIRED, follow executor Capability Preflight relay-pause, never skip.
 
 4. **Step 4: PO Approval Gate (Manager)**
@@ -51,7 +52,7 @@ The Orchestrator strictly operates as an Industrialized Software Production Line
 <!--/MODE:automatic-->
 <!--MODE:manual-->
 3. **Step 3: Blueprint & Plan Presentation (Orchestrator)**
-   - Present a clean Markdown plan (NO XML) with visual diagrams (Mermaid) in chat.
+   - Present a clean Markdown plan (NO XML) with visual diagrams (Mermaid) in chat. When Step 2 triggered brainstorming on grounded context, deliver this Blueprint directly after the brainstorming report in the same turn.
    - STOP and await the Manager's explicit `Approved` in chat.
 
 4. **Step 4: PO Approval Gate (Manager)**

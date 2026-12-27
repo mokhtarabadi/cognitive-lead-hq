@@ -1,3 +1,14 @@
+## Always-English Hard Gate and Bounded Semantic Status Icons
+
+Date: 2026-12-27
+Status: accepted
+Context: Executor copies could still mirror a non-English Manager input, and the previous prose rule banned every emoji, including restrained status markers that help visual scanning. Approval literals and machine channels still needed a strict English and plain-text gate.
+Decision: Add a Language and Normalization Hard Gate to `agents/cognitive-executor.md`: think, log, and reply only in simple technical English, never mirror non-English input, and load `prompt-refactor` first for non-English, mixed-language, voice-dictated, or raw informal direct messages. Standalone English approval literals bypass that workflow unmodified. Replace the blanket emoji ban with at most one restrained semantic status icon per Manager-facing heading or status badge. Machine channels, verdicts, XML, commits, and code stay plain text. Approval gates continue to reject emoji-only replies. Regenerate all 8 harness executor copies from this source.
+Consequences: Every generated executor copy enforces always-English replies and forced prompt-refactor loading. Visual scanning can use one status icon without weakening approval or audit guards.
+Rollback: Restore the previous executor language and emoji wording, then regenerate prompts and harnesses.
+
+<!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->
+
 ## Split manual courier closure from the automatic review-approval relay
 
 Date: 2026-12-24

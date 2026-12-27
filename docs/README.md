@@ -37,5 +37,6 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 ## Key Risks & Invariants
 
 - `conventions.md` is a bound spec for QA/Reviewer seats; edits change quality gates.
+- Non-English translation still requires Step 0 validation first. Voice-dictated and mixed-language inputs also pass Step 0.7 normalization: strip fillers and false starts, resolve backtracking, and restore canonical English technical tokens before translation. Standalone English approval literals bypass `prompt-refactor` unmodified.
 - History summaries are append-only; never rewrite past milestones.
 - New cross-cutting rules must also land in `AGENTS.md` and the active skill templates.

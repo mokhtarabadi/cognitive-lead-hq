@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Task 505 — Unified typography, Brain Chat multi-voice drafts, and Web Shell auto-reconnect (2026-12-25):** updated `DESIGN.md` with the unified type scale (`15.5px` body, `12.5px` label floor, `14px` mono), mobile terminal defaults (`14px`/`15px`), `clws_font_size_v1` zoom, and 4-State UI contracts. Brain ACP Chat (`?v=16`) adds persisted `A-`/`100%`/`A+` zoom (`bv_font_scale_v1`), `#bv-a11y-status` live announcements, multi-voice recording up to 4 clips (shared cap with image attachments), hybrid `#voice-tray` / `#voice-clips-list` preserving all legacy IDs, client-local `blob:` Download (`brain-voice-YYYYMMDD-HHMMSS-N.<ext>`), and per-session `Map` + fail-soft `IndexedDB` (`bv_voice_drafts_v1`) draft persistence with `sessionSwitchGen` / `sentClipIds` race guards. Web Shell adds `scripts/web-shell-reconnect.js` (two-tier `/token` + synthetic `Enter` + `3-per-60s` bounded reload guard, standalone `#web-shell-reconnect-banner`, sidebar sync), upgrades mobile defaults to `14px`/`15px` while keeping desktop `16px`, adds `clws_font_size_v1` (`10..28`) zoom controls, and unifies `sidebar`/`filelinks`/`notify` chrome typography.
 
+### Changed
+
+- **Task 510 — Prompt and executor upgrades (`v9.105.0`) (2026-12-27):** grounded Phase 1.5 brainstorming now emits the winning Step 3 Markdown Blueprint in the same turn, Step 0.7 and `prompt-refactor` normalize voice-to-text disfluencies, backtracking, and canonical technical tokens, every executor copy enforces always-English replies plus standalone approval-literal bypass, and bounded semantic emoji plus an OpenUI Visual Composition Playbook replace the blanket prose ban while approval and machine-channel guards stay strict. Regenerated both system prompts, 8 stage artifacts, and all 8 harness bundles.
+
 ## [9.104.2] - 2026-12-25
 
 ### Added

@@ -49,6 +49,15 @@ Before translating or refactoring, scan the raw input for:
 2. **Hallucinated/nonsensical words** — If a word has no meaning in context, flag it and ask the Manager for clarification (via the `question` tool, falling back to prose when the tool is unavailable).
 3. **Ambiguity score** — Rate the input clarity from 1 to 5 using this rubric: 5 means intent, scope, and target files are all explicit; 4 means intent is clear with one minor gap fillable from context (log it as an assumption); 3 means intent is identifiable but scope or target is ambiguous (ask exactly one narrowing question before refactoring); 2 or below means HALT and request clarification. Never guess.
 
+### Voice-to-Text & Mixed-Language Normalization
+
+When raw input originates from voice dictation or mixed-language speech with English technical code-switching, apply these four rules BEFORE translation or refactoring:
+
+1. **Disfluency & noise stripping:** Remove spoken fillers, hesitations, false starts, and accidental repetitions without altering scope or intent.
+2. **Backtracking & self-correction resolution:** When the speaker retracts or replaces an instruction mid-sentence (such as "actually", "wait", or "no, make it"), discard the retracted clause and keep ONLY the final intended directive; log material retractions under `Input Corrections`.
+3. **Code-switched technical-token restoration:** Detect phonetically transcribed or split technical tokens (file paths, CLI flags, symbols, library/framework names, acronyms) using conversation and workspace context, and restore their exact canonical English spelling in backticks without transliteration.
+4. **Always-English & non-invention:** Produce all correction notes, `<justification>` fields, clarifying questions, and the final Deliver prompt in clean technical English — never mirror a non-English input language. Leave unsupported ambiguous terms untouched for clarification rather than inventing fixes. Standalone English approval literals bypass refactoring unmodified.
+
 Output a brief correction note at the top of your response:
 
 > 📝 **Input Corrections:** [list of typos fixed, or "None"]

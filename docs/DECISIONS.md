@@ -1,5 +1,14 @@
 # Architectural Decisions: docs
 
+## [2026-12-27] ADR-030: Voice-dictated Step 0.7 normalization before translation
+
+- **Context:** `conventions.md` already required raw-input validation and English translation, but voice-dictated mixed-language input still lacked an explicit backtracking and technical-token restoration rule.
+- **Decision:** Keep the clarification wording `in simple English, no matter which language the input used`. After the Non-English Translation rule, require Step 0.7 normalization before translation: strip spoken fillers, hesitations, and false starts; resolve mid-sentence backtracking; restore phonetically transcribed technical tokens to canonical English spelling in backticks. Standalone English approval literals bypass `prompt-refactor` unmodified.
+- **Consequences:** Hands and QA share one bound-spec rule for voice and mixed-language input. Approval literals stay English and unmodified.
+- **Rollback:** Remove the Step 0.7 paragraph from `conventions.md` and this ADR.
+
+<!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->
+
 ## [2026-12-25] ADR-029: Release `v9.104.2` and Milestone 28 Archive
 
 - **Context:** Thirty-three completed tasks (`471`–`503`) accumulated in `tasks/completed/`, `CHANGELOG.md` held unreleased entries through prompt version `9.104.2`, and `.opencode/memory/` held 42 shards with obsolete duplicates.
