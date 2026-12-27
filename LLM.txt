@@ -146,7 +146,7 @@ mkdir -p ~/.config/opencode/skills
 
 ## 5. Copy MCP Servers and Make Them Executable
 
-Copy the MCP server modules from the cloned repo. Every server is multi-module (`brain-bridge` = `server.py` + `capability.py`/`preflight.py`/`loop_guard.py`/`session_ledger.py`), so copy **all `*.py`**. Each dir also carries `pyproject.toml` + committed `uv.lock` — copy those too so launches resolve locked deps:
+Copy the MCP server modules from the cloned repo. Every server is multi-module (`brain-bridge` = `server.py` + `capability.py`/`preflight.py`/`loop_guard.py`/`session_ledger.py`/`relay_v2.py`), so copy **all `*.py`**. Each dir also carries `pyproject.toml` + committed `uv.lock` — copy those too so launches resolve locked deps:
 
 ```bash
 for d in mcp-context-server mcp-memory-server mcp-lint-server mcp-brain-bridge; do
@@ -180,8 +180,8 @@ cp /tmp/cognitive-lead-hq/system-prompt.manual.md ~/.config/opencode/system-prom
 cp /tmp/cognitive-lead-hq/docs/opencode-shell-strategy.md ~/.config/opencode/opencode-shell-strategy.md
 
 # Code-backed mode switch: projects ship `.opencode/cognitive-mode.json`
-# ({ "mode": "manual" } by default; set "automatic" or `COGNITIVE_MODE=automatic`
-# to re-enable `brain_turn`). `COGNITIVE_MODE` overrides the file per session.
+# ({ "mode": "manual" } by default; set "automatic" or "relay", or COGNITIVE_MODE=automatic|relay,
+# to enable `brain_turn`). `COGNITIVE_MODE` overrides the file per session.
 
 # --- credentials: create the repo .env, then seed it globally ---------------
 # 1. Create the repo .env from the template and fill the keys:
@@ -481,6 +481,10 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/health   # 200
 # brain-viewer: loopback Brain ACP Chat UI + stdio bridge on 127.0.0.1:8110
 systemctl --user enable --now brain-viewer.service
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8110/api/health   # 200
+
+# Optional relay-mode token: mint a 0600 non-symlink Bearer file before enabling COGNITIVE_MODE=relay.
+# uv run python brain-viewer/server.py --create-token brain-bridge-v2 --token-scopes read,chat,relay --out-file ~/.config/opencode/brain-viewer-relay.token
+# Optional Telegram Human-Gate env: BRAIN_VIEWER_TELEGRAM_BOT_TOKEN, BRAIN_VIEWER_TELEGRAM_CHAT_ID, and optional BRAIN_VIEWER_TELEGRAM_THREAD_ID.
 
 # Blowsh runs with direct egress by default. Proxy support is opt-in and
 # backend-agnostic: point PROXY_TYPE/PROXY_HOST/PROXY_PORT at any HTTP proxy
@@ -945,7 +949,7 @@ rm -rf /tmp/cognitive-lead-hq
 
 ## 9. Customize the Manager Profile
 
-Copies of `system-prompt.md` and `system-prompt.manual.md` have been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) uses the manual artifact; `COGNITIVE_MODE=automatic` or `"mode": "automatic"` re-enables the Brain Bridge. The current `AGENTS.md` / `<system_version>` `9.104.2` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
+Copies of `system-prompt.md` and `system-prompt.manual.md` have been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) uses the manual artifact; `automatic` or `relay` (`COGNITIVE_MODE=automatic|relay`) re-enables the Brain Bridge. The current `AGENTS.md` / `<system_version>` `9.105.0` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
 
 **Instruction for AI:** If you are setting this up for a new user, advise them to add a `## Manager Notes` section to their project's `AGENTS.md` with their identity, background, technical skills, and leadership goals. The system prompt handles HOW the AI works; the project's AGENTS.md handles WHO it works for.
 
@@ -965,11 +969,11 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/system-prompt.md` exists
 - [ ] `~/.config/opencode/system-prompt.manual.md` exists
 - [ ] `~/.config/opencode/build/stage-prompts/system-prompt.*.md` holds the 8 stage artifacts
-- [ ] `.opencode/cognitive-mode.json` in the active project selects `manual` (default) or `automatic`; `COGNITIVE_MODE` can override it
+- [ ] `.opencode/cognitive-mode.json` in the active project selects `manual` (default), `automatic`, or `relay`; `COGNITIVE_MODE` can override it
 - [ ] `~/.config/opencode/mcp-context-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-memory-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-lint-server/server.py` exists and is executable
-- [ ] `~/.config/opencode/mcp-brain-bridge/server.py` exists and is executable (plus its sibling modules `capability.py`, `preflight.py`, `loop_guard.py`, `session_ledger.py`)
+- [ ] `~/.config/opencode/mcp-brain-bridge/server.py` exists and is executable (plus its sibling modules `capability.py`, `preflight.py`, `loop_guard.py`, `session_ledger.py`, `relay_v2.py`)
 - [ ] `~/.config/opencode/mcp-common/src/mcp_common/env.py` exists
 - [ ] `~/.config/opencode/zen-bridge/proxy.py` exists and is executable, `~/.config/opencode/zen-bridge/.venv/bin/python` exists (built with `uv venv`), and `systemctl --user is-active zen-bridge` returns `active` on `127.0.0.1:8081` (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/health` → 200); the unit reads `~/.config/opencode/.env` and needs no API key of its own
 - [ ] Skills are installed under `~/.config/opencode/skills/` — exactly **27 skill directories**, including `browser-qa` and `kanban-lifecycle`, and NO stray `DECISIONS.md` / `README.md` at the skills root (they are not skills) and no retired names (`task-generator`, `audit-agents`, `bundle-tasks`, …). The legacy `~/.agents/skills` root must NOT exist (removed 2026-11-13 with Freebuff) — if it reappears, delete it.
@@ -980,6 +984,7 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/mcp-planner-server/` holds `server.py`, `uv.lock`, and `static/index.html`; `systemctl --user is-active mcp-planner` reports `active`; `curl http://127.0.0.1:8108/api/status` returns a non-zero task count for this repo
 - [ ] `~/.config/opencode/mcp-browser-server/` holds `package.json`, `run-browser-mcp.sh`, and installed Playwright Chromium (`npm install --no-package-lock && npx playwright install chromium`); `systemctl --user is-active mcp-browser` reports `active` on `127.0.0.1:8109/mcp`
 - [ ] `systemctl --user is-active brain-viewer.service` reports `active`, `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8110/api/health` returns `200` (with `fonts.googleapis.com` / `fonts.gstatic.com` in `content-security-policy`), and `~/.local/state/brain-viewer/acp-chat.sqlite` is initialized
+- [ ] (optional) `~/.config/opencode/brain-viewer-relay.token` exists as a `0600` non-symlink file when relay mode is enabled
 - [ ] (optional) `web-shell.service`: `systemctl --user is-active web-shell.service` reports `active` on `127.0.0.1:7681`
 - [ ] (optional) `code-server`: `systemctl --user is-active code-server.service` reports `active` on `127.0.0.1:8080` (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/healthz` → `200` or `302`)
 - [ ] `~/.config/opencode/scripts/{acp_daemon.py,acp-hands.sh}` exist and are executable, and `~/.config/zed/settings.json` carries all five `agent_servers` entries (`OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, `Gemini CLI (Hands)`)
@@ -1145,7 +1150,7 @@ fi
 
 If the live container already uses proxy env, recreate it with those same `PROXY_*` values instead of `PROXY_TYPE=none`.
 
-`brain-viewer` and `web-shell` execute from the permanent checkout. Preserve `~/.local/state/brain-viewer/acp-chat.sqlite` and `~/.config/brain-viewer/env`. If `brain-viewer/.venv` exists, run `uv sync --frozen` there. Confirm these files are present in the permanent clone: `scripts/web-shell.sh`, `scripts/web-shell-proxy.py`, `scripts/web-shell-osc52.js`, `scripts/web-shell-mobile.js`, `scripts/web-shell-sidebar.js`, `scripts/web-shell-filelinks.js`, and `scripts/web-shell-notify.js`. Preserve `~/.config/web-shell/env`.
+`brain-viewer` and `web-shell` execute from the permanent checkout. Preserve `~/.local/state/brain-viewer/acp-chat.sqlite` and `~/.config/brain-viewer/env`. If `brain-viewer/.venv` exists, run `uv sync --frozen` there. Confirm these files are present in the permanent clone: `scripts/web-shell.sh`, `scripts/web-shell-proxy.py`, `scripts/web-shell-osc52.js`, `scripts/web-shell-mobile.js`, `scripts/web-shell-sidebar.js`, `scripts/web-shell-filelinks.js`, `scripts/web-shell-notify.js`, and `scripts/web-shell-reconnect.js`. Preserve `~/.config/web-shell/env` and `~/.config/opencode/brain-viewer-relay.token` (`0600`).
 
 ### U4. Zero-Leftover Skills, Agents, and Prompts
 
@@ -1276,6 +1281,8 @@ fi
 
 Copying a unit file must not replace `~/.config/systemd/user/*.service.d/override.conf`.
 
+Relay-mode cutover: inspect `mcp-brain.service.d/override.conf` because `COGNITIVE_MODE` wins over `.opencode/cognitive-mode.json`. Keep `cognitive-lead-hq/.opencode/cognitive-mode.json` at `"manual"` and set `COGNITIVE_MODE=relay` in that override for HQ, or set `"mode": "relay"` in a downstream project's `.opencode/cognitive-mode.json`. Mint `~/.config/opencode/brain-viewer-relay.token` (`0600`) if it is missing.
+
 Restart non-self `acp-*` daemons only. Do not restart the ACP daemon that is executing this upgrade, and do not restart the OpenCode editor mid-turn. After the file sync, ask the Manager to restart OpenCode and the self ACP daemon, then hard-reload web UIs with `Ctrl+Shift+R`.
 
 If `brain-viewer.service` or `web-shell.service` is active and is not the current session host, restart that unit after the MCP restarts.
@@ -1288,6 +1295,7 @@ diff -q "$REPO_ROOT/system-prompt.md" ~/.config/opencode/system-prompt.md
 diff -q "$REPO_ROOT/system-prompt.manual.md" ~/.config/opencode/system-prompt.manual.md
 diff -q "$REPO_ROOT/agents/cognitive-executor.md" ~/.config/opencode/agents/cognitive-executor.md
 diff -q "$REPO_ROOT/agents/cognitive-discovery.md" ~/.config/opencode/agents/cognitive-discovery.md
+diff -q "$REPO_ROOT/mcp-brain-bridge/relay_v2.py" ~/.config/opencode/mcp-brain-bridge/relay_v2.py
 diff -rq "$REPO_ROOT/build/stage-prompts" ~/.config/opencode/build/stage-prompts
 test "$(ls -1d ~/.config/opencode/skills/*/ | wc -l)" -eq 27
 test "$(ls ~/.config/opencode/agents/*.md | wc -l)" -eq 2

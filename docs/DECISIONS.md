@@ -213,3 +213,12 @@
 - **Decision:** Ship `[compat.cursor] hooks = false` in the Grok `config.toml.template` and document it as the required pair with `cursor_hook_entries` off in `docs/grok.md`, the Grok harness README, and `grok-hands.md`. Do not enable `cursor_hook_entries` and do not remove `~/.cursor/hooks.json`.
 - **Consequences:** `grok inspect --json` returns `hookLoadErrors: null` while the Grok guard still loads. Grok no longer scans Cursor hook entries; the Cursor CLI keeps its own hook.
 - **Rollback:** Remove the `[compat.cursor]` block from the template and host config, restore the previous one-line rule, and drop the new test assertions.
+
+## [2026-12-27] ADR-029: Document tri-mode relay cutover in architecture, bridge docs, and LLM.txt
+
+- **Context:** Architecture and install docs still described only manual and automatic modes. Relay ack, pause classification, token minting, and `COGNITIVE_MODE=relay` cutover were missing from the operator runbook, and `LLM.txt` still cited `9.104.2`.
+- **Decision:** Document three operating modes in `docs/architecture.md`, append `Handoff-ID:` ack and `RELAY_PAUSED` mapping to `docs/brain-bridge.md`, and sync `LLM.txt` to `9.105.0` with relay token minting, override precedence, reconnect-script presence, and a `relay_v2.py` drift check. HQ committed cognitive mode stays `manual`.
+- **Consequences:** Operators can enable relay without changing the HQ default lock. Path B bash blocks stay strict and free of masked failures.
+- **Rollback:** Restore the dual-mode architecture text, remove the relay sentences and `LLM.txt` cutover notes, and return the version citation to the previous release.
+
+<!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->

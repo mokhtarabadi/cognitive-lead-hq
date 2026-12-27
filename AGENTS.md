@@ -92,7 +92,7 @@ You MUST strictly adhere to these exact paths. Do not create duplicates elsewher
 - **Agent Skills:** `.opencode/skills/<skill-name>/SKILL.md` (Local workspace)
 - **Active Tasks:** `tasks/backlog/<task-number>-<name>.md` (backlog), `tasks/in-progress/`, `tasks/qa/`, `tasks/completed/`, `tasks/archive/`
 - **Bundle Tool:** `bundle_tasks` MCP tool (`mcp-context-server/server.py`) — deterministic meta-task bundler for `kanban-lifecycle`
-- **Cognitive Mode:** `.opencode/cognitive-mode.json` selects `manual` (default) or `automatic`; `COGNITIVE_MODE` overrides it. Manual Mode uses `system-prompt.manual.md` and an external Brain courier; Automatic Mode uses `system-prompt.md` plus the stage artifacts and the `brain_turn` bridge.
+- **Cognitive Mode:** `.opencode/cognitive-mode.json` selects `manual` (default), `automatic`, or `relay`; `COGNITIVE_MODE` overrides it. Manual Mode uses `system-prompt.manual.md` and an external Brain courier; Automatic Mode uses `system-prompt.md` plus the stage artifacts and the `brain_turn` bridge; Relay Mode routes `brain_turn` through the loopback Brain ACP Chat relay.
 
 ## 🛑 HQ-ONLY RULES (cognitive-lead-hq — Local, NOT part of global governance)
 
@@ -138,7 +138,7 @@ At the start of every task, you MUST call `search_memory` or `list_namespaces` t
 ## 🛑 BRAIN BRIDGE
 
 - Multi-project root resolution: always pass `project_root` (or set `BRAIN_PROJECT_ROOT` per project launch) when more than one project is active; a bridge log line about falling back to the install dir is a defect report, not a warning to ignore.
-- The code-backed switch in `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` overrides) returns a `MODE_LOCKED_MANUAL` REPORT and disables `brain_turn` while `manual` is active. Set the config to `automatic` or `COGNITIVE_MODE=automatic` to re-enable the bridge.
+- The code-backed switch in `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` overrides) returns a `MODE_LOCKED_MANUAL` REPORT and disables `brain_turn` while `manual` is active. Set the config to `automatic` or `relay` (`COGNITIVE_MODE=automatic` or `COGNITIVE_MODE=relay`) to re-enable the bridge. HQ keeps the committed `.opencode/cognitive-mode.json` at `"manual"` and uses `COGNITIVE_MODE=relay` in `mcp-brain.service.d/override.conf` when relay cutover is required.
 
 ## 🛑 MANDATORY END-OF-TASK SEQUENCE
 

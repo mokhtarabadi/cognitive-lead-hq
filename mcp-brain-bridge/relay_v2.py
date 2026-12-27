@@ -15,9 +15,11 @@ time primitives are injectable for offline deterministic testing.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import time
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
@@ -260,6 +262,25 @@ def _redact_secret(text: str, secret: Optional[str]) -> str:
     return text.replace(secret, "[REDACTED_TOKEN]")
 
 
+# Strict line-anchored handoff pointer header echoed by Hands on follow-up turns.
+_HANDOFF_ID_RE = re.compile(
+    r"(?mi)^[ \t]*Handoff-ID:[ \t]*(hoff_[A-Za-z0-9_-]{1,64})[ \t]*$"
+)
+
+
+def extract_handoff_id(user_prompt: str) -> Optional[str]:
+    """Extract a validated relay handoff_id from the raw caller user_prompt.
+
+    Inspects ONLY the raw caller prompt (before task/context attachments) so
+    historical Handoff-ID lines quoted inside task files or diffs never fire
+    accidental /relay/ack calls.
+    """
+    if not isinstance(user_prompt, str) or not user_prompt:
+        return None
+    match = _HANDOFF_ID_RE.search(user_prompt)
+    return match.group(1) if match else None
+
+
 def compose_relay_prompt(
     *,
     user_prompt: str,
@@ -284,6 +305,7 @@ def compose_relay_prompt(
     """
     base_prompt = str(user_prompt or "")
     candidates: list[dict[str, Any]] = []
+    diff_hash: Optional[str] = None
 
     # Priority 1: Factual Git Diff for QA/Review turns or explicit include_diff.
     if task_id:
@@ -291,13 +313,17 @@ def compose_relay_prompt(
         if include_diff or failsafe:
             diff_cand = diff_candidate_fn(task_id, project_root=project_root)
             if diff_cand is not None:
+                diff_text = str(diff_cand.get("text") or "")
                 candidates.append(
                     {
                         "slot": "failsafe" if failsafe else "diff",
                         "path": str(diff_cand.get("path") or f"task-{task_id}-diff"),
-                        "text": str(diff_cand.get("text") or ""),
+                        "text": diff_text,
                     }
                 )
+                # Hash only the explicit include_diff body; whitespace-only diffs stay unhashed.
+                if include_diff and diff_text.strip():
+                    diff_hash = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()[:32]
 
     # Priority 2: Server-injected explicit context_paths slices/files.
     if context_paths:
@@ -376,6 +402,7 @@ def compose_relay_prompt(
         "attachment_chars_used": chars_used,
         "attachment_chars_remaining": remaining,
         "budget_chars": len(composed),
+        "diff_hash": diff_hash,
     }
     return composed, meta
 
@@ -680,10 +707,60 @@ class RelayV2Client:
                 return None, ("RELAY_EXPORT_FAILED", "Invalid JSON from /relay/export")
         detail = _extract_error_detail(resp, self.config.token)
         if resp.status_code == 409:
+            paused = False
+            try:
+                err_payload = resp.json()
+                if isinstance(err_payload, dict) and err_payload.get("relay_paused") is True:
+                    paused = True
+            except ValueError:
+                err_payload = None
+            if paused or "relay is paused" in detail.lower():
+                return None, ("RELAY_PAUSED", detail)
             return None, ("RELAY_APPROVAL_REQUIRED", detail)
         if resp.status_code == 403:
             return None, ("RELAY_EXPORT_FORBIDDEN", detail)
         return None, ("RELAY_EXPORT_FAILED", f"Export failed (HTTP {resp.status_code}): {detail}")
+
+    def ack_handoff(
+        self,
+        session_id: str,
+        handoff_id: str,
+        *,
+        status: str = "acked",
+        diff_hash: Optional[str] = None,
+        error: str = "",
+    ) -> tuple[Optional[dict[str, Any]], Optional[tuple[str, str]]]:
+        """Acknowledge one exported inbox handoff and optionally report the staged diff hash."""
+        payload: dict[str, Any] = {"handoff_id": handoff_id, "status": status}
+        # Omit blank hashes so the viewer never stores an empty spin-guard value.
+        if isinstance(diff_hash, str) and diff_hash.strip():
+            payload["diff_hash"] = diff_hash.strip()[:128]
+        if error:
+            payload["error"] = str(error)[:500]
+        try:
+            resp = self._client.post(
+                f"/api/sessions/{session_id}/relay/ack",
+                json=payload,
+                headers=self._auth_headers(explicit=True),
+            )
+        except httpx.HTTPError as exc:
+            return None, (
+                "RELAY_ACK_FAILED",
+                _redact_secret(f"Relay ack request failed: {exc}", self.config.token),
+            )
+        if resp.status_code == 200:
+            try:
+                data = resp.json()
+            except ValueError:
+                return None, ("RELAY_ACK_FAILED", "Invalid JSON from /relay/ack")
+            if isinstance(data, dict):
+                return data, None
+            return None, ("RELAY_ACK_FAILED", "Invalid JSON from /relay/ack")
+        detail = _extract_error_detail(resp, self.config.token)
+        return None, (
+            "RELAY_ACK_FAILED",
+            f"Ack failed (HTTP {resp.status_code}): {detail}",
+        )
 
 
 def _resolve_effective_project_root(
@@ -785,6 +862,8 @@ def run_relay_turn(
     """
     environ = os.environ if env is None else env
     _ = stage  # Preserved in signature for future telemetry/routing hooks.
+    # Raw caller prompt only: attached task/diff bodies must not trigger ack.
+    handoff_id = extract_handoff_id(user_prompt)
 
     effective_root = _resolve_effective_project_root(
         pre_project_root=getattr(pre, "project_root", None),
@@ -874,6 +953,41 @@ def run_relay_turn(
                 relay_meta=base_relay_meta,
                 prompt_meta=prompt_meta,
             )
+
+        if handoff_id:
+            ack_diff_hash = prompt_meta.get("diff_hash")
+            if not isinstance(ack_diff_hash, str):
+                ack_diff_hash = None
+            ack_data, ack_err = client.ack_handoff(
+                session_id,
+                handoff_id,
+                status="acked",
+                diff_hash=ack_diff_hash,
+            )
+            base_relay_meta["acked_handoff_id"] = handoff_id
+            if ack_diff_hash:
+                base_relay_meta["ack_diff_hash"] = ack_diff_hash
+            if ack_err is not None or not ack_data:
+                ack_msg = (
+                    ack_err[1]
+                    if ack_err is not None
+                    else "Relay ack returned an empty response"
+                )
+                base_relay_meta["ack_warning"] = _redact_secret(str(ack_msg), config.token)
+            else:
+                base_relay_meta["ack_ok"] = True
+                if ack_data.get("spin_detected") or ack_data.get("relay_paused"):
+                    base_relay_meta["spin_detected"] = bool(ack_data.get("spin_detected"))
+                    base_relay_meta["relay_paused"] = True
+                    return _error_report(
+                        code="RELAY_PAUSED",
+                        message=str(
+                            ack_data.get("reason") or "Relay session is paused."
+                        ),
+                        mode_source=mode_source,
+                        relay_meta=base_relay_meta,
+                        prompt_meta=prompt_meta,
+                    )
 
         submit_data, submit_err = client.submit_prompt(session_id, composed_prompt)
         if submit_err is not None or not submit_data:
@@ -981,11 +1095,18 @@ def run_relay_turn(
                 final_xml_blocks = []
                 base_relay_meta["gate_required"] = True
                 base_relay_meta["gate_label"] = err_msg
-                inline_text = (
-                    f"[{err_code}] {err_msg}\n\n"
-                    "Executable Hands XML was withheld until Manager approval is "
-                    "recorded in Brain ACP Chat."
-                )
+                if err_code == "RELAY_PAUSED":
+                    inline_text = (
+                        f"[{err_code}] {err_msg}\n\n"
+                        "Executable Hands XML was withheld because the relay session "
+                        "is paused. Resume the session in Brain ACP Chat before continuing."
+                    )
+                else:
+                    inline_text = (
+                        f"[{err_code}] {err_msg}\n\n"
+                        "Executable Hands XML was withheld until Manager approval is "
+                        "recorded in Brain ACP Chat."
+                    )
         elif bool(classification.get("gate_required")):
             diag_code = "HUMAN_GATE_REQUIRED"
 

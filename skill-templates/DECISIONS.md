@@ -88,3 +88,12 @@
 - **Rollback:** Remove the new prompt-refactor subsection and OpenUI playbook section, then rebuild harness skill copies.
 
 <!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->
+
+## [2026-12-27] ADR-012: Tri-mode skill awareness and basename-anchored task ID scan
+
+- **Context:** Portable skills still described only manual and automatic mode after relay became a code-backed cognitive mode. The kanban ID scan also grepped full `find` paths, so a numeric directory name could mint a false next ID.
+- **Decision:** Document `relay` beside `manual` and `automatic` in `brain-orchestration`, `code-search`, task generation, and the governance audit, while keeping every manual-mode lock. Change the kanban ID command to `find tasks/ -type f -name "*.md" -exec basename {} \;` before the numeric grep. Keep HQ repository paths out of the portable brain-orchestration template.
+- **Consequences:** Downstream skills can describe relay without unlocking manual mode. ID discovery matches the generator template and ignores directory-name digits.
+- **Rollback:** Restore the dual-mode sentences and the previous `find ... | grep` ID command, then rebuild harness skill copies.
+
+<!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->

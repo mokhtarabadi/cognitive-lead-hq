@@ -15,7 +15,8 @@ Project-agnostic skill template catalog: source of truth copied into `.opencode/
 - Task-number references live only in code comments, CHANGELOG, task files, and HTML comments; never in prompt prose.
 - Template edits propagate to all downstream projects; keep them project-agnostic.
 - Portable-core split is test-enforced for versioning and Brain orchestration: harness identifiers and HQ repository paths belong only in the labeled optional profile or deployed-contract wording.
-- Dual-mode awareness: `code-search`, task generation, and the governance audit branch on `.opencode/cognitive-mode.json`. Manual mode returns a saved report path and fenced QA/review prompts to the Manager; automatic mode feeds `brain_turn(context_paths=[...])`.
+- Tri-mode awareness: `code-search`, task generation, the governance audit, and `brain-orchestration` branch on `.opencode/cognitive-mode.json`. Manual mode returns a saved report path and fenced QA/review prompts to the Manager; automatic or relay mode feeds `brain_turn(context_paths=[...])`. Manual-mode locks stay intact.
+- Kanban ID discovery uses basename-anchored `find ... -exec basename {} \;` so directory names cannot mint false numeric IDs.
 - `prompt-refactor` emits a private-deliberation `<justification>` block and never the banned reasoning-extraction tag.
 - `prompt-refactor` also normalizes voice-to-text and mixed-language input before translation: strip disfluencies, resolve backtracking, restore canonical English technical tokens, stay always-English, and keep HQ repository paths out of the portable template. Standalone English approval literals bypass refactoring unmodified.
 - `openui` stays under the 23,000-byte Antigravity ceiling, keeps the HQ Chat Boundary, and documents a Visual Composition Playbook for on-demand chat previews only.

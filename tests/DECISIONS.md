@@ -86,3 +86,12 @@
 - **Rollback:** Restore the previous version pins and remove the new contract tests.
 
 <!-- provenance: tasks/in-progress/510-prompt-and-executor-upgrades-v9-105-0.md -->
+
+## [2026-12-27] ADR-012: Pin relay ack, pause split, tri-mode docs, and LLM.txt 9.105.0
+
+- **Context:** Relay client tests did not cover handoff extraction, paused export `409` classification, or `/relay/ack` spin halt. Prompt-sync and the install runbook also still described dual mode and cited `9.104.2`.
+- **Decision:** Add relay runtime tests for handoff-id bounds, `RELAY_PAUSED` versus `RELAY_APPROVAL_REQUIRED`, ack-before-prompt ordering, spin halt without prompt submit, and fail-soft redacted ack warnings. Add prompt-sync coverage for tri-mode agent, skill, and doc wording, plus an LLM.txt test for `9.105.0` and relay cutover tokens.
+- **Consequences:** A regression that acks a task-body handoff line, mislabels a paused export, or leaves stale install wording fails offline.
+- **Rollback:** Remove the new test functions and restore the previous dual-mode assertions.
+
+<!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->

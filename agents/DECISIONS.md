@@ -364,3 +364,14 @@ Context: The vendored `openui` skill template needs auto-loading coverage when b
 Decision: Add an `openui` row to `agents/cognitive-executor.md` under `## Skill Auto-Loading Matrix`, keeping default handoffs in plain technical English Markdown.
 Consequences: The executor loads `openui` on explicit OpenUI triggers while preserving the purged OpenChamber/chat-render contract.
 Rollback: Remove the `openui` row from `agents/cognitive-executor.md` and rebuild multi-harness plugins.
+
+## Document tri-mode relay inbox pointers in the executor and discovery agents
+
+Date: 2026-12-27
+Status: accepted
+Context: Cognitive mode `relay` already routes `brain_turn` through the loopback Brain ACP Chat relay, but the executor and discovery agents still described only manual and automatic operation. Hands therefore had no inbox-pointer or fail-closed relay-code contract.
+Decision: Teach `cognitive-executor.md` to execute `tasks/.relay/inbox/` pointers, prepend `Handoff-ID:` on follow-up turns, and stop on `RELAY_PAUSED`, `RELAY_APPROVAL_REQUIRED`, and `HUMAN_GATE_REQUIRED`. Teach `cognitive-discovery.md` that automatic or relay mode feeds `brain_turn(context_paths=[...])`. Keep viewer package names and task numbers out of both agent files.
+Consequences: Generated harness executor copies inherit the same relay protocol after rebuild. Manual-mode locks and the concision contract stay unchanged.
+Rollback: Revert the relay bullets, headings, and discovery mode sentence, then rebuild harness bundles.
+
+<!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->

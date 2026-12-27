@@ -1644,3 +1644,67 @@ def test_bounded_semantic_emoji_policy_preserves_approval_and_machine_guards():
     assert "emoji-only replies" in frag_13
     assert "emoji-only replies" in shipped
     assert "emoji-only replies" in manual
+
+
+def test_tri_mode_relay_documented_across_agents_skills_and_docs():
+    """Tri-mode relay wording must land in agents, portable skills, and docs."""
+    copies = [EXECUTOR]
+    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
+    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
+    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
+    required = (
+        "### Relay Mode Protocol",
+        "Execute relay handoff tasks/.relay/inbox/",
+        "Handoff-ID:",
+        "RELAY_PAUSED",
+        "RELAY_APPROVAL_REQUIRED",
+        "HUMAN_GATE_REQUIRED",
+    )
+    for path in copies:
+        text = _read(path)
+        for needle in required:
+            assert needle in text, f"{needle!r} missing from {path}"
+        assert "brain-viewer" not in text, path
+        assert "render_output" not in text, path
+        assert "Task 511" not in text, path
+
+    discovery = _read(DISCOVERY)
+    assert (
+        "In `automatic` or `relay` mode" in discovery
+        or "automatic or relay mode" in discovery
+    )
+
+    skill_paths = (
+        REPO / "skill-templates" / "brain-orchestration" / "SKILL.md",
+        REPO / "skill-templates" / "code-search" / "SKILL.md",
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md",
+        REPO / "skill-templates" / "governance" / "templates" / "audit.md",
+    )
+    for path in skill_paths:
+        text = _read(path)
+        assert "relay" in text, f"relay mode missing from {path}"
+
+    search = _read(REPO / "skill-templates" / "code-search" / "SKILL.md")
+    generate = _read(
+        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md"
+    )
+    audit = _read(REPO / "skill-templates" / "governance" / "templates" / "audit.md")
+    kanban = _read(REPO / "skill-templates" / "kanban-lifecycle" / "SKILL.md")
+    assert "Never call `brain_turn` in manual mode" in search
+    assert "In manual mode, keep the task in `tasks/backlog/`" in generate
+    assert "[PROJECT_ROOT]/.opencode/cognitive-mode.json" in audit
+    assert "manual mode, delivery is the `tasks/qa/` path" in audit
+    assert "-exec basename {} \\;" in kanban
+    assert "find tasks/ -type f -name \"*.md\" | grep -Eo" not in kanban
+
+    for doc in (
+        REPO / "AGENTS.md",
+        REPO / "docs" / "architecture.md",
+        REPO / "docs" / "brain-bridge.md",
+    ):
+        text = _read(doc)
+        assert "manual" in text and "automatic" in text and "relay" in text, doc
+
+    bridge_doc = _read(REPO / "docs" / "brain-bridge.md")
+    assert "RELAY_PAUSED" in bridge_doc
+    assert "Handoff-ID:" in bridge_doc

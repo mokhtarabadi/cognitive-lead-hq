@@ -6,7 +6,7 @@ The Cognitive Lead AI HQ is the headquarters repository for a multi-agent AI orc
 
 ## Topology
 
-Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` default, `COGNITIVE_MODE` environment override): **Manual Mode (External Brain Courier, Default)** and **Automatic Mode (MCP Brain Bridge, Opt-In)**.
+Three operating modes are selected by `.opencode/cognitive-mode.json` (`manual` default, `COGNITIVE_MODE` environment override): **Manual Mode (External Brain Courier, Default)**, **Automatic Mode (MCP Brain Bridge, Opt-In)**, and **Relay Mode (Brain ACP Chat API v2, Opt-In)**.
 
 ### Manual Mode (External Brain Courier, Default)
 
@@ -23,6 +23,15 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 - The Hands calls `brain_turn` directly via the MCP server.
 - The Manager supervises and approves gates, never ferrying task text.
 - 100% headless MCP cycle.
+
+### Relay Mode (Brain ACP Chat API v2, Opt-In)
+
+- Set `mode` to `relay` in `.opencode/cognitive-mode.json`, or set `COGNITIVE_MODE=relay`.
+- `relay_v2.py` calls the loopback brain-viewer API v2 instead of the direct provider bridge.
+- Executable Hands XML is exported only as provenance-locked `tasks/.relay/inbox/<handoff_id>.xml` pointers.
+- A follow-up `Handoff-ID:` line makes the relay client post `/relay/ack` with the staged `diff_hash` spin guard.
+- Paused or capped sessions fail closed as `RELAY_PAUSED`; unapproved exports fail closed as `RELAY_APPROVAL_REQUIRED`.
+- Cognitive mode is distinct from chat session delivery mode (`manual | assisted | auto`).
 
 ## System Architecture
 

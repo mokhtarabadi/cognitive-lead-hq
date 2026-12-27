@@ -7,7 +7,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 ## Files
 
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
-- `architecture.md` — Repository topology for Manual and Automatic modes and the prompt assembly pipeline.
+- `architecture.md` — Repository topology for Manual, Automatic, and Relay modes and the prompt assembly pipeline.
 - `data_model.md` — Kanban task file schema, session transcripts, brain outputs, goal state, and memory shards.
 - `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
 - `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
@@ -40,3 +40,4 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - Non-English translation still requires Step 0 validation first. Voice-dictated and mixed-language inputs also pass Step 0.7 normalization: strip fillers and false starts, resolve backtracking, and restore canonical English technical tokens before translation. Standalone English approval literals bypass `prompt-refactor` unmodified.
 - History summaries are append-only; never rewrite past milestones.
 - New cross-cutting rules must also land in `AGENTS.md` and the active skill templates.
+- Relay docs distinguish cognitive mode from chat delivery mode, and `LLM.txt` records the `9.105.0` relay cutover without masking Path B shell failures.

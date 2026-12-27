@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-27] ADR-020: Relay pause classification and Handoff-ID ack spin guard
+
+- **Context:** Relay export `409` responses always mapped to `RELAY_APPROVAL_REQUIRED`, so a paused session looked like a missing Manager approval. Follow-up Hands turns also had no client hook for `/relay/ack`, so the viewer spin guard never saw the staged diff hash.
+- **Decision:** Split export `409` handling: `relay_paused: true` or a `relay is paused` detail returns `RELAY_PAUSED`; other `409` responses stay `RELAY_APPROVAL_REQUIRED`. Extract `Handoff-ID:` only from the raw caller prompt, post `/relay/ack` before `/prompt`, attach a 32-hex SHA-256 `diff_hash` when `include_diff` yields a non-empty diff, halt on spin or pause without submitting the prompt, and fail soft on ack `404` or transport errors with token redaction.
+- **Consequences:** Paused sessions surface a resume instruction instead of approval wording. Quoted handoff lines inside task bodies cannot fire an ack. The live viewer and `server.py` stay unchanged.
+- **Rollback:** Remove `extract_handoff_id`, `ack_handoff`, the `diff_hash` prompt metadata, and the `RELAY_PAUSED` export split, then restore the previous approval-only `409` mapping.
+
+<!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->
+
 ## [2026-12-27] ADR-019: Clean-Room brain_turn v2 Relay Mode over Brain Viewer API v2
 
 - **Context:** automatic `brain_turn` still spoke LiteLLM and a legacy JSONL transcript, while Brain ACP Chat already exposes loopback API v2, SSE, and provenance-gated inbox export. A relay client had to reuse that live chat without importing LiteLLM, JEV, or the old transcript path, and without changing the viewer gate.

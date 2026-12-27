@@ -74,7 +74,7 @@ Check `.opencode/cognitive-mode.json` first, with the `COGNITIVE_MODE` environme
 - Every claim names a path, and a line range when it matters. Compress findings to concise `#Lstart-end` ranges and exact symbol names; never dump full files.
 - Missing files, empty directories, and broken references are stated plainly, never filled in.
 - In `manual` mode you return ONLY ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.`` with no manifest and no verbose prose. Call no Brain turn from this agent in either mode.
-- In `automatic` mode the manifest feeds `brain_turn(context_paths=[...])`. End with that manifest. The tree report path goes first, then the file paths:
+- In `automatic` or `relay` mode the manifest feeds `brain_turn(context_paths=[...])`. End with that manifest. The tree report path goes first, then the file paths:
 
   ```markdown
   ### Context Manifest

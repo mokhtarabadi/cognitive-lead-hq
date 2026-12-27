@@ -933,3 +933,21 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     assert "is-active --quiet brain-viewer.service" in u8_section
     u4_u5 = upgrade_section.split("### U4.", 1)[1].split("### U6.", 1)[0]
     assert u4_u5.count('[ -d "$skill_dir" ] || continue') >= 3
+
+
+def test_llm_txt_synced_for_v9_105_0_and_tri_mode_relay_cutover() -> None:
+    """LLM.txt must cite 9.105.0 and document relay token, mode, and drift checks."""
+    text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    assert "9.105.0" in text
+    assert "9.104.2" not in text
+    assert "relay_v2.py" in text
+    assert "brain-viewer-relay.token" in text
+    assert "--create-token" in text
+    assert "COGNITIVE_MODE=relay" in text
+    assert "override.conf" in text
+
+    upgrade_section = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[1]
+    u3_section = upgrade_section.split("### U3.", 1)[1].split("### U4.", 1)[0]
+    u8_section = upgrade_section.split("### U8.", 1)[1]
+    assert "scripts/web-shell-reconnect.js" in u3_section
+    assert "relay_v2.py" in u8_section

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -1115,3 +1116,354 @@ def test_relay_v2_live_brain_viewer_integration_and_concurrency(tmp_path, monkey
         hold.set()
         uv_server.should_exit = True
         thread.join(8)
+
+
+def test_extract_handoff_id_happy_boundary_and_negative():
+    """Handoff-ID extraction is line-anchored, bounded, and prefix-strict."""
+    assert relay_v2.extract_handoff_id("Handoff-ID: hoff_abc123") == "hoff_abc123"
+    assert relay_v2.extract_handoff_id("  Handoff-ID: hoff_abc123  ") == "hoff_abc123"
+    assert relay_v2.extract_handoff_id("\thandoff-id: hoff_ABC_123") == "hoff_ABC_123"
+    assert relay_v2.extract_handoff_id("HANDOFF-ID: hoff_x") == "hoff_x"
+
+    assert relay_v2.extract_handoff_id("") is None
+    assert relay_v2.extract_handoff_id("Handoff-ID:") is None
+    assert relay_v2.extract_handoff_id("Handoff-ID: ../traversal") is None
+    assert relay_v2.extract_handoff_id("Handoff-ID: hoff_bad;rm") is None
+    assert relay_v2.extract_handoff_id("Handoff-ID: hoff_" + ("a" * 65)) is None
+    assert relay_v2.extract_handoff_id("Handoff-ID: hoff_ok extra") is None
+    assert relay_v2.extract_handoff_id("Handoff-ID: abc123") is None
+    assert relay_v2.extract_handoff_id("prefix Handoff-ID: hoff_abc123") is None
+
+
+def _relay_turn(
+    tmp_path: Path,
+    handler,
+    *,
+    user_prompt: str = "relay discover",
+    include_bundle: bool = False,
+    include_diff: bool = False,
+    task_id: str | None = None,
+    task_candidate_fn=None,
+    diff_candidate_fn=None,
+):
+    """Run one mocked relay turn with caller-controlled prompt and attachments."""
+    clock = _Clock()
+    root = _project(tmp_path)
+    transport = httpx.MockTransport(handler)
+    client = httpx.Client(transport=transport, base_url="http://127.0.0.1:8110")
+    environ = {
+        "BRAIN_VIEWER_URL": "http://127.0.0.1:8110",
+        "BRAIN_VIEWER_TOKEN": TOKEN,
+        "BRAIN_RELAY_TIMEOUT_S": "5.0",
+    }
+    try:
+        return relay_v2.run_relay_turn(
+            user_prompt=user_prompt,
+            pre=_pre(root, task_id=task_id),
+            requested_root=str(root),
+            mode_source="test",
+            include_bundle=include_bundle,
+            include_diff=include_diff,
+            context_paths=None,
+            stage=None,
+            task_candidate_fn=task_candidate_fn or (lambda *a, **k: None),
+            diff_candidate_fn=diff_candidate_fn or (lambda *a, **k: None),
+            path_candidates_fn=lambda *a, **k: [],
+            qa_like_fn=lambda _prompt: False,
+            persist_fn=bridge.persist_brain_turn_output,
+            shape_fn=lambda _result: None,
+            env=environ,
+            http_client=client,
+            monotonic_fn=clock.monotonic,
+            sleep_fn=clock.sleep,
+            gmtime_fn=time.gmtime,
+        )
+    finally:
+        client.close()
+
+
+def _export_case(tmp_path: Path, export_status: int, export_payload: dict):
+    """Drive one XML turn through /relay/export and return the relay result."""
+    impl = (
+        "<hands_implementation_task>\n"
+        "<execution_phase>wire</execution_phase>\n"
+        "</hands_implementation_task>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", impl))
+        if request.url.path.endswith("/relay/export"):
+            return _json_response(export_status, export_payload)
+        return _json_response(500, {"error": "unexpected"})
+
+    return _relay_turn(tmp_path, handler)
+
+
+def test_export_handoff_409_splits_relay_paused_from_approval_required(tmp_path):
+    """Paused or capped export 409s are RELAY_PAUSED; approval 409s stay gated."""
+    paused = _export_case(
+        tmp_path / "paused-text",
+        409,
+        {"error": "relay is paused: operator hold"},
+    )
+    assert paused["diagnostics"]["code"] == "RELAY_PAUSED"
+    assert "relay is paused: operator hold" in paused["output"]
+
+    capped = _export_case(
+        tmp_path / "paused-flag",
+        409,
+        {"error": "Auto hotfix cap reached", "relay_paused": True},
+    )
+    assert capped["diagnostics"]["code"] == "RELAY_PAUSED"
+    assert "paused" in capped["output"].lower()
+    assert "until Manager approval" not in capped["output"]
+
+    approval = _export_case(
+        tmp_path / "approval",
+        409,
+        {"error": "Manager approval required"},
+    )
+    assert approval["diagnostics"]["code"] == "RELAY_APPROVAL_REQUIRED"
+
+
+def test_run_relay_turn_handoff_ack_diff_hash_spin_halt_and_fail_soft(tmp_path):
+    """Follow-up Handoff-ID acks before prompt; spin halts; ack failures stay fail-soft."""
+    diff_text = "DIFF BODY"
+    expected_hash = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()[:32]
+    seen: list[tuple[str, dict | None]] = []
+
+    def happy_handler(request: httpx.Request) -> httpx.Response:
+        body = None
+        if request.content:
+            body = json.loads(request.content.decode("utf-8"))
+        seen.append((request.url.path, body))
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            return _json_response(200, {"ok": True})
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", "acked turn finished"))
+        return _json_response(500, {"error": "unexpected"})
+
+    happy = _relay_turn(
+        tmp_path / "ack-happy",
+        happy_handler,
+        user_prompt="Handoff-ID: hoff_123\nQA follow-up",
+        include_diff=True,
+        task_id="511",
+        diff_candidate_fn=lambda *a, **k: {"path": "task-diff", "text": diff_text},
+    )
+    ack_paths = [path for path, _body in seen]
+    assert "/api/sessions/sess_1/relay/ack" in ack_paths
+    assert ack_paths.index("/api/sessions/sess_1/relay/ack") < ack_paths.index(
+        "/api/sessions/sess_1/prompt"
+    )
+    ack_body = next(body for path, body in seen if path.endswith("/relay/ack"))
+    assert ack_body == {
+        "handoff_id": "hoff_123",
+        "status": "acked",
+        "diff_hash": expected_hash,
+    }
+    assert happy["relay"]["acked_handoff_id"] == "hoff_123"
+    assert happy["relay"]["ack_diff_hash"] == expected_hash
+    assert happy["relay"]["ack_ok"] is True
+    assert happy["output"] == "acked turn finished"
+
+    quoted_calls: list[str] = []
+
+    def quoted_handler(request: httpx.Request) -> httpx.Response:
+        quoted_calls.append(request.url.path)
+        if request.url.path.endswith("/relay/ack"):
+            raise AssertionError("task-body Handoff-ID must not fire /relay/ack")
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", "no ack from task body"))
+        return _json_response(500, {"error": "unexpected"})
+
+    quoted = _relay_turn(
+        tmp_path / "ack-quoted",
+        quoted_handler,
+        user_prompt="plain follow-up",
+        include_bundle=True,
+        task_id="511",
+        task_candidate_fn=lambda *a, **k: {
+            "path": "tasks/in-progress/task.md",
+            "text": "Handoff-ID: hoff_quoted\nTASK BODY",
+        },
+    )
+    assert not any(path.endswith("/relay/ack") for path in quoted_calls)
+    assert quoted["output"] == "no ack from task body"
+
+    prompt_hits = {"n": 0}
+
+    def spin_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            return _json_response(
+                200,
+                {
+                    "ok": True,
+                    "spin_detected": True,
+                    "relay_paused": True,
+                    "reason": "3 identical diffs",
+                },
+            )
+        if request.url.path.endswith("/prompt"):
+            prompt_hits["n"] += 1
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        return _json_response(500, {"error": "unexpected"})
+
+    spun = _relay_turn(
+        tmp_path / "ack-spin",
+        spin_handler,
+        user_prompt="Handoff-ID: hoff_spin\nQA follow-up",
+        include_diff=True,
+        task_id="511",
+        diff_candidate_fn=lambda *a, **k: {"path": "task-diff", "text": diff_text},
+    )
+    assert spun["status"] == "REPORT"
+    assert spun["diagnostics"]["code"] == "RELAY_PAUSED"
+    assert spun["relay"]["spin_detected"] is True
+    assert spun["relay"]["relay_paused"] is True
+    assert prompt_hits["n"] == 0
+
+    omitted: list[dict] = []
+
+    def omit_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            omitted.append(json.loads(request.content.decode("utf-8")))
+            return _json_response(200, {"ok": True})
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", "ack without hash"))
+        return _json_response(500, {"error": "unexpected"})
+
+    no_diff = _relay_turn(
+        tmp_path / "ack-nodiff",
+        omit_handler,
+        user_prompt="Handoff-ID: hoff_nodiff\nQA follow-up",
+        include_diff=False,
+    )
+    assert "diff_hash" not in omitted[0]
+    assert no_diff["output"] == "ack without hash"
+
+    omitted.clear()
+    empty = _relay_turn(
+        tmp_path / "ack-emptydiff",
+        omit_handler,
+        user_prompt="Handoff-ID: hoff_empty\nQA follow-up",
+        include_diff=True,
+        task_id="511",
+        diff_candidate_fn=lambda *a, **k: {"path": "task-diff", "text": "   "},
+    )
+    assert "diff_hash" not in omitted[0]
+    assert empty["output"] == "ack without hash"
+
+    def missing_ack(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            return _json_response(404, {"error": "unknown handoff"})
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", "fail soft after 404"))
+        return _json_response(500, {"error": "unexpected"})
+
+    soft = _relay_turn(
+        tmp_path / "ack-404",
+        missing_ack,
+        user_prompt="Handoff-ID: hoff_missing\nQA follow-up",
+    )
+    assert soft["relay"]["ack_warning"]
+    assert soft["output"] == "fail soft after 404"
+
+    def transport_ack(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": {"session_id": "sess_1", "harness": "agy"},
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            raise httpx.ConnectError(f"ack failed with Bearer {TOKEN}")
+        if request.url.path.endswith("/prompt"):
+            return _json_response(
+                202, {"turn_id": "turn_1", "user_message": {"message_id": "user_1"}}
+            )
+        if "/turns/" in request.url.path:
+            return _json_response(200, _turn_payload("done", "fail soft after transport"))
+        return _json_response(500, {"error": "unexpected"})
+
+    leaked = _relay_turn(
+        tmp_path / "ack-transport",
+        transport_ack,
+        user_prompt="Handoff-ID: hoff_transport\nQA follow-up",
+    )
+    assert leaked["relay"]["ack_warning"]
+    assert TOKEN not in leaked["relay"]["ack_warning"]
+    assert leaked["output"] == "fail soft after transport"

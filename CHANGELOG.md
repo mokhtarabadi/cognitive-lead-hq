@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Task 511 — Tri-mode relay execution loop, agents/skills, and LLM.txt sync (2026-12-27):** `relay_v2.py` now classifies paused or capped export `409` responses as `RELAY_PAUSED` and posts `/relay/ack` with a staged `diff_hash` when a follow-up prompt echoes `Handoff-ID:`. Spin or pause acks halt before `/prompt`. Executor, discovery, portable skills, `AGENTS.md`, architecture, and bridge docs describe `manual`, `automatic`, and `relay`. `LLM.txt` cites `9.105.0` and records relay token minting plus cutover checks. HQ `.opencode/cognitive-mode.json` stays `manual`. Harness bundles were regenerated.
+
 - **Task 510 — Prompt and executor upgrades (`v9.105.0`) (2026-12-27):** grounded Phase 1.5 brainstorming now emits the winning Step 3 Markdown Blueprint in the same turn, Step 0.7 and `prompt-refactor` normalize voice-to-text disfluencies, backtracking, and canonical technical tokens, every executor copy enforces always-English replies plus standalone approval-literal bypass, and bounded semantic emoji plus an OpenUI Visual Composition Playbook replace the blanket prose ban while approval and machine-channel guards stay strict. Regenerated both system prompts, 8 stage artifacts, and all 8 harness bundles.
 
 ## [9.104.2] - 2026-12-25
