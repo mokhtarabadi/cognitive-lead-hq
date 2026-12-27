@@ -122,3 +122,12 @@
 - **Rollback:** Remove the three regression tests and restore the previous classifier and server behavior.
 
 <!-- provenance: tasks/in-progress/514-fix-closure-xml-classification-and-relay-observability.md -->
+
+## [2026-12-27] ADR-016: Pin relay chaining, viewer feedback, login a11y, and friction venv parity
+
+- **Context:** Inbox-pointer Relay Mode chaining was undocumented, the chat UI ignored relay gate reasons and delivery targets, and the friction suite failed under the brain-bridge venv because `pathspec` lived only in the context-server venv.
+- **Decision:** Add `test_executor_inbox_pointer_authorizes_relay_qa_review_chaining` and `test_node_viewer_js_relay_reason_delivery_badge_auto_and_login_a11y`. Teach `_load_context_server()` to append `mcp-context-server/.venv` site-packages when `pathspec` is missing.
+- **Consequences:** A regression that restores copy-paste QA handoff, drops relay delivery feedback, or reintroduces the `pathspec` import failure fails offline.
+- **Rollback:** Remove the two regression tests and restore the previous friction loader.
+
+<!-- provenance: tasks/in-progress/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md -->

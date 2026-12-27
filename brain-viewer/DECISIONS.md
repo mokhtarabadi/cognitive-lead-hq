@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-27] ADR-024: Relay gate reason, delivery badge, auto-loop styling, and login workspace a11y
+
+- **Context:** `relay_gate` published a delivery `reason`, but the chat UI ignored it and kept an empty classification label. Successful tmux delivery announced only `Delivered to tmux`, with no target or handoff id. Auto sessions had no loop counter or `.is-auto` state. The hidden `#viewer-view` stayed in the accessibility tree on the login screen.
+- **Decision:** Render `relay_gate.reason` through `setRelayError` and let a non-empty `gate_label` override the classification label, using text only. Show `#relay-delivery-badge` as `Delivered · <target> (<handoff_id>)` or `Exported · <handoff_id>`, and clear it on session switch. Add `.is-auto` and `· loop N/3` while an auto session is not paused. Start `#viewer-view` with `hidden`, `aria-hidden="true"`, and `inert`, and toggle those attributes in `showLogin` and `showChat`. Bump static assets to `?v=20`.
+- **Consequences:** Operators can see why a gate fired, where a handoff landed, and whether an auto loop is active. Login no longer exposes the hidden workspace to assistive tech. Live asset refresh still needs a Manager restart.
+- **Rollback:** Revert `brain-viewer/static/`, the viewer regression test, and this note.
+
+<!-- provenance: tasks/in-progress/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md -->
+
 ## [2026-12-27] ADR-023: Fail-closed clause-aware closure classification and auto-delivery observability
 
 - **Context:** Raw substring checks treated a negated `custom_context_commit_and_clean_task` reminder, or `fail closed` beside `tasks/completed/`, as closure XML. An approved implementation turn then failed the closure provenance gate and auto-delivery skipped silently. Provenance blocks and delivery exceptions also left no warning log and no SSE `reason`.

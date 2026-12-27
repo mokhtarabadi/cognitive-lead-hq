@@ -1118,7 +1118,7 @@ def test_node_viewer_js_v19_pause_driver_window_and_sse() -> None:
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
     viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    assert "?v=19" in index_html
+    assert "?v=20" in index_html
     assert 'id="btn-relay-pause"' in index_html
     assert 'id="relay-paused-badge"' in index_html
     assert 'id="relay-driver-select"' in index_html

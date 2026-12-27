@@ -1741,3 +1741,30 @@ def test_self_improvement_sensor_and_workspace_body_file_contract():
         REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "04-archive.md"
     )
     assert "build_retrospective_digest" in archive
+
+
+def test_executor_inbox_pointer_authorizes_relay_qa_review_chaining() -> None:
+    """Inbox pointers must authorize Relay Mode chaining even when git mode stays manual."""
+    copies = [
+        EXECUTOR,
+        REPO / "harnesses" / "cognitive-lead-cursor" / "agents" / "cognitive-executor.md",
+        REPO / "harnesses" / "cognitive-lead-opencode" / "agents" / "cognitive-executor.md",
+        REPO / "harnesses" / "cognitive-lead-grok" / "agents" / "cognitive-executor.md",
+    ]
+    for path in copies:
+        text = _read(path)
+        lower = text.lower()
+        assert "Execute relay handoff tasks/.relay/inbox/" in text, path
+        assert "cognitive-mode.json" in text, path
+        assert "manual" in lower, path
+        assert "COGNITIVE_MODE" in text, path
+        assert "unset" in lower, path
+        assert "Relay Mode" in text, path
+        assert "Handoff-ID:" in text, path
+        assert "brain_turn" in text, path
+        assert "QA" in text and "Code Review" in text, path
+        assert "copy-paste" in lower, path
+        assert "MODE_LOCKED_MANUAL" in text, path
+        assert "only if" in lower or "only when" in lower, path
+        assert "brain-viewer" not in text, path
+        assert "Task 515" not in text, path

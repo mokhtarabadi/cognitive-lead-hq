@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Task 515 — Full-auto relay chaining, Brain ACP Chat UI feedback, and test venv parity (2026-12-27):** a validated inbox pointer now authorizes Relay Mode QA and Code Review chaining even when git mode stays `manual`. Brain ACP Chat `?v=20` shows relay gate reasons, delivery target and handoff id, auto-loop state, and login workspace `aria-hidden` plus `inert`. The friction suite discovers `pathspec` from the context-server venv.
+
 - **Task 514 — Closure XML classification and relay auto-delivery observability (2026-12-27):** `brain-viewer/gate_classifier.py` now classifies closure XML with clause-aware fail-closed negation instead of raw substring matching, so a negated closure-tool reminder stays implementation XML. `brain-viewer/server.py` logs provenance-blocked or failed auto-delivery and publishes the failure `reason` on `relay_gate`.
 
 - **Task 513 — Brain viewer httpx unit dependency and graceful SSE shutdown (2026-12-27):** `services/brain-viewer.service` and `docs/brain-viewer.md` now pass `--with 'httpx>=0.27'`. The user unit sets `TimeoutStopSec=10`. Open `/api/events` streams wake on `shutdown_event` and Uvicorn stops with `timeout_graceful_shutdown=5`. The offline cutover snippet uses `set -euo pipefail` and `systemctl --user is-active --quiet` / `is-enabled --quiet` guards. Offline tests cover launch-dependency parity, prompt SSE unsubscribe, and `cogntive:agent` tmux pointer delivery.

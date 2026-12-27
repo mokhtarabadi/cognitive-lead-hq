@@ -983,10 +983,10 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=19" in index_html
-    assert "/composer/theme.css?v=19" in index_html
-    assert "/static/viewer.css?v=19" in index_html
-    assert "/static/viewer.js?v=19" in index_html
+    assert "?v=20" in index_html
+    assert "/composer/theme.css?v=20" in index_html
+    assert "/static/viewer.css?v=20" in index_html
+    assert "/static/viewer.js?v=20" in index_html
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5294,7 +5294,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=19" in index_html
+    assert "?v=20" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -8149,3 +8149,337 @@ def test_gate_classifier_closure_negation_and_adversarial_bypasses() -> None:
     for body in adversarial:
         classified = classify_assistant_message(_implementation_xml(body))
         assert classified["kind"] == "HANDS_CLOSURE", body
+
+
+def test_node_viewer_js_relay_reason_delivery_badge_auto_and_login_a11y() -> None:
+    """Happy/Boundary/Negative matrix for relay reason, delivery badge, auto loop, and login a11y."""
+    import re
+
+    node = shutil.which("node")
+    assert node, "node required"
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+
+    # D8 static contract: hidden workspace stays out of the accessibility tree.
+    viewer_tag = index_html.split('id="viewer-view"', 1)[1].split(">", 1)[0]
+    assert "hidden" in viewer_tag
+    assert 'aria-hidden="true"' in viewer_tag
+    assert "inert" in viewer_tag
+    assert 'id="relay-delivery-badge"' in index_html
+    for tag in re.findall(r"<i\b[^>]*>", index_html):
+        if "bi" in tag:
+            assert 'aria-hidden="true"' in tag, tag
+    assert "relay-delivery-badge" in viewer_js
+    assert "data.reason" in viewer_js
+    assert ".relay-delivery-badge" in viewer_css
+    assert ".is-auto" in viewer_css
+
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+    process.on("unhandledRejection", (e) => { throw e; });
+
+    function makeEl(tag, id) {
+      const listeners = {};
+      const attrs = {};
+      const classes = new Set();
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: id || "",
+        hidden: false,
+        disabled: false,
+        checked: false,
+        inert: false,
+        value: "",
+        title: "",
+        textContent: "",
+        innerHTMLWrites: 0,
+        children: [],
+        dataset: {},
+        style: {},
+        className: "",
+        listeners,
+        classList: {
+          add: function () { for (var i = 0; i < arguments.length; i++) classes.add(arguments[i]); },
+          remove: function () { for (var i = 0; i < arguments.length; i++) classes.delete(arguments[i]); },
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+          contains: c => classes.has(c),
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+        removeAttribute(k) { delete attrs[k]; },
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        removeEventListener() {},
+        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
+        replaceChildren(...nodes) { el.children = nodes; },
+        querySelector(sel) {
+          const want = String(sel || "");
+          const walk = (node) => {
+            if (!node) return null;
+            const cls = String(node.className || "");
+            if (want.charAt(0) === "." && cls.split(/\s+/).indexOf(want.slice(1)) >= 0) return node;
+            const kids = node.children || [];
+            for (let i = 0; i < kids.length; i++) {
+              const hit = walk(kids[i]);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          return walk(el);
+        },
+        querySelectorAll() { return []; },
+        closest() { return null; },
+        focus() {},
+        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
+        scrollHeight: 48,
+      };
+      Object.defineProperty(el, "innerHTML", {
+        get() { return ""; },
+        set() { el.innerHTMLWrites += 1; },
+      });
+      return el;
+    }
+
+    const elements = {};
+    [
+      "login-view","viewer-view","login-form","login-username","login-password","login-error",
+      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
+      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
+      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
+      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
+      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
+      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
+      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
+      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
+      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
+      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
+      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
+      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
+      "relay-gate-badge","relay-delivery-badge","relay-paused-badge","btn-relay-pause",
+      "relay-project-root","relay-mode-select","relay-driver-select","relay-tmux-session",
+      "relay-tmux-window","relay-hands-cli","relay-auto-spawn","relay-telegram-ping","relay-error",
+      "btn-relay-save","btn-relay-unbind","btn-relay-create-token","relay-token-output","bv-a11y-status",
+      "btn-install-app","btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment",
+      "selection-comment-editor","selection-comment-location","selection-comment-quote",
+      "selection-comment-input","selection-comment-error","btn-selection-comment-save",
+      "btn-selection-comment-cancel","review-comments-tray","review-comments-count",
+      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
+      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add",
+      "btn-voice-download","voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete",
+      "btn-voice-send"
+    ].forEach(id => { elements[id] = makeEl("div", id); });
+    elements["relay-delivery-badge"].hidden = true;
+    elements["relay-gate-badge"].hidden = true;
+    elements["relay-error"].hidden = true;
+    elements["viewer-view"].hidden = true;
+    elements["viewer-view"].inert = true;
+    elements["viewer-view"].setAttribute("aria-hidden", "true");
+
+    const esInstances = [];
+    const autoSession = {
+      session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z",
+      config_options: [], meta: {}, pinned: false, archived: false,
+      project_root: "/tmp/proj", project_slug: "proj", relay_mode: "auto",
+      relay_paused: false, auto_hotfix_rounds: 2, hands_target: { driver: "tmux", tmux_session: "cogntive" }
+    };
+    const otherSession = {
+      session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z",
+      config_options: [], meta: {}, pinned: false, archived: false,
+      project_root: "", project_slug: "", relay_mode: "manual", hands_target: {}
+    };
+    const sessions = [autoSession, otherSession];
+    const sandbox = {
+      console, URL, URLSearchParams, Map, Set, Date, Promise, JSON, encodeURIComponent, TextEncoder,
+      AbortController: class { constructor() { this.signal = {}; } abort() {} },
+      setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
+      requestAnimationFrame: fn => { fn(); return 1; },
+      cancelAnimationFrame() {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      addEventListener() {},
+      navigator: {
+        clipboard: { writeText: () => Promise.resolve() },
+        serviceWorker: { register: () => Promise.resolve({}) },
+      },
+      Notification: function () {},
+      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
+      BrainViewerMarkdown: {
+        renderSafeMarkdown: (c) => String(c || ""),
+        sanitizeHtmlAllowlist: (h) => String(h || ""),
+        detectTextDirection: () => "ltr",
+      },
+      document: {
+        title: "Brain ACP Chat",
+        hidden: true,
+        visibilityState: "hidden",
+        hasFocus() { return false; },
+        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
+        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
+        getElementById: id => elements[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: (tag) => makeEl(tag),
+        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
+        addEventListener() {},
+      },
+      window: null,
+      fetch: (url) => {
+        const path = String(url);
+        if (path === "/api/session") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+        }
+        if (path === "/api/harnesses") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
+        }
+        if (path === "/api/sessions") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
+        }
+        if (path === "/api/logout") {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        }
+        if (path.indexOf("/api/sessions/s2") === 0) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: otherSession, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
+        }
+        if (path.indexOf("/api/sessions/s1") === 0) {
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: autoSession, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
+        }
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+      },
+      EventSource: function EventSource() {
+        this.listeners = {};
+        esInstances.push(this);
+        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
+        this.close = function () {};
+      },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    };
+    sandbox.Notification.permission = "denied";
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    sandbox.window.localStorage = sandbox.localStorage;
+    sandbox.window.addEventListener = sandbox.addEventListener;
+    sandbox.window.matchMedia = sandbox.matchMedia;
+    sandbox.window.Notification = sandbox.Notification;
+    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
+    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
+    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
+
+    const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+    function findByClass(root, cls) {
+      const hits = [];
+      const walk = (node) => {
+        if (!node) return;
+        const names = String(node.className || "").split(/\s+/);
+        if (names.indexOf(cls) >= 0) hits.push(node);
+        (node.children || []).forEach(walk);
+      };
+      walk(root);
+      return hits;
+    }
+    function emitSse(name, data) {
+      const es = esInstances[esInstances.length - 1];
+      assert(es, "sse missing");
+      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
+    }
+
+    (async () => {
+      await flush();
+      // D8 chat state after authenticated boot.
+      assert.strictEqual(elements["login-view"].hidden, true);
+      assert.strictEqual(elements["login-view"].getAttribute("aria-hidden"), "true");
+      assert.strictEqual(elements["login-view"].inert, true);
+      assert.strictEqual(elements["viewer-view"].hidden, false);
+      assert.notStrictEqual(elements["viewer-view"].getAttribute("aria-hidden"), "true");
+      assert.strictEqual(elements["viewer-view"].inert, false);
+
+      // D4 happy: auto session shows is-auto and loop count.
+      assert.strictEqual(elements["relay-project-badge"].classList.contains("is-auto"), true);
+      assert.ok(String(elements["relay-project-badge"].textContent).indexOf("· loop 2/3") >= 0);
+
+      // D4 boundary: pause removes is-auto.
+      emitSse("relay_state", { session_id: "s1", session: Object.assign({}, autoSession, { relay_paused: true, relay_pause_reason: "spin" }) });
+      await flush();
+      assert.strictEqual(elements["relay-project-badge"].classList.contains("is-auto"), false);
+      emitSse("relay_state", { session_id: "s1", session: autoSession });
+      await flush();
+
+      // D2 happy + XSS negative: non-empty gate_label overrides empty classification label.
+      const gateLabel = "Relay delivery failed: <img src=x> tmux pane missing";
+      const reason = "<script>alert(1)</script> tmux pane missing";
+      emitSse("relay_gate", {
+        session_id: "s1",
+        classification: { kind: "HANDS_DISCOVERY", gate_required: false, gate_label: "" },
+        gate_label: gateLabel,
+        reason: reason,
+      });
+      await flush();
+      assert.strictEqual(elements["relay-gate-badge"].hidden, false);
+      assert.strictEqual(elements["relay-gate-badge"].textContent, gateLabel);
+      assert.strictEqual(elements["relay-gate-badge"].innerHTMLWrites, 0);
+      assert.strictEqual(elements["relay-error"].hidden, false);
+      assert.strictEqual(elements["relay-error"].textContent, reason);
+      assert.strictEqual(elements["relay-error"].innerHTMLWrites, 0);
+      const announced = String(elements["bv-a11y-status"].textContent || "");
+      assert.ok(announced.indexOf(gateLabel) >= 0);
+      assert.ok(announced.indexOf(reason) >= 0);
+
+      // D3 happy delivery clears stale gate and error, then shows target and handoff id.
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        tmux_delivered: true,
+        tmux_target: "cogntive:agent",
+        handoff: { handoff_id: "hoff_abc123" },
+        inbox_relpath: "tasks/.relay/inbox/hoff_abc123.xml",
+      });
+      await flush();
+      assert.strictEqual(elements["relay-delivery-badge"].hidden, false);
+      assert.strictEqual(elements["relay-delivery-badge"].textContent, "Delivered · cogntive:agent (hoff_abc123)");
+      assert.strictEqual(elements["relay-delivery-badge"].title, "Delivered · cogntive:agent (hoff_abc123)");
+      assert.strictEqual(elements["relay-error"].hidden, true);
+      assert.strictEqual(elements["relay-gate-badge"].hidden, true);
+
+      // D3 session isolation: switching sessions clears the delivery badge.
+      const s2Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("Two") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "Two"));
+      assert.ok(s2Btn, "second session tab must render");
+      s2Btn.click();
+      await flush();
+      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
+      assert.strictEqual(elements["relay-delivery-badge"].textContent, "");
+
+      // Return to the auto session before the fallback case.
+      const s1Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("One") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "One"));
+      assert.ok(s1Btn, "first session tab must render");
+      s1Btn.click();
+      await flush();
+
+      // D3 fallback keeps the warning and shows the exported handoff id.
+      emitSse("relay_handoff", {
+        session_id: "s1",
+        tmux_delivered: false,
+        tmux_warning: "pane busy",
+        handoff: { handoff_id: "hoff_abc123" },
+        inbox_relpath: "tasks/.relay/inbox/hoff_abc123.xml",
+      });
+      await flush();
+      assert.strictEqual(elements["relay-delivery-badge"].hidden, false);
+      assert.strictEqual(elements["relay-delivery-badge"].textContent, "Exported · hoff_abc123");
+      assert.strictEqual(elements["relay-error"].textContent, "pane busy");
+
+      // D8 logout restores the login tree and hides the workspace.
+      elements["btn-logout"].click();
+      await flush();
+      assert.strictEqual(elements["login-view"].hidden, false);
+      assert.notStrictEqual(elements["login-view"].getAttribute("aria-hidden"), "true");
+      assert.strictEqual(elements["login-view"].inert, false);
+      assert.strictEqual(elements["viewer-view"].hidden, true);
+      assert.strictEqual(elements["viewer-view"].getAttribute("aria-hidden"), "true");
+      assert.strictEqual(elements["viewer-view"].inert, true);
+
+      console.log("BRAIN_RELAY_FEEDBACK_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "BRAIN_RELAY_FEEDBACK_OK" in res.stdout, res.stderr + res.stdout
+

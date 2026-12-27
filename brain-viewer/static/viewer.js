@@ -86,6 +86,7 @@
   var relayStatusBarEl = document.getElementById("relay-status-bar");
   var relayProjectBadgeEl = document.getElementById("relay-project-badge");
   var relayGateBadgeEl = document.getElementById("relay-gate-badge");
+  var relayDeliveryBadgeEl = document.getElementById("relay-delivery-badge");
   var relayPausedBadgeEl = document.getElementById("relay-paused-badge");
   var btnRelayPauseEl = document.getElementById("btn-relay-pause");
   var relayProjectRootEl = document.getElementById("relay-project-root");
@@ -818,6 +819,18 @@
     }
   }
 
+  /**
+   * Show or clear the last Hands delivery badge.
+   * Uses textContent and title only so handoff ids cannot inject HTML.
+   */
+  function setRelayDeliveryBadge(text, title) {
+    if (!relayDeliveryBadgeEl) return;
+    var value = String(text || "");
+    relayDeliveryBadgeEl.textContent = value;
+    relayDeliveryBadgeEl.title = String(title || "");
+    relayDeliveryBadgeEl.hidden = !value;
+  }
+
   /** Show an inline relay error without destroying XML copy actions. */
   function setRelayError(message) {
     if (!relayErrorEl) return;
@@ -842,11 +855,18 @@
     var slug = sess.project_slug || "";
     if (classification !== undefined) activeRelayGate = classification || null;
     var gate = activeRelayGate;
+    var paused = Boolean(sess.relay_paused);
+    var autoRounds = Number(sess.auto_hotfix_rounds || 0);
     if (relayProjectBadgeEl) {
       var label = bound ? ((slug || "project") + " · " + mode) : "Manual · Unbound";
+      // Auto loops stay visible on the project badge until the session pauses.
+      if (bound && mode === "auto" && autoRounds > 0) {
+        label += " · loop " + autoRounds + "/3";
+      }
       relayProjectBadgeEl.textContent = label;
-      relayProjectBadgeEl.classList.remove("is-active", "is-error");
+      relayProjectBadgeEl.classList.remove("is-active", "is-error", "is-auto");
       if (inFlight || relayExportBusy) relayProjectBadgeEl.classList.add("is-active");
+      if (bound && mode === "auto" && !paused) relayProjectBadgeEl.classList.add("is-auto");
     }
     if (relayGateBadgeEl) {
       var gateLabel = gate && gate.gate_required ? String(gate.gate_label || "Action required") : "";
@@ -854,7 +874,6 @@
       relayGateBadgeEl.hidden = !gateLabel;
     }
     // Pause badge and toggle use textContent / aria only so Brain labels cannot inject HTML.
-    var paused = Boolean(sess.relay_paused);
     if (relayPausedBadgeEl) {
       var pauseReason = String(sess.relay_pause_reason || "");
       relayPausedBadgeEl.textContent = pauseReason ? "Paused · " + pauseReason : "Paused";
@@ -1586,7 +1605,11 @@
     setAvailableCommands([]);
     updateMediaCapabilities(null);
     loginViewEl.hidden = false;
+    loginViewEl.inert = false;
+    if (typeof loginViewEl.removeAttribute === "function") loginViewEl.removeAttribute("aria-hidden");
     viewerViewEl.hidden = true;
+    viewerViewEl.inert = true;
+    if (typeof viewerViewEl.setAttribute === "function") viewerViewEl.setAttribute("aria-hidden", "true");
     sessionControlsEl.hidden = true;
     btnLogoutEl.hidden = true;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = true;
@@ -1602,7 +1625,11 @@
   function showChat() {
     authenticated = true;
     loginViewEl.hidden = true;
+    loginViewEl.inert = true;
+    if (typeof loginViewEl.setAttribute === "function") loginViewEl.setAttribute("aria-hidden", "true");
     viewerViewEl.hidden = false;
+    viewerViewEl.inert = false;
+    if (typeof viewerViewEl.removeAttribute === "function") viewerViewEl.removeAttribute("aria-hidden");
     sessionControlsEl.hidden = false;
     btnLogoutEl.hidden = false;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = false;
@@ -3069,6 +3096,7 @@
         []
     );
     renderSessionMeta(data.session.meta);
+    setRelayDeliveryBadge("", "");
     renderRelayStrip(data.session, data.active_gate || null, Boolean(data.in_flight));
     feedEl.replaceChildren();
     clearStreamTimer();
@@ -3426,8 +3454,27 @@
     es.addEventListener("relay_gate", function (evt) {
       var data = safeJsonParse(evt.data);
       if (!data || data.session_id !== activeSessionId) return;
-      renderRelayStrip(activeRelaySession, data.classification || { gate_required: true, gate_label: data.gate_label }, false);
-      if (data.gate_label) announceA11y(String(data.gate_label));
+      // A non-empty gate_label overrides the classification label, including delivery errors.
+      var baseGate = data.classification
+        ? {
+            kind: data.classification.kind,
+            gate_required: data.classification.gate_required,
+            gate_label: data.classification.gate_label,
+          }
+        : { gate_required: true, gate_label: data.gate_label || "" };
+      if (data.gate_label) {
+        baseGate.gate_required = true;
+        baseGate.gate_label = String(data.gate_label);
+      }
+      renderRelayStrip(activeRelaySession, baseGate, false);
+      if (data.reason) setRelayError(String(data.reason));
+      var gateText = baseGate.gate_label ? String(baseGate.gate_label) : "";
+      var reasonText = data.reason ? String(data.reason) : "";
+      var announcement = gateText;
+      if (reasonText && announcement.indexOf(reasonText) < 0) {
+        announcement = announcement ? announcement + " " + reasonText : reasonText;
+      }
+      if (announcement) announceA11y(announcement);
       deliverTurnNotification("relay_gate", data);
     });
     es.addEventListener("relay_state", function (evt) {
@@ -3446,12 +3493,23 @@
     es.addEventListener("relay_handoff", function (evt) {
       var data = safeJsonParse(evt.data);
       if (!data || data.session_id !== activeSessionId) return;
+      var handoffId = data.handoff && data.handoff.handoff_id ? String(data.handoff.handoff_id) : "";
+      var target = data.tmux_target ? String(data.tmux_target) : "";
       if (data.tmux_delivered) {
         setRelayError("");
-        announceA11y("Delivered to tmux");
+        renderRelayStrip(activeRelaySession, null, false);
+        var delivered = "Delivered to tmux";
+        if (target && handoffId) delivered = "Delivered · " + target + " (" + handoffId + ")";
+        else if (handoffId) delivered = "Delivered · " + handoffId;
+        setRelayDeliveryBadge(delivered, delivered);
+        announceA11y(delivered);
         return;
       }
       // Fallback warnings stay inline and never hide the manual XML export controls.
+      if (handoffId) {
+        var exported = "Exported · " + handoffId;
+        setRelayDeliveryBadge(exported, data.inbox_relpath ? String(data.inbox_relpath) : exported);
+      }
       if (data.tmux_warning) {
         setRelayError(String(data.tmux_warning));
         announceA11y(String(data.tmux_warning));
@@ -3510,6 +3568,7 @@
     hidePhrasesMenu();
     closeNotifyPopover();
     activeRelayGate = null;
+    setRelayDeliveryBadge("", "");
     closeRelayPopover();
     clearStreamTimer();
     stopReconnectPoll();

@@ -529,7 +529,17 @@ def _git_repo(root: Path) -> None:
 
 
 def _load_context_server():
-    import importlib
+    """Load mcp-context-server/server.py cleanly even under sibling service venvs."""
+    import importlib.util
+
+    # Sibling venvs (e.g. mcp-brain-bridge/.venv) may lack mcp-context-server's pathspec dep.
+    if importlib.util.find_spec("pathspec") is None:
+        context_lib = REPO_ROOT / "mcp-context-server" / ".venv" / "lib"
+        if context_lib.is_dir():
+            for site_pkg in sorted(context_lib.glob("python*/site-packages")):
+                site_str = str(site_pkg)
+                if site_pkg.is_dir() and site_str not in sys.path:
+                    sys.path.append(site_str)
 
     server_path = REPO_ROOT / "mcp-context-server" / "server.py"
     spec = importlib.util.spec_from_file_location("context_server_friction", server_path)

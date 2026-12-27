@@ -1737,6 +1737,7 @@ a:focus-visible {
 
 .relay-project-badge,
 .relay-gate-badge,
+.relay-delivery-badge,
 .relay-paused-badge {
   background: var(--gd-surface, #141a23);
   border: 1px solid var(--gd-border, #263141);
@@ -1791,6 +1792,24 @@ a:focus-visible {
 
 .relay-gate-badge[hidden] {
   display: none;
+}
+
+.relay-delivery-badge {
+  border-color: var(--gd-success, #34d399);
+  color: var(--gd-success, #34d399);
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relay-delivery-badge[hidden] {
+  display: none;
+}
+
+.relay-project-badge.is-auto {
+  border-color: var(--gd-accent, #5eead4);
+  color: var(--gd-accent, #5eead4);
 }
 
 .relay-popover {

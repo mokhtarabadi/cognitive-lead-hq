@@ -386,3 +386,14 @@ Consequences: Generated harness executor copies inherit the same relay protocol 
 Rollback: Revert the relay bullets, headings, and discovery mode sentence, then rebuild harness bundles.
 
 <!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->
+
+## Authorize inbox-pointer Relay Mode and zero-copy-paste QA review chaining
+
+Date: 2026-12-27
+Status: accepted
+Context: Host relay mode can be active while git-tracked cognitive mode stays `manual` and the Hands shell leaves `COGNITIVE_MODE` unset. The executor still told Hands to call `brain_turn` only when relay mode was already visible locally, so inbox-delivered work stopped for a Manager copy-paste QA handoff.
+Decision: A validated `Execute relay handoff tasks/.relay/inbox/<handoff_id>.xml` pointer authorizes Relay Mode for that handoff. Hands prepends `Handoff-ID:` and chains QA and Code Review through `brain_turn`. Manual Mode fallback happens only when `brain_turn` returns `MODE_LOCKED_MANUAL`. Stop conditions remain `HUMAN_GATE_REQUIRED`, `RELAY_PAUSED`, and `MODE_LOCKED_MANUAL`.
+Consequences: Generated harness executor copies inherit the chaining rule after rebuild. Global harness reinstall stays a post-closure operator step when a handoff forbids host writes.
+Rollback: Revert the inbox-pointer sentences and the chaining rule, then rebuild harness bundles.
+
+<!-- provenance: tasks/in-progress/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md -->
