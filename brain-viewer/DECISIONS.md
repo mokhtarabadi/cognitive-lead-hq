@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-27] ADR-023: Fail-closed clause-aware closure classification and auto-delivery observability
+
+- **Context:** Raw substring checks treated a negated `custom_context_commit_and_clean_task` reminder, or `fail closed` beside `tasks/completed/`, as closure XML. An approved implementation turn then failed the closure provenance gate and auto-delivery skipped silently. Provenance blocks and delivery exceptions also left no warning log and no SSE `reason`.
+- **Decision:** Replace the substring closure test with `_is_closure_task_xml`, which splits clauses, ignores negated mentions, treats double negatives as affirmative, and fails closed on any remaining affirmative closure-tool call or on a non-negated `tasks/completed/` path plus an explicit closed-status directive. Keep `prov_reason` from export provenance, publish it on `relay_gate`, log `relay auto-delivery blocked` or `relay auto-delivery failed` on the `brain_viewer` logger, and publish a delivery-failure `relay_gate` with the error text. Do not log secrets, tokens, cookies, or raw XML.
+- **Consequences:** An approved implementation XML that only forbids the closure tool stays `HANDS_IMPLEMENTATION` and can auto-deliver. Adversarial clause breaks still classify as `HANDS_CLOSURE`. Operators can see why auto-delivery was skipped or failed.
+- **Rollback:** Revert `brain-viewer/gate_classifier.py`, `brain-viewer/server.py`, the new regression tests, and this note.
+
+<!-- provenance: tasks/in-progress/514-fix-closure-xml-classification-and-relay-observability.md -->
+
 ## [2026-12-27] ADR-022: httpx launch dependency and graceful SSE shutdown
 
 - **Context:** `telegram_notifier.py` imports `httpx`, but the user unit and operator launch command omitted that package, so a restart crash-looped on import. Open `/api/events` streams also blocked on a 10-second ping wait, so systemd reached its default stop timeout and SIGKILLed the process before lifespan cleanup.

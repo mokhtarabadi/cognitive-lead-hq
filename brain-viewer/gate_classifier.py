@@ -28,6 +28,83 @@ _PLAN_GATE_RE = re.compile(
 _CLARIFY_RE = re.compile(r"\b(clarification|please\s+clarify|ambiguous)\b", re.IGNORECASE)
 _HOTFIX_RE = re.compile(r"\b(hotfix|postfix)\b", re.IGNORECASE)
 
+# Clause boundaries that end a preceding prohibition inside a single line:
+# semicolons/exclamations/questions, sentence-ending periods (preserving dots inside
+# filenames like tasks/completed/513.md), em/en/double dashes, contrastive pivots,
+# and comma or "and" directly introducing a fresh action verb.
+_CLAUSE_SPLIT_RE = re.compile(
+    r"(?:[;!?]+|\.(?:\s|$)|[—–]|--+"
+    r"|\b(?:but|instead|then|rather|however|except)\b"
+    r"|(?<=,)\s*(?=(?:call|invoke|run|execute|use|trigger|set|mark|move)\b)"
+    r"|\band\s+(?=(?:call|invoke|run|execute|use|trigger|set|mark|move)\b))",
+    re.IGNORECASE,
+)
+
+# Explicit prohibitions that negate a target mention later in the same clause.
+_NEGATION_RE = re.compile(
+    r"\b(?:do\s+not|don't|must\s+not|mustn't|should\s+not|shouldn't"
+    r"|never|cannot|can't|forbid(?:s|den|ding)?|without|no\s+calls?\s+to)\b",
+    re.IGNORECASE,
+)
+
+# Verbs that turn a preceding negation into an affirmative obligation (e.g., "do not forget to call").
+_DOUBLE_NEGATIVE_VERB_RE = re.compile(
+    r"\b(?:forget|fail|omit|skip|neglect|hesitate|delay)\b",
+    re.IGNORECASE,
+)
+
+# Closure tool and explicit completed-plus-closed status markers.
+_CLOSURE_TOOL_RE = re.compile(r"\bcustom_context_commit_and_clean_task\b")
+_TASKS_COMPLETED_RE = re.compile(r"tasks/completed/")
+_CLOSED_STATUS_RE = re.compile(
+    r"(?:\*\*Status:\*\*\s*`?closed`?\b"
+    r"|\bstatus\s*(?:is|to|[:=])\s*['\"`]?closed['\"`]?\b"
+    r"|\bset\s+(?:the\s+)?status\s+(?:to\s+)?['\"`]?closed['\"`]?\b"
+    r"|\bstatus\s+closed\b"
+    r"|\bmark(?:ed|ing)?\s+(?:the\s+)?(?:task\s+)?(?:as\s+)?closed\b)",
+    re.IGNORECASE,
+)
+
+
+def _has_affirmative_occurrence(text: str, pattern: re.Pattern[str]) -> bool:
+    """Return True if at least one match of ``pattern`` in ``text`` is not negated.
+
+    Evaluates line by line and clause by clause so a single non-negated occurrence
+    anywhere in the XML always fails closed (returns True), while explicit
+    prohibitions like "Do NOT call custom_context_commit_and_clean_task" do not
+    trigger a false positive. Double negatives ("do not forget to call ...") stay
+    affirmative.
+    """
+    for raw_line in (text or "").splitlines():
+        for clause in _CLAUSE_SPLIT_RE.split(raw_line):
+            for match in pattern.finditer(clause):
+                prefix = clause[: match.start()]
+                negations = list(_NEGATION_RE.finditer(prefix))
+                # No prohibition before this match means the occurrence is affirmative.
+                if not negations:
+                    return True
+                # A double-negative verb after the final prohibition restores affirmative intent.
+                after_last_neg = prefix[negations[-1].end() :]
+                if _DOUBLE_NEGATIVE_VERB_RE.search(after_last_neg):
+                    return True
+    return False
+
+
+def _is_closure_task_xml(block_xml: str) -> bool:
+    """Return True when a ``hands_implementation_task`` block carries affirmative closure intent.
+
+    Fails closed on any non-negated mention of ``custom_context_commit_and_clean_task``,
+    or when both a non-negated ``tasks/completed/`` path and a non-negated explicit
+    closed-status directive appear in the block.
+    """
+    # An affirmative closure-tool call is sufficient to treat the block as closure.
+    if _has_affirmative_occurrence(block_xml, _CLOSURE_TOOL_RE):
+        return True
+    # Path plus explicit closed status is the second fail-closed closure signal.
+    return _has_affirmative_occurrence(
+        block_xml, _TASKS_COMPLETED_RE
+    ) and _has_affirmative_occurrence(block_xml, _CLOSED_STATUS_RE)
+
 
 def _fence_info(raw_info: str) -> str:
     """Return the first info-string token, lowercased."""
@@ -280,9 +357,8 @@ def classify_assistant_message(content: str) -> dict[str, Any]:
             required_approval = "plan"
             gate_label = "Implementation XML ready"
         elif tag == "hands_implementation_task":
-            is_closure = "custom_context_commit_and_clean_task" in block_xml or (
-                "tasks/completed/" in block_xml and "closed" in block_xml
-            )
+            # Clause-aware closure detection ignores negated tool and path mentions.
+            is_closure = _is_closure_task_xml(block_xml)
             if is_closure:
                 kind = "HANDS_CLOSURE"
                 handoff_kind = "closure"

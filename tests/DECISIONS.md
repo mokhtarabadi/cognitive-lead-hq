@@ -113,3 +113,12 @@
 - **Rollback:** Remove the three regression tests and restore the previous unit, server, and docs launch lines.
 
 <!-- provenance: tasks/in-progress/513-brain-viewer-httpx-unit-and-graceful-sse-shutdown.md -->
+
+## [2026-12-27] ADR-015: Pin closure-negation bypasses and auto-delivery observability
+
+- **Context:** Substring closure classification could treat a negated closure-tool reminder as closure XML, and blocked or failed auto-delivery left no warning log or SSE `reason`.
+- **Decision:** Add `test_gate_classifier_closure_negation_and_adversarial_bypasses` for happy closure, negated implementation, and adversarial bypasses that must stay closure. Add assisted-mode relay tests that require auto-delivery of an approved implementation XML containing only a negated closure reminder, and that require `brain_viewer` warnings plus `relay_gate` `reason` fields when provenance blocks delivery or `deliver` raises.
+- **Consequences:** A regression that restores substring closure matching, drops the approved negated-reminder delivery, or silences auto-delivery failure observability fails offline.
+- **Rollback:** Remove the three regression tests and restore the previous classifier and server behavior.
+
+<!-- provenance: tasks/in-progress/514-fix-closure-xml-classification-and-relay-observability.md -->

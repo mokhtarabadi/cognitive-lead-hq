@@ -8090,3 +8090,62 @@ def test_node_viewer_js_relay_strip_export_and_gate_notifications() -> None:
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
     assert "BRAIN_RELAY_STRIP_OK" in res.stdout, res.stderr + res.stdout
+
+
+def _implementation_xml(body: str) -> str:
+    """Wrap one classifier sample in a line-anchored implementation block."""
+    return (
+        "<hands_implementation_task>\n"
+        f"{body}\n"
+        "</hands_implementation_task>\n"
+    )
+
+
+def test_gate_classifier_closure_negation_and_adversarial_bypasses() -> None:
+    """Happy, boundary, and adversarial closure classification must fail closed."""
+    from gate_classifier import classify_assistant_message
+
+    # Happy: affirmative closure instructions stay closure.
+    happy_closure = (
+        "Call custom_context_commit_and_clean_task with task_file_path='tasks/completed/513.md'",
+        "custom_context_commit_and_clean_task",
+        "git mv tasks/qa/513.md tasks/completed/513.md\nSet **Status:** closed",
+        "Move to tasks/completed/513.md and mark closed",
+    )
+    for body in happy_closure:
+        classified = classify_assistant_message(_implementation_xml(body))
+        assert classified["kind"] == "HANDS_CLOSURE", body
+        assert classified["required_approval"] == "closure", body
+
+    # Boundary: negated tool mentions and fail-closed scans stay implementation.
+    negated = (
+        (
+            "Do NOT call custom_context_qa_transition or custom_context_commit_and_clean_task.",
+            "plan",
+        ),
+        ("Never call custom_context_commit_and_clean_task before approval.", None),
+        ("Without calling custom_context_commit_and_clean_task, update the memory shard.", None),
+        ("Scan tasks/completed/*.md and fail closed on invalid input.", None),
+        ("Do NOT move tasks/qa/513.md to tasks/completed/513.md or mark closed.", None),
+    )
+    for body, approval in negated:
+        classified = classify_assistant_message(_implementation_xml(body))
+        assert classified["kind"] == "HANDS_IMPLEMENTATION", body
+        if approval is not None:
+            assert classified["required_approval"] == approval, body
+
+    # Negative: clause breaks and double negatives must not hide a real closure call.
+    adversarial = (
+        "Do NOT call custom_context_commit_and_clean_task before lint.\n"
+        "Step 3: Call custom_context_commit_and_clean_task.",
+        "Do NOT call custom_context_qa_transition; call custom_context_commit_and_clean_task.",
+        "Do NOT run git commit, instead call custom_context_commit_and_clean_task.",
+        "Do NOT run git commit — call custom_context_commit_and_clean_task.",
+        "Never skip lint, call custom_context_commit_and_clean_task.",
+        "Do not forget to call custom_context_commit_and_clean_task.",
+        "Never run git commit and call custom_context_commit_and_clean_task.",
+        "Do NOT move tasks/qa/513.md. Move tasks/qa/514.md to tasks/completed/514.md and set status: closed.",
+    )
+    for body in adversarial:
+        classified = classify_assistant_message(_implementation_xml(body))
+        assert classified["kind"] == "HANDS_CLOSURE", body

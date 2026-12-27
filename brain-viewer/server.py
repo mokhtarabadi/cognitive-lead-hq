@@ -13,6 +13,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -64,6 +65,8 @@ from relay import (
 from store import ProjectBindingConflictError, ViewerStore
 from telegram_notifier import BotApiTelegramNotifier, TelegramNotifierPort
 from tmux_delivery import SafeTmuxPointerDelivery
+
+logger = logging.getLogger("brain_viewer")
 
 SESSION_COOKIE = "bv_session"
 SESSION_TTL_SECONDS = 12 * 3600
@@ -1176,11 +1179,12 @@ def create_app(
                     kind = str(classification.get("kind") or "")
                     provenance_ok = False
                     approved_by = None
+                    prov_reason: str | None = None
                     # Approved implementation/closure XML is a resolved gate, not a human ping.
                     if kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE") and classification.get(
                         "xml_blocks"
                     ):
-                        provenance_ok, _prov_reason, approved_by = verify_export_provenance(
+                        provenance_ok, prov_reason, approved_by = verify_export_provenance(
                             classification,
                             store.list_messages(sid),
                             str(assistant_msg["message_id"]),
@@ -1208,6 +1212,7 @@ def create_app(
                                 "turn_id": turn_id,
                                 "project_slug": (updated_sess or sess).get("project_slug") or "",
                                 "gate_label": classification.get("gate_label") or "",
+                                "reason": str(prov_reason or ""),
                                 "classification": summary,
                             },
                         )
@@ -1234,11 +1239,21 @@ def create_app(
                             # Reuse the upfront provenance result for implementation/closure.
                             if kind in ("HANDS_IMPLEMENTATION", "HANDS_CLOSURE"):
                                 ok = provenance_ok
+                                skip_reason = prov_reason
                             else:
-                                ok, _reason, approved_by = verify_export_provenance(
+                                ok, skip_reason, approved_by = verify_export_provenance(
                                     classification,
                                     store.list_messages(sid),
                                     str(assistant_msg["message_id"]),
+                                )
+                            # A blocked auto-delivery must be observable without logging XML or secrets.
+                            if not ok:
+                                logger.warning(
+                                    "relay auto-delivery blocked session=%s message=%s kind=%s reason=%s",
+                                    sid,
+                                    assistant_msg["message_id"],
+                                    kind,
+                                    skip_reason or "provenance denied",
                                 )
                             if ok:
                                 xml_text = "\n\n".join(
@@ -1284,8 +1299,27 @@ def create_app(
                                                 "project_slug": live_sess.get("project_slug") or "",
                                             },
                                         )
-                                    except (PermissionError, ValueError, OSError):
+                                    except (PermissionError, ValueError, OSError) as exc:
                                         delivered = None
+                                        delivery_error = str(exc) or exc.__class__.__name__
+                                        logger.warning(
+                                            "relay auto-delivery failed session=%s message=%s kind=%s error=%s",
+                                            sid,
+                                            assistant_msg["message_id"],
+                                            kind,
+                                            delivery_error,
+                                        )
+                                        hub.publish(
+                                            "relay_gate",
+                                            {
+                                                "session_id": sid,
+                                                "turn_id": turn_id,
+                                                "project_slug": live_sess.get("project_slug") or "",
+                                                "gate_label": f"Relay delivery failed: {delivery_error}",
+                                                "reason": delivery_error,
+                                                "classification": summary,
+                                            },
+                                        )
                                     if delivered is not None:
                                         handoff = store.create_relay_handoff(
                                             session_id=sid,

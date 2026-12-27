@@ -1527,3 +1527,190 @@ def test_safe_tmux_pointer_delivery_accepts_cogntive_agent_pane(tmp_path: Path) 
     joined = " ".join(" ".join(call) for call in tmux.calls)
     assert "<hands_implementation_task>" not in joined
     assert IMPL_XML not in joined
+
+
+NEGATED_IMPL_XML = (
+    "<hands_implementation_task>\n"
+    "<execution_phase>Do NOT call custom_context_qa_transition or "
+    "custom_context_commit_and_clean_task.</execution_phase>\n"
+    "</hands_implementation_task>"
+)
+DISCOVERY_XML = (
+    "<hands_discovery_task>\n"
+    "<context_phase>map the relay gate</context_phase>\n"
+    "</hands_discovery_task>"
+)
+
+
+class FailingDelivery:
+    """Delivery port that raises the configured error on every deliver call."""
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+        self.calls = 0
+
+    def deliver(self, *, project_root, handoff_id, xml_text, metadata):
+        self.calls += 1
+        raise self.error
+
+
+def _assisted_relay_app(tmp_path: Path, reply_xml: str, delivery):
+    """Build a logged-in-ready assisted app whose Brain reply is ``reply_xml``."""
+    import test_brain_viewer as viewer_tests
+    from acp_bridge import AcpBridgeManager
+
+    app, _users, _conns, _procs, mods = viewer_tests._make_test_app(tmp_path)
+    users_path = viewer_tests._write_users(tmp_path)
+
+    async def reply_prompt(self, prompt, session_id):
+        import acp.schema as s
+
+        # Line-anchored XML is required for classifier extraction and auto-delivery.
+        await self.client.session_update(
+            session_id,
+            s.AgentMessageChunk(
+                session_update="agent_message_chunk",
+                content=s.TextContentBlock(type="text", text=reply_xml),
+            ),
+        )
+        return s.PromptResponse(stop_reason="end_turn")
+
+    async def connector(_spec, client, _cwd):
+        conn = viewer_tests._FakeAcpConn(client)
+        conn.prompt = reply_prompt.__get__(conn, viewer_tests._FakeAcpConn)
+        from contextlib import AsyncExitStack
+
+        return conn, type("P", (), {"returncode": None})(), AsyncExitStack()
+
+    bridge = AcpBridgeManager(
+        workspace_root=ROOT,
+        publish_fn=lambda *_args, **_kwargs: None,
+        connector=connector,
+    )
+    app = mods["server"].create_app(
+        db_path=tmp_path / "relay-obs.sqlite",
+        users_path=users_path,
+        workspace_root=ROOT,
+        bridge=bridge,
+        delivery_port=delivery,
+        telegram_notifier=FakeNotifier(),
+    )
+    events: list[tuple[str, dict]] = []
+    live_hub = app.state.hub
+    orig_publish = live_hub.publish
+
+    def capture(event_name, payload):
+        events.append((event_name, payload))
+        return orig_publish(event_name, payload)
+
+    live_hub.publish = capture  # type: ignore[method-assign]
+    return app, events
+
+
+def _bind_assisted(client: TestClient, project: Path) -> str:
+    """Create a session and bind it to ``project`` in assisted relay mode."""
+    created = client.post("/api/sessions", json={"harness": "agy", "title": "Obs"})
+    sid = created.json()["session"]["session_id"]
+    bound = client.patch(
+        f"/api/sessions/{sid}",
+        json={
+            "project_root": str(project),
+            "relay_mode": "assisted",
+            "hands_target": {"driver": "inbox", "telegram_ping": False},
+        },
+    )
+    assert bound.status_code == 200, bound.text
+    return sid
+
+
+def test_approved_implementation_with_negated_closure_reminder_auto_delivers(
+    tmp_path: Path,
+) -> None:
+    """An approved implementation that only forbids the closure tool still auto-delivers."""
+    import test_brain_viewer as viewer_tests
+
+    project = _project(tmp_path, "negated-proj")
+    delivery = RecordingDelivery()
+    app, _events = _assisted_relay_app(tmp_path, NEGATED_IMPL_XML, delivery)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_assisted(client, project)
+        prompt = client.post(f"/api/sessions/{sid}/prompt", json={"text": "Approved"})
+        assert prompt.status_code == 202, prompt.text
+        _wait_turn(client, sid, prompt.json()["turn_id"])
+        _wait_calls(delivery.calls, 1)
+        assert len(delivery.calls) == 1
+        messages = client.get(f"/api/sessions/{sid}").json()["messages"]
+        assistant = [msg for msg in messages if msg.get("role") == "assistant"][-1]
+        assert assistant["gate_state"] == "HANDS_IMPLEMENTATION"
+
+
+def test_autodelivery_provenance_block_and_delivery_error_log_warnings_and_emit_reason(
+    tmp_path: Path, caplog
+) -> None:
+    """Blocked provenance and delivery errors must log a warning and emit SSE reason."""
+    import logging
+
+    import test_brain_viewer as viewer_tests
+
+    caplog.set_level(logging.WARNING, logger="brain_viewer")
+
+    # Part A: implementation XML without a prior Manager Approved turn stays blocked.
+    blocked_root = tmp_path / "blocked"
+    blocked_root.mkdir()
+    project = _project(blocked_root, "blocked-proj")
+    delivery = RecordingDelivery()
+    app, events = _assisted_relay_app(blocked_root, IMPL_XML, delivery)
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_assisted(client, project)
+        prompt = client.post(
+            f"/api/sessions/{sid}/prompt", json={"text": "please implement this"}
+        )
+        assert prompt.status_code == 202, prompt.text
+        _wait_turn(client, sid, prompt.json()["turn_id"])
+        time.sleep(0.2)
+        assert delivery.calls == []
+        blocked_logs = [
+            rec.getMessage()
+            for rec in caplog.records
+            if rec.name == "brain_viewer" and rec.levelno == logging.WARNING
+        ]
+        assert any(
+            "relay auto-delivery blocked" in line and sid in line and "Approved" in line
+            for line in blocked_logs
+        ), blocked_logs
+        gate_events = [payload for name, payload in events if name == "relay_gate"]
+        assert gate_events
+        assert str(gate_events[-1].get("reason") or "").strip()
+
+    # Part B: an ungated discovery delivery error must be logged and published.
+    caplog.clear()
+    fail_root = tmp_path / "fail"
+    fail_root.mkdir()
+    project_fail = _project(fail_root, "fail-proj")
+    failing = FailingDelivery(OSError("tmux pane missing"))
+    app_fail, events_fail = _assisted_relay_app(fail_root, DISCOVERY_XML, failing)
+    with TestClient(app_fail, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_assisted(client, project_fail)
+        prompt = client.post(f"/api/sessions/{sid}/prompt", json={"text": "map this"})
+        assert prompt.status_code == 202, prompt.text
+        _wait_turn(client, sid, prompt.json()["turn_id"])
+        deadline = time.time() + 2
+        while time.time() < deadline and failing.calls < 1:
+            time.sleep(0.05)
+        assert failing.calls == 1
+        failed_logs = [
+            rec.getMessage()
+            for rec in caplog.records
+            if rec.name == "brain_viewer" and rec.levelno == logging.WARNING
+        ]
+        assert any(
+            "relay auto-delivery failed" in line and "tmux pane missing" in line
+            for line in failed_logs
+        ), failed_logs
+        fail_gates = [payload for name, payload in events_fail if name == "relay_gate"]
+        assert fail_gates
+        assert fail_gates[-1].get("gate_label") == "Relay delivery failed: tmux pane missing"
+        assert fail_gates[-1].get("reason") == "tmux pane missing"
