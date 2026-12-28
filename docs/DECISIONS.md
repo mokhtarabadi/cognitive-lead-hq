@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-28] ADR-031: Gated T2 deploy commands in Edit Tool Discipline
+
+- **Context:** Edit Tool Discipline required native tools for every file write and kept shell read-only. That rule also blocked documented Path B deploy commands during a Manager-approved global upgrade.
+- **Decision:** Repository source and document edits still use native file tools. During an explicitly Manager-approved T2 global upgrade, documented deploy commands may run on approved global runtime directories while live configs and secrets stay preserved.
+- **Consequences:** Unapproved host writes remain forbidden. An approved Path B upgrade can copy runtime files without treating that deploy as a repository source edit.
+- **Rollback:** Remove the T2 deploy sentence from `docs/conventions.md` and this ADR.
+
 ## [2026-12-27] ADR-030: Voice-dictated Step 0.7 normalization before translation
 
 - **Context:** `conventions.md` already required raw-input validation and English translation, but voice-dictated mixed-language input still lacked an explicit backtracking and technical-token restoration rule.

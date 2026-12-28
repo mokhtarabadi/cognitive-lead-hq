@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Forward Relay `RULE VIOLATION WARNING` halts through `brain_turn`, gate Hands T2 global sync on explicit Manager approval, copy Cursor and Claude brain prompts in the U5 upgrade step, and bump the shipped prompt to `10.0.2`.
 - Codified Relay `execute_handoff` continuation and bumped the shipped prompt to `10.0.1`, isolated `mcp-lint-server` pytest loading from `sys.modules["server"]`, documented the canonical closure command `pytest tests/` in `docs/conventions.md`, and synced Web Shell mobile auto-font comments and docs to 14px portrait and 15px landscape.
 - Fixed retrospective digest windowing in `mcp-context-server/friction_sensor.py`: a short `tasks/completed/` lane now tops up from the newest `tasks/archive/` tasks, moved `tasks/completed/` evidence refs resolve to live archive paths in memory without rewriting `friction-sensors.jsonl`, and changelog hits stay inside the active session window (Task 524).
 - Isolated hybrid-graph `server` and `pathspec` loading, added an ABI-matched `tests/conftest.py` fallback, made the cognitive-mode default guard read the git index, and pinned the canonical `uv run` pytest runner in `AGENTS.md` and `tests/README.md` (Task 522).

@@ -56,7 +56,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "10.0.1"
+    assert shipped == "10.0.2"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -499,7 +499,8 @@ def test_executor_contains_full_dto_mandate():
 
 def test_shipped_prompt_version_is_10_0_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "10.0.1" in prompt
+    assert "10.0.2" in prompt
+    assert "10.0.1" not in prompt
     assert "10.0.0" not in prompt
     assert "9.106.0" not in prompt
 
@@ -829,7 +830,7 @@ def test_unified_brain_turn_topology():
 def test_manual_prompt_courier_and_fenced_xml():
     """The unified prompt is a fenced courier-plus-relay artifact with no MODE tags."""
     shipped = _read(SHIPPED)
-    assert "<system_version>10.0.1</system_version>" in shipped
+    assert "<system_version>10.0.2</system_version>" in shipped
     assert "<!--MODE:" not in shipped
     assert "<!--/MODE:" not in shipped
     assert "Executive Technical Output Contract" in shipped
@@ -1692,7 +1693,7 @@ def test_self_improvement_sensor_and_workspace_body_file_contract():
     fragment_21 = _read(REPO / "prompts" / "fragments" / "21-self_improvement_protocol.md")
     shipped = _read(SHIPPED)
     for text in (fragment_01, shipped):
-        assert "<system_version>10.0.1</system_version>" in text
+        assert "<system_version>10.0.2</system_version>" in text
     for text in (fragment_21, shipped):
         assert "tasks/.sessions/friction-sensors.jsonl" in text
         assert "tasks/.sessions/hq-sensor-exports.jsonl" in text
@@ -1797,7 +1798,7 @@ def _copy_prompt_tree(tmp_path: Path) -> Path:
 def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
     """Unified prompt contract: one artifact, no mode tags, no stage twin.
 
-    Happy: fragment and shipped prompt declare 10.0.1, the shipped prompt
+    Happy: fragment and shipped prompt declare 10.0.2, the shipped prompt
     carries zero MODE tags, and ``--check`` exits 0.
     Boundary: the manual twin, stage manifest, and stage artifacts are gone,
     and Prompt Composer fetches only ``system-prompt.md``.
@@ -1808,8 +1809,8 @@ def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
     """
     fragment = _read(FRAGMENT_01)
     shipped = _read(SHIPPED)
-    assert "<system_version>10.0.1</system_version>" in fragment
-    assert "<system_version>10.0.1</system_version>" in shipped
+    assert "<system_version>10.0.2</system_version>" in fragment
+    assert "<system_version>10.0.2</system_version>" in shipped
     assert "<!--MODE:" not in shipped
     assert "<!--/MODE:" not in shipped
     check = subprocess.run(
@@ -1959,3 +1960,31 @@ def test_mcp_lint_server_tests_do_not_poison_sys_modules_server_and_mobile_font_
     assert "Portrait phones get 14px, landscape phones get 15px." in mobile
     assert "12px in portrait, 14px in landscape" not in docs
     assert "14px in portrait, 15px in landscape" in docs
+
+
+def test_relay_rule_violation_warning_forwards_via_brain_turn_and_t2_global_sync_gated():
+    """Relay rule-violation halts forward to the Brain, and T2 global sync stays gated."""
+    validation_shared = _read(REPO / "prompts" / "shared" / "validation-phase.md")
+    fragment_09 = _read(FRAGMENT_09)
+    fragment_13 = _read(REPO / "prompts" / "fragments" / "13-constraints.md")
+    executor = _read(EXECUTOR)
+    shipped = _read(SHIPPED)
+    conventions = _read(REPO / "docs" / "conventions.md")
+    llm_txt = _read(REPO / "LLM.txt")
+    upgrade_mem = _read(REPO / ".opencode" / "memory" / "workflows" / "global-install-upgrade.md")
+    for text in (validation_shared, fragment_09, executor, shipped):
+        assert "RULE VIOLATION WARNING" in text
+        assert "brain_turn(include_diff=False, context_paths=[])" in text
+    assert "run no bash commands before validation passes" in executor
+    for text in (fragment_13, shipped):
+        assert "Exception (Manager-Approved T2 Global Sync):" in text
+        assert "LLM.txt" in text
+        assert "never restarting session-hosting daemons" in text
+    for text in (conventions, executor):
+        assert "Manager-approved T2 global upgrade" in text
+        assert "uv sync --frozen" in text
+    for text in (llm_txt, upgrade_mem):
+        assert "With explicit Manager T2 approval" in text
+        assert "never mid-`brain_turn`" in text
+    assert "v10.0.2" in upgrade_mem
+    assert "v10.0.0" not in upgrade_mem

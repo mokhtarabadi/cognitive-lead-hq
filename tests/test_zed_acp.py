@@ -964,9 +964,10 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
 
 
 def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
-    """LLM.txt must cite 10.0.1 and document relay token, mode, and drift checks."""
+    """LLM.txt must cite 10.0.2 and document relay token, mode, and drift checks."""
     text = (REPO / "LLM.txt").read_text(encoding="utf-8")
-    assert "10.0.1" in text
+    assert "10.0.2" in text
+    assert "10.0.1" not in text
     assert "10.0.0" not in text
     assert "9.106.0" not in text
     assert "9.105.0" not in text
@@ -979,7 +980,10 @@ def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
 
     upgrade_section = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[1]
     u3_section = upgrade_section.split("### U3.", 1)[1].split("### U4.", 1)[0]
+    u5_section = upgrade_section.split("### U5.", 1)[1].split("### U6.", 1)[0]
     u8_section = upgrade_section.split("### U8.", 1)[1]
     assert "scripts/web-shell-reconnect.js" in u3_section
+    assert 'harnesses/cognitive-lead-cursor/agents/cognitive-brain.md" ~/.cursor/agents/' in u5_section
+    assert 'cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/brain.md" ~/.config/claude-brain/prompts/' in u5_section
     assert "relay_v2.py" in u8_section
     assert "friction_sensor.py" in u8_section

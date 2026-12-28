@@ -170,7 +170,7 @@ Task numbers are provenance for humans, not reasoning material for the model. A 
 
 ## Edit Tool Discipline
 
-File edits use ONLY native file-editing tools (edit for replacements, file-write tools for new files). Using python, shell, heredoc, `sed -i`, or any script to create or modify files is strictly forbidden — scripted edits fail silently (replace-all on non-unique anchors, quoting and encoding mangling) while native tools fail loudly on a non-unique anchor. Shell stays read-only for file content (e.g. grep, cat, diff, ls, git status). Verify every edit with grep/diff.
+File edits use ONLY native file-editing tools (edit for replacements, file-write tools for new files). Using python, shell, heredoc, `sed -i`, or any script to create or modify files is strictly forbidden — scripted edits fail silently (replace-all on non-unique anchors, quoting and encoding mangling) while native tools fail loudly on a non-unique anchor. Shell stays read-only for file content (e.g. grep, cat, diff, ls, git status). Verify every edit with grep/diff. This rule governs repository source and document edits; during an explicitly Manager-approved T2 global upgrade (LLM.txt Path B), documented binary/asset deployment commands (cp, chmod, uv sync --frozen, npm install, agy plugin install, unit sync) are permitted on approved global runtime directories while preserving all live configs/secrets.
 
 ## Full-Suite Closure Test Gate
 

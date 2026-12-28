@@ -6,7 +6,7 @@ tags: [workflows, global-install, harnesses, opencode, antigravity, cursor, grok
 
 Role split: `LLM.txt` Path A handles fresh installs. `LLM.txt` Path B (`## Global Upgrade Workflow (Existing Installs)`) is the step-by-step executable upgrade runbook. `workflows/global-install-upgrade` and `workflows/upstream-upgrade-dep-sync` carry the standing invariants. Command text lives in `LLM.txt`.
 
-The shipped Brain prompt is one unified `system-prompt.md` at `v10.0.0`. Dual prompts and the eight retired stage prompt files are gone.
+The shipped Brain prompt is one unified `system-prompt.md` at `v10.0.2`. Dual prompts and the eight retired stage prompt files are gone.
 
 1. Repo-to-Global Split. Repo `opencode.json` has permissions only. Global `~/.config/opencode/opencode.json` has 8 `type: "remote"` loopback URLs on `8101`-`8103` and `8105`-`8109`. `browser_run_code_unsafe` stays denied.
 
@@ -20,6 +20,6 @@ The shipped Brain prompt is one unified `system-prompt.md` at `v10.0.0`. Dual pr
 
 6. Systemd. 16 units under `services/`, including `mcp-browser`, `acp-*`, `zen-bridge`, `brain-viewer`, `web-shell`, and `code-server`. Sync units, `daemon-reload`, and restart in order. After the restart block, wait `sleep 2` before the `:8081`, `:8108`, and `:8110` health checks. Never restart the self ACP daemon or OpenCode mid-turn. Verify with `diff -rq` and `is-active`.
 
-7. Prompt-only Brain profiles. Sync `~/.config/opencode-brain/`, `~/.config/claude-brain/` (`chmod +x launch-brain.sh`), `~/.config/grok-brain/`, and `~/.grok/agents/cognitive-brain.md`. Never copy `cognitive-brain.md` into `~/.config/opencode/agents/`.
+7. Prompt-only Brain profiles. Sync `~/.config/opencode-brain/`, `~/.config/claude-brain/` (`chmod +x launch-brain.sh`), `~/.config/claude-brain/prompts/brain.md`, `~/.config/grok-brain/`, `~/.grok/agents/cognitive-brain.md`, and `~/.cursor/agents/cognitive-brain.md`. Never copy `cognitive-brain.md` into `~/.config/opencode/agents/`.
 
-Hands boundary: Hands runs repo preflight and read-only drift verification. Host-dir file sync and `mcp-brain.service` / self-ACP restarts execute from the Manager's host shell, never mid-`brain_turn`.
+Hands boundary: by default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; mcp-brain.service, brain-viewer.service, web-shell.service, code-server.service, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell, never mid-`brain_turn`.

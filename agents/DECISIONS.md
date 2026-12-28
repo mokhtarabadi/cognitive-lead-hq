@@ -1,3 +1,12 @@
+## Relay Rule-Violation Forwarding
+
+Date: 2026-12-28
+Status: accepted
+Context: A Relay validation halt printed the rule-violation warning only in the local terminal, so the Brain could not self-correct the handoff.
+Decision: Keep the halt. In Relay Mode, do not execute the violating step, forward the exact warning through `brain_turn(include_diff=False, context_paths=[])`, and follow `hands_action`. Manual Courier Mode still reports the warning to the Manager. An explicitly Manager-approved T2 Path B upgrade may use documented deploy commands on global runtime directories. Repository source edits still require native file tools.
+Consequences: Relay rule violations return to the Brain without a Manager ferry step. Unapproved host writes stay forbidden.
+Rollback: Restore the previous validation and edit-tool wording, then regenerate harness executor copies.
+
 ## Unified Prompt and Relay-Only Executor Contract
 
 Date: 2026-12-27

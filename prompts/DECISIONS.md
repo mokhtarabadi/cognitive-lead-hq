@@ -1,5 +1,12 @@
 # Architectural Decisions: prompts
 
+## [2026-12-28] ADR-009: Relay rule-violation forwarding and gated T2 global sync (`v10.0.2`)
+
+- **Context:** Relay validation halts printed `RULE VIOLATION WARNING` only in the local terminal, so the Brain could not self-correct. Workspace Security and the Hands upgrade boundary also blocked every host-dir sync, including a Manager-approved T2 Path B upgrade. Cursor and Claude brain prompt copies could stay stale because U5 did not copy those files.
+- **Decision:** In Relay Mode, halt the violating step and forward the exact warning through `brain_turn(include_diff=False, context_paths=[])` to the Senior Programmer, then follow `hands_action`. Keep the default outside-workspace ban. Allow Path B host sync only after explicit Manager `Approved` on a T2 plan, without restarting session-hosting daemons mid-turn. Copy the Cursor and Claude brain prompts in U5. Bump the shipped prompt to `10.0.2` and regenerate the harness bundles.
+- **Consequences:** Relay rule violations return to the Brain without a Manager ferry step. An approved T2 plan can authorize documented Path B deploy commands. Unapproved runs stay preflight and read-only. Manual Courier validation still reports the warning to the Manager.
+- **Rollback:** Restore the previous validation, constraint, upgrade, and U5 wording, set the version back to `10.0.1`, and regenerate `system-prompt.md` and the harness bundles.
+
 ## [2026-12-28] ADR-008: Relay execute_handoff continuation (`v10.0.1`)
 
 - **Context:** Relay `brain_turn` returns `hands_action: "execute_handoff"` when executable XML is exported to the inbox, but Hands protocol text named only the idle wait and an unconditional discovery STOP. A later exported pointer could be read as a stop instead of the next handoff.

@@ -952,7 +952,7 @@ rm -rf /tmp/cognitive-lead-hq
 
 ## 9. Customize the Manager Profile
 
-A copy of `system-prompt.md` has been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) and Relay Mode (`relay`, or `COGNITIVE_MODE=relay`) both use that unified prompt. Legacy `automatic` fails closed to `manual`. The current `AGENTS.md` / `<system_version>` `10.0.1` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
+A copy of `system-prompt.md` has been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) and Relay Mode (`relay`, or `COGNITIVE_MODE=relay`) both use that unified prompt. Legacy `automatic` fails closed to `manual`. The current `AGENTS.md` / `<system_version>` `10.0.2` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
 
 **Instruction for AI:** If you are setting this up for a new user, advise them to add a `## Manager Notes` section to their project's `AGENTS.md` with their identity, background, technical skills, and leadership goals. The system prompt handles HOW the AI works; the project's AGENTS.md handles WHO it works for.
 
@@ -1204,7 +1204,7 @@ if [ -d "$HOME/.cursor" ] || command -v agent >/dev/null; then
   cp "$REPO_ROOT"/harnesses/cognitive-lead-cursor/scripts/zac_guard*.py ~/.cursor/hooks/
   chmod +x ~/.cursor/hooks/zac_guard*.py
   cp -a "$REPO_ROOT/harnesses/cognitive-lead-cursor/skills/." ~/.cursor/skills/
-  cp "$REPO_ROOT/harnesses/cognitive-lead-cursor/agents/cognitive-discovery.md" "$REPO_ROOT/harnesses/cognitive-lead-cursor/agents/cognitive-executor.md" ~/.cursor/agents/
+  cp "$REPO_ROOT/harnesses/cognitive-lead-cursor/agents/cognitive-discovery.md" "$REPO_ROOT/harnesses/cognitive-lead-cursor/agents/cognitive-executor.md" "$REPO_ROOT/harnesses/cognitive-lead-cursor/agents/cognitive-brain.md" ~/.cursor/agents/
   cp "$REPO_ROOT/harnesses/cognitive-lead-cursor/rules/cursor-hands.mdc" ~/.cursor/rules/
 fi
 if [ -d "$HOME/.grok" ] || command -v grok >/dev/null; then
@@ -1231,6 +1231,7 @@ fi
 mkdir -p ~/.config/opencode-brain ~/.config/claude-brain/prompts ~/.config/claude-brain/scripts ~/.config/grok-brain/.grok
 cp -a "$REPO_ROOT/harnesses/cognitive-lead-opencode/brain-profile/." ~/.config/opencode-brain/
 cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/system-prompt.md" ~/.config/claude-brain/prompts/
+cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/brain.md" ~/.config/claude-brain/prompts/
 rm -f ~/.config/claude-brain/prompts/system-prompt.manual.md
 cp "$REPO_ROOT/harnesses/cognitive-lead-claude/scripts/launch-brain.sh" ~/.config/claude-brain/scripts/
 chmod +x ~/.config/claude-brain/scripts/launch-brain.sh
@@ -1281,7 +1282,7 @@ fi
 sleep 2
 ```
 
-Wait two seconds after the restart block so U8 health checks do not race unit startup. Hands runs repo preflight and read-only drift verification. Host-dir file sync and `mcp-brain.service` / self-ACP restarts execute from the Manager's host shell, never mid-`brain_turn`.
+Wait two seconds after the restart block so U8 health checks do not race unit startup. By default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; mcp-brain.service, brain-viewer.service, web-shell.service, code-server.service, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell, never mid-`brain_turn`.
 
 Copying a unit file must not replace `~/.config/systemd/user/*.service.d/override.conf`.
 
