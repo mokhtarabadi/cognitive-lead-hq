@@ -1,3 +1,12 @@
+## Strict Manual Mode and Relay Mode Separation
+
+Date: 2026-12-28
+Status: accepted
+Context: `agents/cognitive-executor.md` previously stated that a validated `Execute relay handoff tasks/.relay/inbox/<handoff_id>.xml` pointer authorized Relay Mode even when `.opencode/cognitive-mode.json` was `manual` and `COGNITIVE_MODE` was unset. Combined with a global systemd `COGNITIVE_MODE=relay` override, manual projects could silently execute relay flows.
+Decision: Strictly separate Manual Mode and Relay Mode. Inbox handoff pointers apply only when Relay Mode is explicitly enabled via `.opencode/cognitive-mode.json` (`"mode": "relay"`) or `COGNITIVE_MODE=relay`, and never override `manual` mode. If a pointer arrives while `manual` is active, halt and report `MODE_LOCKED_MANUAL`.
+Consequences: Manual Mode remains airtight across all harnesses and projects. Enabling Relay Mode requires an explicit opt-in in config or environment.
+Rollback: Restore the inbox-pointer override wording in `agents/cognitive-executor.md` and `agents/README.md`, then regenerate harness copies.
+
 ## Relay Rule-Violation Forwarding
 
 Date: 2026-12-28
