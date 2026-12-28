@@ -4,39 +4,75 @@ from pathlib import Path
 import importlib.util
 import sys
 
+import pytest
+
+# Absolute anchors keep this suite independent of the process working directory.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTEXT_SERVER_DIR = REPO_ROOT / "mcp-context-server"
+_CONTEXT_MODULES_CACHE: tuple[object, object] | None = None
+
 
 def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8")
 
 
-def test_comment_extractor_gated_by_extension(tmp_path: Path):
+def test_comment_extractor_gated_by_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch | None = None
+):
+    """Comment symbols stay extension-gated and never leak a MagicMock pathspec.
+
+    Args:
+        tmp_path: Scratch directory for the sample ``.py`` and ``.md`` files.
+        monkeypatch: Pytest patcher. When omitted, a temporary pathspec stub is
+            restored with try/finally so a direct caller cannot leak the mock.
+    """
     import unittest.mock as _mock
 
-    sys.path.insert(0, "mcp-context-server")
-    if "pathspec" not in sys.modules:
-        sys.modules["pathspec"] = _mock.MagicMock()
-        sys.modules["pathspec"].PathSpec = _mock.MagicMock()
-    _spec = importlib.util.spec_from_file_location(
-        "graph", Path("mcp-context-server/graph.py")
-    )
-    GraphMod = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
-    assert _spec and _spec.loader
-    _spec.loader.exec_module(GraphMod)  # type: ignore[union-attr]
-    py_path = tmp_path / "a.py"
-    py_path.write_text("# hello comment\nx = 1\n", encoding="utf-8")
-    syms = GraphMod._extract_graph_symbols(py_path)
-    assert any(t[0].strip() == "hello comment" and t[1] == "comment" for t in syms)
-    b = tmp_path / "b.md"
-    b.write_text("# Heading not comment\n", encoding="utf-8")
-    syms2 = GraphMod._extract_graph_symbols(b)
-    assert not any(
-        len(t) > 2 and "Heading" in t[0] and t[1] == "comment" for t in syms2
-    )
+    srv_dir = str(CONTEXT_SERVER_DIR.resolve())
+    # Append, never insert at 0, so sibling server modules already on sys.path win.
+    if srv_dir not in sys.path:
+        sys.path.append(srv_dir)
+
+    installed_mock = False
+    saved_pathspec = sys.modules.get("pathspec")
+    # Stub pathspec only when this interpreter cannot import the real package.
+    if importlib.util.find_spec("pathspec") is None:
+        mock_pathspec = _mock.MagicMock()
+        mock_pathspec.PathSpec = _mock.MagicMock()
+        if monkeypatch is not None:
+            monkeypatch.setitem(sys.modules, "pathspec", mock_pathspec)
+        else:
+            sys.modules["pathspec"] = mock_pathspec
+            installed_mock = True
+    try:
+        # Unique module name: never register this load as bare ``graph``.
+        _spec = importlib.util.spec_from_file_location(
+            "hybrid_graph_comment_extractor", CONTEXT_SERVER_DIR / "graph.py"
+        )
+        GraphMod = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
+        assert _spec and _spec.loader
+        _spec.loader.exec_module(GraphMod)  # type: ignore[union-attr]
+        py_path = tmp_path / "a.py"
+        py_path.write_text("# hello comment\nx = 1\n", encoding="utf-8")
+        syms = GraphMod._extract_graph_symbols(py_path)
+        assert any(t[0].strip() == "hello comment" and t[1] == "comment" for t in syms)
+        b = tmp_path / "b.md"
+        b.write_text("# Heading not comment\n", encoding="utf-8")
+        syms2 = GraphMod._extract_graph_symbols(b)
+        assert not any(
+            len(t) > 2 and "Heading" in t[0] and t[1] == "comment" for t in syms2
+        )
+    finally:
+        if installed_mock:
+            if saved_pathspec is None:
+                sys.modules.pop("pathspec", None)
+            else:
+                sys.modules["pathspec"] = saved_pathspec
 
 
 def test_vector_max_chunks_cap_exists():
     """Vector must cap at 2000 chunks with stderr log."""
-    vtext = _read(Path("mcp-context-server/vector.py"))
+    vtext = _read(CONTEXT_SERVER_DIR / "vector.py")
     assert "_MAX_CHUNKS_TOTAL = 2000" in vtext
     assert "vector sidecar capped" in vtext
     assert "Sibling docs:" in vtext
@@ -44,7 +80,7 @@ def test_vector_max_chunks_cap_exists():
 
 def test_server_hybrid_uses_cached_model_and_30_cap():
     """Hybrid must cache model, rank top 30 (not 200), and avoid zero-hit arbitrary node sampling (ADR-017)."""
-    stext = _read(Path("mcp-context-server/server.py"))
+    stext = _read(CONTEXT_SERVER_DIR / "server.py")
     assert "_VEC_MODEL = None" in stext
     assert "_get_vec_model" in stext
     assert "cand_nodes = [n for _, n in scored[:30]]" in stext
@@ -54,7 +90,7 @@ def test_server_hybrid_uses_cached_model_and_30_cap():
 
 def test_server_hybrid_import_and_logging():
     """Must try absolute then relative import and log on failure, not silent pass."""
-    stext = _read(Path("mcp-context-server/server.py"))
+    stext = _read(CONTEXT_SERVER_DIR / "server.py")
     assert "from vector import rrf_fuse" in stext
     assert "from .vector import rrf_fuse" in stext
     assert "hybrid vector re-rank unavailable" in stext
@@ -77,14 +113,38 @@ def test_vector_rrf_fuse_is_behavioral():
 
 
 def _load_context_modules():
-    """Import mcp-context-server graph and server modules for behavioral tests."""
-    srv_dir = str(Path("mcp-context-server").resolve())
-    if srv_dir not in sys.path:
-        sys.path.insert(0, srv_dir)
-    import graph as G  # type: ignore[import-not-found]
-    import server as S  # type: ignore[import-not-found]
+    """Load mcp-context-server graph and server under unique names without touching sys.modules['server'].
 
-    return G, S
+    Appends ``mcp-context-server`` to the tail of ``sys.path`` so internal
+    sibling imports (``fsutil``, ``graph``, ``gitops``, lazy ``vector``) resolve
+    without shadowing ``brain-viewer`` or ``mcp-brain-bridge`` at index 0, and
+    loads both modules via ``importlib.util.spec_from_file_location`` under
+    unique names so ``sys.modules['server']`` never collides across suites.
+    """
+    global _CONTEXT_MODULES_CACHE
+    if _CONTEXT_MODULES_CACHE is not None:
+        return _CONTEXT_MODULES_CACHE
+
+    srv_dir = str(CONTEXT_SERVER_DIR.resolve())
+    if srv_dir not in sys.path:
+        sys.path.append(srv_dir)
+
+    graph_spec = importlib.util.spec_from_file_location(
+        "hybrid_graph_context_graph", CONTEXT_SERVER_DIR / "graph.py"
+    )
+    assert graph_spec and graph_spec.loader
+    graph_mod = importlib.util.module_from_spec(graph_spec)
+    graph_spec.loader.exec_module(graph_mod)
+
+    server_spec = importlib.util.spec_from_file_location(
+        "hybrid_graph_context_server", CONTEXT_SERVER_DIR / "server.py"
+    )
+    assert server_spec and server_spec.loader
+    server_mod = importlib.util.module_from_spec(server_spec)
+    server_spec.loader.exec_module(server_mod)
+
+    _CONTEXT_MODULES_CACHE = (graph_mod, server_mod)
+    return _CONTEXT_MODULES_CACHE
 
 
 def test_query_graph_code_symbols_outrank_comment_nodes(tmp_path: Path):
@@ -248,3 +308,86 @@ def test_query_graph_zero_hit_returns_vocab_hints_after_partition(tmp_path: Path
     out = S._render_query_graph_result(env, tmp_path, "in-memory", "zzzzunmatchedtoken")
     assert out.startswith("No nodes matched 'zzzzunmatchedtoken'"), out
     assert "Try build_graph on a wider target." in out
+
+
+def test_load_context_modules_ignores_foreign_sys_modules_server(monkeypatch):
+    """Foreign sys.modules['server'] (e.g. brain-viewer) must never collide with hybrid-graph loading."""
+    import types
+
+    foreign = types.ModuleType("server")
+    foreign.__file__ = "/fake/brain-viewer/server.py"
+    monkeypatch.setitem(sys.modules, "server", foreign)
+    # Drop any cached real modules so this test reloads against the foreign server.
+    monkeypatch.setattr(
+        sys.modules[__name__], "_CONTEXT_MODULES_CACHE", None
+    )
+
+    G, S = _load_context_modules()
+
+    assert Path(S.__file__).resolve() == (
+        Path(__file__).resolve().parent.parent / "mcp-context-server" / "server.py"
+    ).resolve()
+    assert hasattr(S, "_render_query_graph_result")
+    assert hasattr(S, "_get_vec_model")
+    assert hasattr(G, "_build_graph_data")
+    # Loading context modules must leave the foreign sys.modules['server'] untouched.
+    assert sys.modules["server"] is foreign
+
+
+def test_comment_extractor_preserves_real_pathspec_for_gitignore_filter(
+    tmp_path: Path, monkeypatch
+):
+    """Running comment-extractor tests must never replace real pathspec with a MagicMock."""
+    import unittest.mock as _mock
+
+    # Remove cached pathspec if already imported so we reproduce fresh collection order.
+    saved_pathspec = sys.modules.pop("pathspec", None)
+    try:
+        # Step 2 keeps the comment-extractor signature at one argument so RED
+        # fails on a leaked MagicMock rather than a TypeError.
+        test_comment_extractor_gated_by_extension(tmp_path)
+        assert not isinstance(sys.modules.get("pathspec"), _mock.MagicMock)
+        import pathspec  # noqa: PLC0415
+
+        spec = pathspec.PathSpec.from_lines("gitignore", ["*.log"])
+        assert spec.match_file("keep.py") is False
+        assert spec.match_file("debug.log") is True
+    finally:
+        if saved_pathspec is not None and isinstance(
+            sys.modules.get("pathspec"), _mock.MagicMock
+        ):
+            sys.modules["pathspec"] = saved_pathspec
+
+
+def test_conftest_abi_pathspec_fallback_appends_matching_venv_only(
+    tmp_path: Path, monkeypatch
+):
+    """tests/conftest.py must append only an ABI-matching context-server site-packages when pathspec is absent."""
+    conftest_path = Path(__file__).resolve().parent / "conftest.py"
+    assert conftest_path.is_file(), "tests/conftest.py must exist"
+    spec = importlib.util.spec_from_file_location("hq_tests_conftest_check", conftest_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    abi = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    matching = tmp_path / "mcp-context-server" / ".venv" / "lib" / abi / "site-packages"
+    wrong_abi = tmp_path / "mcp-context-server" / ".venv" / "lib" / "python3.99" / "site-packages"
+    matching.mkdir(parents=True)
+    wrong_abi.mkdir(parents=True)
+
+    fake_path = ["/already/here"]
+    monkeypatch.setattr(mod.sys, "path", fake_path)
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: None)
+
+    added = mod._ensure_pathspec_available(repo_root=tmp_path)
+    assert added == matching
+    assert fake_path == ["/already/here", str(matching)]
+    assert str(wrong_abi) not in fake_path
+
+    # When pathspec is already importable, conftest fallback must be a no-op.
+    fake_path_present = ["/already/here"]
+    monkeypatch.setattr(mod.sys, "path", fake_path_present)
+    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: object())
+    assert mod._ensure_pathspec_available(repo_root=tmp_path) is None
+    assert fake_path_present == ["/already/here"]

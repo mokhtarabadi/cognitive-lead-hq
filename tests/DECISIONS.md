@@ -1,5 +1,14 @@
 # Architectural Decisions: tests
 
+## [2026-12-28] ADR-022: Canonical collecting pytest runner, ABI conftest fallback, and hybrid-graph module isolation
+
+- **Context:** Full-suite pytest collided on `sys.modules["server"]` after `brain-viewer` tests, `tests/test_hybrid_graph.py` could leave a `MagicMock` `pathspec`, and `mcp-brain-bridge/.venv` could not collect context-server modules that import `pathspec`. The default-mode test also read the unstaged local `.opencode/cognitive-mode.json`.
+- **Decision:** Load hybrid graph modules under unique `importlib` names, stub `pathspec` only when it is absent and restore it afterward, append an ABI-matched context-server site-packages directory from `tests/conftest.py`, pin one canonical `uv run` pytest command in `AGENTS.md` and `tests/README.md`, and make the default-mode test read `git show :.opencode/cognitive-mode.json`.
+- **Consequences:** The canonical suite fails on a staged or committed `"relay"` default, while an unstaged local relay override no longer fails collection. Foreign `server` modules and missing `pathspec` no longer break hybrid-graph or context-server collection.
+- **Rollback:** Remove `tests/conftest.py`, restore the previous hybrid-graph imports and worktree mode read, and drop the canonical runner lines.
+
+<!-- provenance: tasks/in-progress/522-fix-pytest-interpreter-parity-and-hybrid-graph-isolation.md -->
+
 ## [2026-12-27] ADR-021: Pin CWD-safe assembly, unified prompt loading, and upgrade prune checks
 
 - **Context:** Assembler `--check` failed outside the repo, the ACP bridge still named the retired manual prompt, and `LLM.txt` still described retired Brain API credentials and incomplete upgrade prune checks.

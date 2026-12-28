@@ -22,6 +22,14 @@ Offline-only verification suite for the HQ platform: Brain Bridge relay and fail
 - `test_friction_sensor.py` — Offline friction recording, digest aggregation, Manager-gated export, and fail-soft QA/commit/relay hooks. `_load_context_server()` appends the context-server venv site-packages when `pathspec` is missing from the active test venv.
 - `test_prompt_sync.py` — Also pins inbox-pointer Relay Mode authorization and zero-copy-paste QA/review chaining in the executor and generated harness copies.
 - `golden/` — Golden fixtures for deterministic comparisons.
+- `conftest.py` — Appends an ABI-matched `mcp-context-server/.venv` site-packages directory only when `pathspec` is absent, so targeted `mcp-brain-bridge/.venv` collection succeeds without shadowing the active interpreter.
+- `test_hybrid_graph.py` — Hybrid graph behavior plus unique-module `importlib` loads, so `sys.modules["server"]` never collides with `brain-viewer/server.py` and comment-extractor runs never leak a `MagicMock` `pathspec`.
+
+## Canonical collecting runner
+
+Full `tests/` collection uses this command, identical to `AGENTS.md`:
+
+`rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/ -q`
 
 Retired with the automatic provider path: `test_brain_bridge.py`, `test_brain_responses_alignment.py`, `test_jev_adapter.py`, `test_jev_live.py`, `test_session_lifecycle.py`, `test_loop_guard.py`, and `litellm_double.py`.
 

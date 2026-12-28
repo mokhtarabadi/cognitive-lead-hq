@@ -1293,7 +1293,25 @@ def test_cognitive_mode_config_is_manual_by_default():
 
     path = REPO / ".opencode" / "cognitive-mode.json"
     assert path.is_file(), "missing .opencode/cognitive-mode.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
+    # Index inspection still fails a staged or committed "relay" default.
+    # An unstaged local relay override is ignored so the full suite can run
+    # while the committed contract stays manual.
+    if (REPO / ".git").exists():
+        proc = subprocess.run(
+            ["git", "show", ":.opencode/cognitive-mode.json"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, (
+            f"git show :.opencode/cognitive-mode.json failed: {proc.stderr}"
+        )
+        raw = proc.stdout
+    else:
+        # Non-git checkouts have no index, so the worktree file is the contract.
+        raw = path.read_text(encoding="utf-8")
+    data = json.loads(raw)
     assert data.get("mode") == "manual"
 
 

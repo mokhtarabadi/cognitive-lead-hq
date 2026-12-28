@@ -20,6 +20,8 @@ This repository is the **Single Source of Truth** for the unified multi-harness 
 
 - Run custom context MCP: `mcp-context-server/.venv/bin/python mcp-context-server/server.py`
 - Format Markdown: `npx prettier --write "**/*.md"`
+- Canonical pytest: `rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/ -q`
+- Targeted `mcp-brain-bridge/.venv` runs get an ABI-matched `pathspec` fallback from `tests/conftest.py`.
 
 ## Actionable Guardrails (Do's & Don'ts)
 
