@@ -1757,6 +1757,22 @@ def create_app(
         body = await _read_json_object(request, allow_empty=True)
         if body is None:
             return JSONResponse({"error": "invalid json"}, status_code=400)
+        raw_deliver_tmux = body.get("deliver_tmux")
+        if raw_deliver_tmux is None:
+            # Bearer callers already receive the handoff in the HTTP response.
+            # Default those exports to inbox-only so brain_turn does not paste
+            # a second Hands pointer while it is still waiting.
+            principal_kind = (
+                principal.get("kind", "") if isinstance(principal, dict) else ""
+            )
+            deliver_tmux = principal_kind != "bearer"
+        elif isinstance(raw_deliver_tmux, bool):
+            deliver_tmux = raw_deliver_tmux
+        else:
+            return JSONResponse(
+                {"error": "deliver_tmux must be a boolean"},
+                status_code=400,
+            )
         messages = store.list_messages(sid)
         message_id = str(body.get("message_id") or "").strip()
         target = None
@@ -1780,6 +1796,74 @@ def create_app(
         if not ok:
             return JSONResponse({"error": reason}, status_code=409)
         xml_text = "\n\n".join(block["xml"] for block in classification["xml_blocks"])
+        # Provenance stays ahead of reuse so a blocked message cannot be replayed
+        # just because an earlier handoff row still exists.
+        existing = store.find_relay_handoff_for_message(sid, str(target["message_id"]))
+        existing_inbox_path: Path | None = None
+        if existing and existing.get("inbox_path"):
+            try:
+                candidate = Path(str(existing["inbox_path"])).resolve()
+                inbox_root = (
+                    Path(str(sess["project_root"])).resolve() / "tasks" / ".relay" / "inbox"
+                ).resolve()
+                candidate.relative_to(inbox_root)
+                if candidate.is_file():
+                    existing_inbox_path = candidate
+            except (OSError, ValueError):
+                existing_inbox_path = None
+        if existing is not None and existing_inbox_path is not None:
+            project_root = Path(str(sess["project_root"])).resolve()
+            inbox_relpath = existing_inbox_path.relative_to(project_root).as_posix()
+            trigger_text = f"Execute relay handoff {inbox_relpath}"
+            if not deliver_tmux:
+                return JSONResponse(
+                    {
+                        "ok": True,
+                        "handoff": existing,
+                        "inbox_relpath": inbox_relpath,
+                        "trigger_text": trigger_text,
+                        "delivery_mode": "inbox",
+                        "tmux_delivered": False,
+                        "tmux_target": "",
+                        "tmux_warning": "",
+                        "spawned": False,
+                        "reused": True,
+                    }
+                )
+            # Re-deliver the same handoff id. InboxFileDelivery replaces the
+            # existing 0600 file and does not mint a second hoff_*.xml.
+            try:
+                delivered = await asyncio.to_thread(
+                    delivery.deliver,
+                    project_root=project_root,
+                    handoff_id=str(existing["handoff_id"]),
+                    xml_text=xml_text,
+                    metadata={
+                        "session_id": sid,
+                        "message_id": target["message_id"],
+                        "kind": classification.get("kind"),
+                        "hands_target": sess.get("hands_target") or {},
+                        "project_slug": sess.get("project_slug") or "",
+                    },
+                )
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "handoff": existing,
+                    "inbox_relpath": delivered.get("inbox_relpath") or inbox_relpath,
+                    "trigger_text": delivered.get("trigger_text") or trigger_text,
+                    "delivery_mode": delivered.get("delivery_mode") or "inbox",
+                    "tmux_delivered": bool(delivered.get("tmux_delivered")),
+                    "tmux_target": delivered.get("tmux_target") or "",
+                    "tmux_warning": delivered.get("tmux_warning") or "",
+                    "spawned": bool(delivered.get("spawned")),
+                    "reused": True,
+                }
+            )
         if classification.get("kind") == "HANDS_HOTFIX" and sess.get("relay_mode") == "auto":
             fingerprint = hashlib.sha256(xml_text.encode("utf-8")).hexdigest()[:16]
             loop_res = store.record_hotfix_round(sid, fingerprint)
@@ -1807,6 +1891,11 @@ def create_app(
                     status_code=409,
                 )
         handoff_id = f"hoff_{uuid.uuid4().hex[:12]}"
+        # Inbox-only exports override the session Hands target so SafeTmuxPointerDelivery
+        # writes the 0600 file and skips tmux. Injected test ports still see the call.
+        delivery_target = (
+            {"driver": "inbox"} if not deliver_tmux else (sess.get("hands_target") or {})
+        )
         try:
             delivered = await asyncio.to_thread(
                 delivery.deliver,
@@ -1817,7 +1906,7 @@ def create_app(
                     "session_id": sid,
                     "message_id": target["message_id"],
                     "kind": classification.get("kind"),
-                    "hands_target": sess.get("hands_target") or {},
+                    "hands_target": delivery_target,
                     "project_slug": sess.get("project_slug") or "",
                 },
             )
@@ -1847,6 +1936,7 @@ def create_app(
                 "tmux_target": delivered.get("tmux_target") or "",
                 "tmux_warning": delivered.get("tmux_warning") or "",
                 "spawned": bool(delivered.get("spawned")),
+                "reused": False,
             }
         )
 

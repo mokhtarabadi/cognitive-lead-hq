@@ -19,6 +19,7 @@ and ``parse_brain_output.py`` reuses this module's XML extractor.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
@@ -30,9 +31,9 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 # Shared env loader lives in mcp-common. Prefer the installed package;
 # fall back to the sibling source tree so plain `uv run <path>` and
@@ -119,6 +120,10 @@ except ImportError:
     )
 
 mcp = FastMCP("BrainBridge", host="127.0.0.1", port=8105)
+
+# Streamable HTTP clients can idle out while a relay turn is still running.
+# The async MCP wrapper emits one keepalive at this interval.
+MCP_KEEPALIVE_INTERVAL_S: float = 15.0
 
 # XML blocks the Brain may emit. Hands executes these; everything else
 # is conversation. Kept as plain names (no angle brackets) for the regex.
@@ -1888,8 +1893,7 @@ def _path_candidates(paths: object, project_root: Optional[str] = None) -> list[
     return out
 
 
-@mcp.tool()
-def brain_turn(
+def _brain_turn_impl(
     user_prompt: str,
     task_id: Optional[str] = None,
     system_prompt_path: Optional[str] = None,
@@ -1902,6 +1906,7 @@ def brain_turn(
     stage: Optional[str] = None,
     kanban_path: Optional[str] = None,
     required_tools: Optional[list[str]] = None,
+    _on_progress: Optional[Callable[[int, str], None]] = None,
 ) -> dict[str, Any]:
     """Send one Brain turn.
 
@@ -2026,6 +2031,7 @@ def brain_turn(
             qa_like_fn=_qa_like_prompt,
             persist_fn=persist_brain_turn_output,
             shape_fn=_shape_oversized_result,
+            on_progress=_on_progress,
         )
     retired_note = ""
     if _mode_source == "deprecated:automatic->manual":
@@ -2062,6 +2068,214 @@ def brain_turn(
         "retry_count": 0,
         "prompt_cache_split": None,
     }
+
+
+def brain_turn(
+    user_prompt: str,
+    task_id: Optional[str] = None,
+    system_prompt_path: Optional[str] = None,
+    include_bundle: bool = True,
+    include_diff: bool = False,
+    context_paths: Optional[list[str]] = None,
+    project_root: Optional[str] = None,
+    risk_tier: Optional[str] = None,
+    session_id: Optional[str] = None,
+    stage: Optional[str] = None,
+    kanban_path: Optional[str] = None,
+    required_tools: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Send one Brain turn.
+
+    Args:
+        user_prompt: Built by the Hands from its current machine state
+            (instruction + task file content + prior answers).
+        task_id: The BARE task number (digits only, e.g. "215") — never
+            a slug, never a suffixed variant like "215qa", "215rev",
+            or "215plan". When given, the task file is resolved for the
+            task attach and the diff attach (see ``include_bundle`` /
+            ``include_diff``). Non-numeric input is rejected before
+            anything runs. Omit for one-off turns with no memory.
+        system_prompt_path: Optional override; default is the global
+            install copy of system-prompt.md.
+        include_bundle: When True (default), prepend the small-file
+            context bundle unless the prompt already carries its marker,
+            plus the task file's working content (Goal/Notes/TODOs/AC/
+            evidence/log minus the Factual Git Diff block, with a
+            quoted-paths follow-up) whenever task_id resolves to a file.
+            Pass False for tiny calls. The system prompt is untouched.
+        include_diff: When True, append the task file's changed hunks
+            (Factual Git Diff content, verbatim, capped) whenever
+            task_id resolves to a file that carries a diff block.
+            Stands alone: honored even on lean turns with
+            include_bundle=False (the EMPTY_OUTPUT_RETRY shape) — the
+            old bundle gate silently dropped QA diffs on every lean
+            retry. When True but nothing attaches, a stderr reason
+            says why (unresolvable file vs empty diff block).
+            QA and reviewer turns MUST pass True — the Brain judges
+            the actual changes, never a summary. Fail-safe: when the
+            flag is False but the prompt reads like a QA/reviewer turn
+            ("qa engineer", "code reviewer", "adversarial"), the hunks
+            still auto-attach with a stderr warning.
+        context_paths: Optional workspace file paths to inject server-side
+            (e.g. context/tree/signature reports). Each path resolves
+            under the workspace root with the read suffix allowlist;
+            per-file cap plus total budget apply, problems become explicit
+            unavailable labels. Default off. Small pulls stay inline.
+        project_root: Optional project dir holding ``tasks/``. Its
+            ``tasks/.sessions/`` stores this turn's history (per-project
+            sessions), and its ``tasks/`` lanes resolve the task file
+            for the task attach and the diff attach. An EXPLICIT root
+            must hold ``tasks/`` — otherwise preflight raises instead of
+            silently falling back to the workspace root (that silent
+            substitution failed whole sagas as "unavailable"). When
+            omitted the resolver tries ``BRAIN_PROJECT_ROOT`` /
+            ``BRAIN_WORKSPACE_ROOT`` / cwd walk-up; exhaustion raises
+            with ``project_root=`` as the remedy. One-off turns (no
+            task_id, no session_id) need no root.
+        risk_tier: Optional explicit risk tier for model routing
+            (``T0``/``T1``/``T2`` per ``docs/conventions.md``). Only
+            takes effect when ``BRAIN_RISK_ROUTING_ENABLED`` is set;
+            missing or invalid values fail safe to the current model.
+            Default None (unrouted, today's behavior).
+        session_id: Optional session key (e.g. "cando-828") — the
+            PRIMARY history key (session-first). Pass it alongside
+            ``task_id`` so one thread spans every task in the work
+            session; pass it alone for taskless turns. When omitted, the
+            bridge auto-detects ambient ``OPENCODE_SESSION_ID`` from the
+            environment (explicit wins); with neither explicit nor
+            ambient session id, a lone ``task_id`` falls back to the
+            task-keyed transcript for backward compatibility. Omit both
+            (and unset the env var) for one-off turns with no memory.
+        stage: Optional turn stage, one of plan / implement / qa /
+            review / closure / brainstorm. Unknown stages are rejected so
+            a typo can never run as an unscoped turn.
+        kanban_path: Optional task-file path under
+            ``<project_root>/tasks/`` (e.g. "tasks/qa/257-x.md").
+            Paths escaping the tasks/ lanes are rejected.
+        required_tools: Optional list of tool names the turn's stage
+            requires (e.g. ["default.question"]). Shape is validated
+            before mode dispatch.
+
+    Returns:
+        {"status": "XML_EXTRACTED"|"REPORT", "xml_blocks": [...],
+         "output": <full text>, "model": <model id>}.
+        Hands rule: take ``xml_blocks`` when non-empty, else ``output``.
+        Questions for the admin travel inside ``output`` — relay them to
+        the Manager and feed the answer back as the next ``user_prompt``
+        (with the same ``task_id`` so history continues).
+        ``relay`` forwards the turn to the Brain ACP Chat relay.
+        ``manual`` and retired ``automatic`` return ``MODE_LOCKED_MANUAL``.
+    """
+    # Synchronous callers and unit tests keep the original public function.
+    return _brain_turn_impl(
+        user_prompt,
+        task_id=task_id,
+        system_prompt_path=system_prompt_path,
+        include_bundle=include_bundle,
+        include_diff=include_diff,
+        context_paths=context_paths,
+        project_root=project_root,
+        risk_tier=risk_tier,
+        session_id=session_id,
+        stage=stage,
+        kanban_path=kanban_path,
+        required_tools=required_tools,
+    )
+
+
+async def _emit_mcp_keepalive(
+    ctx: Context,
+    tick: int,
+    stage: str,
+    elapsed_s: int,
+) -> None:
+    """Send one fail-soft MCP Streamable HTTP keepalive during a long relay turn.
+
+    Uses ``ctx.report_progress`` when the client provided a ``progressToken``.
+    When that token is absent, ``report_progress`` returns immediately, so this
+    helper falls back to ``ctx.info`` and keeps the idle stream alive.
+    Transport errors are swallowed so a keepalive failure cannot abort the turn.
+    """
+    message = f"Brain relay turn active ({stage}, {elapsed_s}s)"
+    try:
+        req_ctx = getattr(ctx, "request_context", None)
+        meta = getattr(req_ctx, "meta", None) if req_ctx is not None else None
+        has_token = getattr(meta, "progressToken", None) is not None
+        # The fallback calls ctx.info, so the guard must check for info rather than log.
+        if has_token or not hasattr(ctx, "info"):
+            await ctx.report_progress(progress=float(tick), total=None, message=message)
+        else:
+            # Installed FastMCP Context.info emits a Streamable HTTP log notification.
+            await ctx.info(message)
+    except Exception:
+        # Fail-soft: keepalive transport errors must never abort a running Brain turn.
+        pass
+
+
+@mcp.tool(name="brain_turn", description=brain_turn.__doc__)
+async def _brain_turn_mcp(
+    user_prompt: str,
+    task_id: Optional[str] = None,
+    system_prompt_path: Optional[str] = None,
+    include_bundle: bool = True,
+    include_diff: bool = False,
+    context_paths: Optional[list[str]] = None,
+    project_root: Optional[str] = None,
+    risk_tier: Optional[str] = None,
+    session_id: Optional[str] = None,
+    stage: Optional[str] = None,
+    kanban_path: Optional[str] = None,
+    required_tools: Optional[list[str]] = None,
+    *,
+    ctx: Context,
+) -> dict[str, Any]:
+    """Run ``brain_turn`` off the event loop and emit a keepalive while it waits.
+
+    ``ctx`` is injected by FastMCP and stays hidden from the client input schema.
+    The keepalive task is always cancelled in ``finally`` so a finished or failed
+    turn leaves no pending heartbeat behind.
+    """
+    stage_state = {"stage": "submitting"}
+
+    def _track_stage(_ticks: int, stage_name: str) -> None:
+        """Remember the latest relay wait stage for the keepalive message."""
+        stage_state["stage"] = stage_name
+
+    async def _keepalive_loop() -> None:
+        """Sleep, then emit keepalives until the wrapper cancels this task."""
+        tick = 0
+        started = asyncio.get_running_loop().time()
+        while True:
+            await asyncio.sleep(MCP_KEEPALIVE_INTERVAL_S)
+            tick += 1
+            elapsed_s = max(1, int(asyncio.get_running_loop().time() - started))
+            await _emit_mcp_keepalive(ctx, tick, stage_state["stage"], elapsed_s)
+
+    keepalive_task = asyncio.create_task(_keepalive_loop())
+    try:
+        # The Brain turn is synchronous and may block for many minutes.
+        return await asyncio.to_thread(
+            _brain_turn_impl,
+            user_prompt,
+            task_id=task_id,
+            system_prompt_path=system_prompt_path,
+            include_bundle=include_bundle,
+            include_diff=include_diff,
+            context_paths=context_paths,
+            project_root=project_root,
+            risk_tier=risk_tier,
+            session_id=session_id,
+            stage=stage,
+            kanban_path=kanban_path,
+            required_tools=required_tools,
+            _on_progress=_track_stage,
+        )
+    finally:
+        keepalive_task.cancel()
+        try:
+            await keepalive_task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":

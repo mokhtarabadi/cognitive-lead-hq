@@ -1228,6 +1228,30 @@ class ViewerStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def find_relay_handoff_for_message(
+        self, session_id: str, message_id: str
+    ) -> dict[str, Any] | None:
+        """Return the newest non-failed relay handoff for one session message.
+
+        ``POST /api/sessions/{sid}/relay/export`` uses this lookup so a retry of
+        the same ``(session_id, message_id)`` reuses the existing ``hoff_*.xml``
+        instead of minting a second handoff or incrementing ``auto_hotfix_rounds``
+        again. Rows with ``status = 'failed'`` are ignored so a failed write does
+        not block a clean retry. Returns ``None`` when no matching row exists.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT * FROM relay_handoffs
+                WHERE session_id = ? AND message_id = ? AND status != 'failed'
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT 1
+                """,
+                (session_id, message_id),
+            ).fetchone()
+        # Same dict(row) conversion as get_relay_handoff; no separate row helper exists.
+        return dict(row) if row is not None else None
+
     def ack_relay_handoff(
         self, handoff_id: str, *, status: str, error: str = ""
     ) -> dict[str, Any] | None:

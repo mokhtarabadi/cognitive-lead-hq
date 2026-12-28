@@ -33,6 +33,7 @@ DEFAULT_RELAY_TIMEOUT_S = 900.0
 DEFAULT_RELAY_MAX_PROMPT_CHARS = 400_000
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 SSE_READ_TIMEOUT_CAP_S = 25.0
+SSE_STREAM_POLL_INTERVAL_S = 15.0
 POLL_BACKOFF_INITIAL_S = 0.5
 POLL_BACKOFF_MAX_S = 2.0
 TERMINAL_TURN_STATUSES = frozenset({"done", "cancelled", "error"})
@@ -642,23 +643,52 @@ class RelayV2Client:
         return data, None
 
     def wait_for_turn(
-        self, session_id: str, turn_id: str
+        self,
+        session_id: str,
+        turn_id: str,
+        *,
+        on_progress: Optional[Callable[[int, str], None]] = None,
     ) -> tuple[Optional[dict[str, Any]], Optional[tuple[str, str]]]:
         """Wait for ``turn_id`` to reach a terminal status via SSE + poll fallback.
 
         Eliminates fast-turn races by checking ``GET /turns/{turn_id}`` both
         before opening SSE and immediately upon receiving the first post-subscribe
-        SSE frame (``event: ping``). Any SSE disconnect degrades seamlessly to
-        bounded exponential polling up to ``config.timeout_s``.
+        SSE frame. Continuous ``chunk`` or ``thought`` frames also re-poll every
+        ``SSE_STREAM_POLL_INTERVAL_S`` so a finished turn is not missed when the
+        stream never emits ``ping`` or ``done``. Any SSE disconnect degrades
+        seamlessly to bounded exponential polling up to ``config.timeout_s``.
+        ``on_progress`` is optional and fail-soft: a callback error never aborts
+        the wait.
         """
         deadline = self._monotonic() + self.config.timeout_s
+        progress_ticks = 0
+
+        def _notify_progress(stage: str) -> None:
+            """Record one wait tick and ignore callback failures."""
+            nonlocal progress_ticks
+            progress_ticks += 1
+            if on_progress is None:
+                return
+            try:
+                on_progress(progress_ticks, stage)
+            except Exception:
+                # Progress sinks must not cancel an otherwise healthy Brain wait.
+                pass
+
+        def _turn_is_terminal(snap: Optional[dict[str, Any]]) -> bool:
+            """Return True when the persisted turn status is done, cancelled, or error."""
+            if not snap:
+                return False
+            status = str((snap.get("turn") or {}).get("status") or "")
+            return status in TERMINAL_TURN_STATUSES
 
         # Fast-turn check before opening an SSE stream.
         initial, init_err = self.get_turn(session_id, turn_id)
+        last_poll_at = self._monotonic()
         if init_err is not None:
             if init_err[0] in {"RELAY_AUTH_FAILED", "RELAY_FORBIDDEN", "RELAY_NOT_FOUND"}:
                 return None, init_err
-        elif initial and str((initial.get("turn") or {}).get("status") or "") in TERMINAL_TURN_STATUSES:
+        elif _turn_is_terminal(initial):
             return initial, None
 
         backoff = POLL_BACKOFF_INITIAL_S
@@ -698,19 +728,40 @@ class RelayV2Client:
                             # ping heartbeat so a silent cancel is never missed.
                             if (not checked_post_subscribe) or event_name == "ping":
                                 checked_post_subscribe = True
+                                if event_name == "ping":
+                                    _notify_progress("waiting_ping")
                                 snap, snap_err = self.get_turn(session_id, turn_id)
+                                last_poll_at = self._monotonic()
                                 if snap_err is not None and snap_err[0] in {
                                     "RELAY_AUTH_FAILED",
                                     "RELAY_FORBIDDEN",
                                     "RELAY_NOT_FOUND",
                                 }:
                                     return None, snap_err
-                                if (
-                                    snap
-                                    and str((snap.get("turn") or {}).get("status") or "")
-                                    in TERMINAL_TURN_STATUSES
-                                ):
+                                if _turn_is_terminal(snap):
                                     return snap, None
+                            elif event_name == "status":
+                                _notify_progress("status")
+
+                            # Continuous chunk/thought streams can outlive a finished
+                            # turn without a ping. Re-poll on the stream interval.
+                            if event_name not in {"done", "turn_error"}:
+                                now = self._monotonic()
+                                if (now - last_poll_at) >= SSE_STREAM_POLL_INTERVAL_S:
+                                    last_poll_at = now
+                                    _notify_progress("streaming_poll")
+                                    polled_stream, stream_err = self.get_turn(
+                                        session_id, turn_id
+                                    )
+                                    last_poll_at = self._monotonic()
+                                    if stream_err is not None and stream_err[0] in {
+                                        "RELAY_AUTH_FAILED",
+                                        "RELAY_FORBIDDEN",
+                                        "RELAY_NOT_FOUND",
+                                    }:
+                                        return None, stream_err
+                                    if _turn_is_terminal(polled_stream):
+                                        return polled_stream, None
 
                             if event_name in {"done", "turn_error"}:
                                 try:
@@ -723,14 +774,13 @@ class RelayV2Client:
                 # Mid-stream drop or read timeout falls through to authoritative poll.
                 pass
 
+            _notify_progress("polling")
             polled, poll_err = self.get_turn(session_id, turn_id)
+            last_poll_at = self._monotonic()
             if poll_err is not None:
                 if poll_err[0] in {"RELAY_AUTH_FAILED", "RELAY_FORBIDDEN", "RELAY_NOT_FOUND"}:
                     return None, poll_err
-            elif (
-                polled
-                and str((polled.get("turn") or {}).get("status") or "") in TERMINAL_TURN_STATUSES
-            ):
+            elif _turn_is_terminal(polled):
                 return polled, None
 
             remaining_after = deadline - self._monotonic()
@@ -756,13 +806,26 @@ class RelayV2Client:
         )
 
     def export_handoff(
-        self, session_id: str, message_id: str
+        self,
+        session_id: str,
+        message_id: str,
+        *,
+        deliver_tmux: bool = False,
     ) -> tuple[Optional[dict[str, Any]], Optional[tuple[str, str]]]:
-        """Request server-side provenance verification and inbox export for XML."""
+        """Export a provenanced relay handoff without tmux double-delivery by default.
+
+        Bearer callers already receive the handoff in this HTTP response, so
+        ``deliver_tmux`` defaults to ``False``. The live return shape stays the
+        existing ``(payload, error)`` tuple.
+        """
+        payload = {
+            "message_id": message_id,
+            "deliver_tmux": bool(deliver_tmux),
+        }
         try:
             resp = self._client.post(
                 f"/api/sessions/{session_id}/relay/export",
-                json={"message_id": message_id},
+                json=payload,
                 headers=self._auth_headers(explicit=True),
             )
         except httpx.HTTPError as exc:
@@ -920,6 +983,7 @@ def run_relay_turn(
     monotonic_fn: Callable[[], float] = time.monotonic,
     sleep_fn: Callable[[float], None] = time.sleep,
     gmtime_fn: Callable[..., Any] = time.gmtime,
+    on_progress: Optional[Callable[[int, str], None]] = None,
 ) -> dict[str, Any]:
     """Execute one clean-room brain_turn v2 round-trip over brain-viewer API v2.
 
@@ -1099,7 +1163,9 @@ def run_relay_turn(
         base_relay_meta["turn_id"] = turn_id
         base_relay_meta["user_message_id"] = user_message_id
 
-        turn_data, wait_err = client.wait_for_turn(session_id, turn_id)
+        turn_data, wait_err = client.wait_for_turn(
+            session_id, turn_id, on_progress=on_progress
+        )
         if wait_err is not None or not turn_data:
             code, msg = wait_err or ("RELAY_TIMEOUT", "Turn did not complete")
             if code == "RELAY_TIMEOUT":

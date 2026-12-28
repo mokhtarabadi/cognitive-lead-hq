@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-28] ADR-024: Streaming turn poll and async brain_turn keepalive
+
+- **Context:** A continuous SSE chunk stream could finish a Brain turn without a `ping` or `done` frame, so `wait_for_turn` kept reading until the idle window expired. A long synchronous MCP `brain_turn` could also sit silent past the client idle timeout. Bearer export that also pasted a tmux pointer doubled Hands delivery while the caller was still waiting.
+- **Decision:** Re-poll `GET /turns/{turn_id}` every `SSE_STREAM_POLL_INTERVAL_S` (`15.0`) during non-terminal SSE frames, and post `deliver_tmux=False` from `RelayV2Client.export_handoff`. Keep synchronous `server.brain_turn` unchanged. Register an async FastMCP `brain_turn` wrapper that runs the turn in `asyncio.to_thread` and emits a 15-second fail-soft keepalive, cancelling that task in `finally`.
+- **Consequences:** A finished turn is observed during a chunk-only stream. MCP clients receive progress or log keepalives without a second tool. Sync unit tests still call `server.brain_turn` directly.
+- **Rollback:** Restore the previous wait loop, export payload, and decorated synchronous `brain_turn`.
+
+<!-- provenance: tasks/in-progress/527-fix-relay-double-delivery-and-long-turn-keepalive.md -->
+
 ## [2026-12-27] ADR-023: Retire legacy LiteLLM automatic Brain transport and lock bridge to manual | relay
 
 - **Context:** The surviving runtime is Brain ACP Chat Relay. Keeping the automatic provider transport, JEV routing, JSONL transcripts, and LiteLLM dependency left a second `brain_turn` path after relay cutover.

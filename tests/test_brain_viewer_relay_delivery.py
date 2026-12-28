@@ -752,19 +752,26 @@ def test_server_pause_resume_spin_guard_autodelivery_and_telegram(tmp_path: Path
         assert resumed.status_code == 200, resumed.text
         assert resumed.json()["session"]["relay_paused"] is False
 
-        hotfix = store.append_message(
-            sid, "assistant", HOTFIX_XML, sender="system", gate_state="HANDS_HOTFIX", xml_count=1
-        )
+        # Idempotent export reuses one message, so the auto cap needs distinct
+        # hotfix messages. Three fresh exports stay inside the allowed rounds.
+        hotfix = None
         for _round in range(3):
+            hotfix = store.append_message(
+                sid, "assistant", HOTFIX_XML, sender="system", gate_state="HANDS_HOTFIX", xml_count=1
+            )
             ok = client.post(
                 f"/api/sessions/{sid}/relay/export",
                 json={"message_id": hotfix["message_id"]},
                 headers=bearer,
             )
             assert ok.status_code == 200, ok.text
+        assert hotfix is not None
+        capped = store.append_message(
+            sid, "assistant", HOTFIX_XML, sender="system", gate_state="HANDS_HOTFIX", xml_count=1
+        )
         fourth = client.post(
             f"/api/sessions/{sid}/relay/export",
-            json={"message_id": hotfix["message_id"]},
+            json={"message_id": capped["message_id"]},
             headers=bearer,
         )
         assert fourth.status_code == 409
@@ -1992,3 +1999,214 @@ def test_closure_autodelivers_after_prior_blocked_hands_closure(
             and assistant["message_id"] in rec.getMessage()
         ]
         assert blocked_logs == []
+
+
+def _tmux_relay_export_app(tmp_path: Path, name: str):
+    """Build a bound-ready viewer app whose tmux runner is the in-memory fake."""
+    import test_brain_viewer as viewer_tests
+    from tmux_delivery import SafeTmuxPointerDelivery
+
+    project = _project(tmp_path, name)
+    tmux = FakeTmux()
+    tmux.panes = [_pane(project, session="cog", window="hands")]
+    mods = viewer_tests._load_viewer_modules()
+    users_dir = tmp_path / f"{name}-users"
+    users_dir.mkdir(parents=True, exist_ok=True)
+    users_path = viewer_tests._write_users(users_dir)
+    from acp_bridge import AcpBridgeManager
+    from hub import ViewerHub
+
+    async def fake_connector(_spec, client, _cwd):
+        conn = viewer_tests._FakeAcpConn(client)
+        proc = type("P", (), {"returncode": None})()
+        from contextlib import AsyncExitStack
+
+        return conn, proc, AsyncExitStack()
+
+    hub = ViewerHub()
+    bridge = AcpBridgeManager(workspace_root=ROOT, publish_fn=hub.publish, connector=fake_connector)
+    app = mods["server"].create_app(
+        db_path=tmp_path / f"{name}.sqlite",
+        users_path=users_path,
+        workspace_root=ROOT,
+        bridge=bridge,
+        delivery_port=SafeTmuxPointerDelivery(
+            tmux_runner=tmux, which_fn=lambda _name: "/usr/bin/opencode"
+        ),
+        telegram_notifier=FakeNotifier(),
+    )
+    return app, project, tmux
+
+
+def _bind_tmux_session(client: TestClient, project: Path, *, relay_mode: str = "assisted") -> str:
+    """Create one session bound to ``project`` with a verified tmux Hands target."""
+    created = client.post("/api/sessions", json={"harness": "agy", "title": "Export"})
+    assert created.status_code == 201, created.text
+    sid = created.json()["session"]["session_id"]
+    bound = client.patch(
+        f"/api/sessions/{sid}",
+        json={
+            "project_root": str(project),
+            "relay_mode": relay_mode,
+            "hands_target": {
+                "driver": "tmux",
+                "tmux_session": "cog",
+                "tmux_window": "hands",
+                "hands_cli": "oc-hands",
+                "auto_spawn": False,
+                "telegram_ping": False,
+            },
+        },
+    )
+    assert bound.status_code == 200, bound.text
+    return sid
+
+
+def _mint_relay_bearer(client: TestClient) -> dict[str, str]:
+    """Mint a loopback Bearer token that may call relay export."""
+    token_resp = client.post(
+        "/api/tokens",
+        json={"label": "relay-export", "scopes": ["read", "chat", "relay"]},
+        headers={"X-Requested-With": "brain-viewer"},
+    )
+    assert token_resp.status_code == 201, token_resp.text
+    token = token_resp.json()["token"]
+    return {"Authorization": f"Bearer {token}", "X-Requested-With": "brain-viewer"}
+
+
+def _append_exportable_hotfix(store, sid: str) -> dict:
+    """Store one QA-rejected hotfix assistant message that Bearer export may send."""
+    return store.append_message(
+        sid,
+        "assistant",
+        HOTFIX_XML,
+        sender="system",
+        gate_state="HANDS_HOTFIX",
+        xml_count=1,
+    )
+
+
+def test_export_relay_bearer_defaults_inbox_only_without_tmux_and_rejects_non_bool(
+    tmp_path: Path,
+) -> None:
+    """Bearer export defaults to inbox-only and rejects a non-boolean deliver_tmux."""
+    import test_brain_viewer as viewer_tests
+
+    app, project, tmux = _tmux_relay_export_app(tmp_path, "bearer-inbox")
+    header = {"X-Requested-With": "brain-viewer"}
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_tmux_session(client, project, relay_mode="auto")
+        bearer = _mint_relay_bearer(client)
+        hotfix = _append_exportable_hotfix(app.state.store, sid)
+
+        exported = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={},
+            headers=bearer,
+        )
+        assert exported.status_code == 200, exported.text
+        payload = exported.json()
+        assert payload["delivery_mode"] == "inbox"
+        assert payload["tmux_delivered"] is False
+        assert payload["reused"] is False
+        assert tmux.calls == []
+        inbox = Path(payload["handoff"]["inbox_path"])
+        assert inbox.is_file()
+        assert inbox.stat().st_mode & 0o777 == 0o600
+
+        as_string = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": hotfix["message_id"], "deliver_tmux": "false"},
+            headers=bearer,
+        )
+        assert as_string.status_code == 400, as_string.text
+        as_int = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": hotfix["message_id"], "deliver_tmux": 1},
+            headers=bearer,
+        )
+        assert as_int.status_code == 400, as_int.text
+        _ = header
+
+
+def test_export_relay_cookie_defaults_to_tmux_delivery(tmp_path: Path) -> None:
+    """Cookie export keeps the previous tmux delivery default."""
+    import test_brain_viewer as viewer_tests
+
+    app, project, tmux = _tmux_relay_export_app(tmp_path, "cookie-tmux")
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_tmux_session(client, project, relay_mode="assisted")
+        _append_exportable_hotfix(app.state.store, sid)
+        exported = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert exported.status_code == 200, exported.text
+        payload = exported.json()
+        assert payload["delivery_mode"] == "tmux"
+        assert payload["tmux_delivered"] is True
+        assert payload["reused"] is False
+        paste_calls = [call for call in tmux.calls if call and call[0] == "paste-buffer"]
+        assert len(paste_calls) == 1
+
+
+def test_export_relay_reuses_existing_handoff_without_duplicate_file_or_double_round(
+    tmp_path: Path,
+) -> None:
+    """Repeat export of one hotfix message reuses the handoff and does not recount rounds."""
+    import test_brain_viewer as viewer_tests
+
+    app, project, tmux = _tmux_relay_export_app(tmp_path, "reuse-export")
+    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
+        viewer_tests._login_cookie(client)
+        sid = _bind_tmux_session(client, project, relay_mode="auto")
+        bearer = _mint_relay_bearer(client)
+        hotfix = _append_exportable_hotfix(app.state.store, sid)
+        msg_id = hotfix["message_id"]
+
+        first = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": msg_id},
+            headers=bearer,
+        )
+        assert first.status_code == 200, first.text
+        handoff_id_1 = first.json()["handoff"]["handoff_id"]
+        inbox_path_1 = Path(first.json()["handoff"]["inbox_path"])
+        rounds_1 = client.get(f"/api/sessions/{sid}/relay").json()["auto_hotfix_rounds"]
+        inbox_dir = project / "tasks" / ".relay" / "inbox"
+        hoff_count_1 = len(list(inbox_dir.glob("hoff_*.xml")))
+        assert inbox_path_1.is_file()
+        assert hoff_count_1 == 1
+
+        second = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": msg_id},
+            headers=bearer,
+        )
+        assert second.status_code == 200, second.text
+        second_payload = second.json()
+        assert second_payload["handoff"]["handoff_id"] == handoff_id_1
+        assert second_payload["reused"] is True
+        assert second_payload["delivery_mode"] == "inbox"
+        assert second_payload["tmux_delivered"] is False
+        assert len(list(inbox_dir.glob("hoff_*.xml"))) == 1
+        rounds_2 = client.get(f"/api/sessions/{sid}/relay").json()["auto_hotfix_rounds"]
+        assert rounds_2 == rounds_1
+
+        third = client.post(
+            f"/api/sessions/{sid}/relay/export",
+            json={"message_id": msg_id, "deliver_tmux": True},
+            headers=bearer,
+        )
+        assert third.status_code == 200, third.text
+        third_payload = third.json()
+        assert third_payload["handoff"]["handoff_id"] == handoff_id_1
+        assert third_payload["reused"] is True
+        assert third_payload["tmux_delivered"] is True
+        assert len(list(inbox_dir.glob("hoff_*.xml"))) == 1
+        rounds_3 = client.get(f"/api/sessions/{sid}/relay").json()["auto_hotfix_rounds"]
+        assert rounds_3 == rounds_1
+        assert any(call and call[0] == "paste-buffer" for call in tmux.calls)

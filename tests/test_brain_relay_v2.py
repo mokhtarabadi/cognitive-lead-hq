@@ -1700,3 +1700,265 @@ def test_brain_bridge_server_runs_without_litellm_and_fails_closed_for_automatic
         else:
             assert result["output"] == f"relay:{root}"
             assert result["mode"] == "relay"
+
+
+def test_wait_for_turn_repolls_during_continuous_chunk_stream_without_ping(tmp_path):
+    """Continuous chunk frames must re-poll the turn after the stream poll interval."""
+    clock = _Clock()
+    state = {"polls": 0, "stream_ended": False}
+    progress: list[tuple[int, str]] = []
+
+    class _ChunkStream(httpx.SyncByteStream):
+        def __iter__(self):
+            # Keep the SSE body open with chunk frames only: no ping and no done.
+            while clock.now < 40.0 and state["polls"] < 3:
+                clock.now += 1.0
+                yield b'event: chunk\ndata: {"text":"tok"}\n\n'
+            state["stream_ended"] = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/turns/" in request.url.path:
+            state["polls"] += 1
+            if state["polls"] < 3:
+                return _json_response(200, _turn_payload("running"))
+            # Live terminal status is "done"; the approved case means this completed turn.
+            return _json_response(200, _turn_payload("done", "stream poll finished"))
+        if request.url.path == "/api/events":
+            return httpx.Response(
+                200,
+                stream=_ChunkStream(),
+                headers={"content-type": "text/event-stream"},
+            )
+        return _json_response(500, {"error": "unexpected"})
+
+    transport = httpx.MockTransport(handler)
+    http_client = httpx.Client(transport=transport, base_url="http://127.0.0.1:8110")
+    try:
+        client = relay_v2.RelayV2Client(
+            _config(timeout_s=50.0),
+            http_client=http_client,
+            monotonic_fn=clock.monotonic,
+            sleep_fn=clock.sleep,
+        )
+        turn, err = client.wait_for_turn(
+            "sess_1",
+            "turn_1",
+            on_progress=lambda ticks, stage: progress.append((ticks, stage)),
+        )
+    finally:
+        http_client.close()
+
+    assert err is None, err
+    assert turn is not None
+    assert turn["turn"]["status"] == "done"
+    assert state["stream_ended"] is False
+    assert clock.now >= relay_v2.SSE_STREAM_POLL_INTERVAL_S
+    assert progress
+    _ = tmp_path
+
+
+def test_export_handoff_sends_deliver_tmux_false_and_wait_invokes_progress(tmp_path):
+    """Export posts deliver_tmux false, and a failing progress callback stays fail-soft."""
+    seen: dict[str, dict] = {}
+    polls = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/relay/export"):
+            seen["body"] = json.loads(request.content.decode("utf-8"))
+            return _json_response(
+                200,
+                {
+                    "ok": True,
+                    "handoff": {"handoff_id": "hoff_export"},
+                    "inbox_relpath": "tasks/.relay/inbox/hoff_export.xml",
+                    "trigger_text": "Execute relay handoff tasks/.relay/inbox/hoff_export.xml",
+                },
+            )
+        if "/turns/" in request.url.path:
+            # First poll stays running so the wait reaches a ping and invokes progress.
+            polls["count"] += 1
+            if polls["count"] == 1:
+                return _json_response(200, _turn_payload("running"))
+            return _json_response(200, _turn_payload("done", "finished after progress"))
+        if request.url.path == "/api/events":
+            return httpx.Response(
+                200,
+                text="event: ping\ndata: {}\n\n",
+                headers={"content-type": "text/event-stream"},
+            )
+        return _json_response(500, {"error": "unexpected"})
+
+    transport = httpx.MockTransport(handler)
+    http_client = httpx.Client(transport=transport, base_url="http://127.0.0.1:8110")
+    boom_calls: list[tuple[int, str]] = []
+
+    def _boom(ticks: int, stage: str) -> None:
+        boom_calls.append((ticks, stage))
+        raise RuntimeError("progress sink failed")
+
+    try:
+        client = relay_v2.RelayV2Client(_config(), http_client=http_client)
+        exported, export_err = client.export_handoff("sess_1", "msg_9")
+        turn, wait_err = client.wait_for_turn("sess_1", "turn_1", on_progress=_boom)
+    finally:
+        http_client.close()
+
+    assert export_err is None, export_err
+    assert exported is not None and exported["ok"] is True
+    assert seen["body"]["message_id"] == "msg_9"
+    assert seen["body"]["deliver_tmux"] is False
+    assert wait_err is None, wait_err
+    assert turn is not None
+    assert turn["turn"]["status"] == "done"
+    assert len(boom_calls) >= 1
+    _ = tmp_path
+
+
+def test_brain_turn_mcp_async_keepalive_preserves_sync_and_cleans_up_on_error(monkeypatch):
+    """Async MCP brain_turn keeps the sync function and always cancels its keepalive task."""
+    import asyncio
+    import inspect
+    from types import SimpleNamespace
+
+    assert inspect.iscoroutinefunction(bridge.brain_turn) is False
+    tool = bridge.mcp._tool_manager.get_tool("brain_turn")
+    assert tool is not None
+    assert tool.is_async is True
+    properties = (tool.parameters or {}).get("properties") or {}
+    assert "ctx" not in properties
+    assert tool.description == bridge.brain_turn.__doc__
+    assert "BARE task number" in (tool.description or "")
+
+    class _FakeContext:
+        """Minimal FastMCP Context stand-in that records keepalive notifications."""
+
+        def __init__(self, *, fail: bool = False) -> None:
+            self.fail = fail
+            self.calls: list[tuple] = []
+            self.request_context = SimpleNamespace(meta=None)
+
+        async def report_progress(self, progress, total=None, message=None):
+            self.calls.append(("progress", progress, message))
+            if self.fail:
+                raise RuntimeError("disconnected")
+
+        async def log(self, level, message, *, logger_name=None):
+            self.calls.append(("log", level, message, logger_name))
+            if self.fail:
+                raise RuntimeError("disconnected")
+
+        async def info(self, message, **_extra):
+            self.calls.append(("info", message))
+            if self.fail:
+                raise RuntimeError("disconnected")
+
+    monkeypatch.setattr(bridge, "MCP_KEEPALIVE_INTERVAL_S", 0.02)
+
+    def _slow_ok(*_args, **_kwargs):
+        time.sleep(0.07)
+        return "ok"
+
+    monkeypatch.setattr(bridge, "_brain_turn_impl", _slow_ok)
+    ok_ctx = _FakeContext()
+
+    async def _invoke_ok():
+        result = await tool.fn(
+            "keepalive",
+            include_bundle=False,
+            ctx=ok_ctx,
+        )
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not asyncio.current_task() and not task.done()
+        ]
+        return result, pending
+
+    ok_result, ok_pending = asyncio.run(_invoke_ok())
+    assert ok_result == "ok"
+    assert len(ok_ctx.calls) >= 2
+    assert all(call[0] == "info" for call in ok_ctx.calls)
+    assert ok_pending == []
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bridge, "_brain_turn_impl", _boom)
+    fail_ctx = _FakeContext(fail=True)
+
+    async def _invoke_boom():
+        with pytest.raises(RuntimeError, match="boom"):
+            await tool.fn("keepalive-error", include_bundle=False, ctx=fail_ctx)
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not asyncio.current_task() and not task.done()
+        ]
+        return pending
+
+    boom_pending = asyncio.run(_invoke_boom())
+    assert boom_pending == []
+
+    monkeypatch.setattr(bridge, "_brain_turn_impl", _slow_ok)
+    soft_ctx = _FakeContext(fail=True)
+
+    async def _invoke_soft():
+        result = await tool.fn("keepalive-soft", include_bundle=False, ctx=soft_ctx)
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not asyncio.current_task() and not task.done()
+        ]
+        return result, pending
+
+    soft_result, soft_pending = asyncio.run(_invoke_soft())
+    assert soft_result == "ok"
+    assert soft_pending == []
+
+    token_ctx = _FakeContext()
+    token_ctx.request_context = SimpleNamespace(meta=SimpleNamespace(progressToken="tok-1"))
+
+    async def _invoke_token():
+        result = await tool.fn("keepalive-token", include_bundle=False, ctx=token_ctx)
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not asyncio.current_task() and not task.done()
+        ]
+        return result, pending
+
+    token_result, token_pending = asyncio.run(_invoke_token())
+    assert token_result == "ok"
+    assert len(token_ctx.calls) >= 2
+    assert all(call[0] == "progress" for call in token_ctx.calls)
+    assert token_pending == []
+
+    class _InfoOnlyContext:
+        """Keepalive stand-in with info and report_progress, but no log method."""
+
+        def __init__(self) -> None:
+            self.calls: list[tuple] = []
+            self.request_context = SimpleNamespace(meta=None)
+
+        async def report_progress(self, progress, total=None, message=None):
+            self.calls.append(("progress", progress, message))
+
+        async def info(self, message, **_extra):
+            self.calls.append(("info", message))
+
+    info_ctx = _InfoOnlyContext()
+
+    async def _invoke_info_only():
+        result = await tool.fn("keepalive-info", include_bundle=False, ctx=info_ctx)
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not asyncio.current_task() and not task.done()
+        ]
+        return result, pending
+
+    info_result, info_pending = asyncio.run(_invoke_info_only())
+    assert info_result == "ok"
+    assert len(info_ctx.calls) >= 2
+    assert all(call[0] == "info" for call in info_ctx.calls)
+    assert info_pending == []

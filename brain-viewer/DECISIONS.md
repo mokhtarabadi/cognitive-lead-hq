@@ -1,5 +1,14 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-28] ADR-027: Bearer inbox-only relay export and idempotent handoff reuse
+
+- **Context:** Bearer `/relay/export` always delivered through the session Hands target, so a waiting `brain_turn` could paste a second Hands pointer. A retry of the same assistant message also minted a new `hoff_*.xml` and incremented `auto_hotfix_rounds` again.
+- **Decision:** Optional boolean `deliver_tmux` defaults to `False` for Bearer callers and `True` otherwise. A non-boolean value returns HTTP `400`. After provenance succeeds, export reuses the newest non-failed handoff for that `(session_id, message_id)` when its inbox file still exists, returns `reused: true`, and skips a second hotfix-round increment. Inbox-only reuse returns `delivery_mode="inbox"`. An explicit `deliver_tmux=true` re-delivers the same handoff id.
+- **Consequences:** The relay client can export without a second tmux paste. Auto-loop tests must use distinct hotfix messages, because repeating one message no longer burns the round cap. Cookie UI export still defaults to tmux delivery.
+- **Rollback:** Remove `find_relay_handoff_for_message` and restore the previous always-deliver export path.
+
+<!-- provenance: tasks/in-progress/527-fix-relay-double-delivery-and-long-turn-keepalive.md -->
+
 ## [2026-12-27] ADR-026: Split blocked closure XML from the authorized closure boundary
 
 - **Context:** `verify_export_provenance` treated every preceding `HANDS_CLOSURE` as a task boundary. A premature closure export that returned `409` then hid the active `PO_REVIEW_PENDING`, so a later Manager `Approved for closure` could not unlock the legitimate closure XML.
