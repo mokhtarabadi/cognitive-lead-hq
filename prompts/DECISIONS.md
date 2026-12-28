@@ -1,5 +1,12 @@
 # Architectural Decisions: prompts
 
+## [2026-12-28] ADR-008: Relay execute_handoff continuation (`v10.0.1`)
+
+- **Context:** Relay `brain_turn` returns `hands_action: "execute_handoff"` when executable XML is exported to the inbox, but Hands protocol text named only the idle wait and an unconditional discovery STOP. A later exported pointer could be read as a stop instead of the next handoff.
+- **Decision:** Document that Hands executes a validated inbox pointer immediately when `hands_action` is `execute_handoff`, and idles only on `idle`, `idle_wait_for_brain_chat`, or the fail-closed relay codes. Bump the shipped prompt to `10.0.1` and regenerate the harness bundles.
+- **Consequences:** Discovery and Step 9 turns continue from the returned `hands_action` without a Manager ferry step. Manual Courier discovery still returns only the report path.
+- **Rollback:** Restore the previous fragment and executor wording, set the version back to `10.0.0`, and regenerate `system-prompt.md` and the harness bundles.
+
 ## [2026-12-27] ADR-007: One canonical system prompt (`v10.0.0`)
 
 - **Context:** Dual-mode assembly kept `system-prompt.md` and `system-prompt.manual.md` in sync by filtering mode blocks. That split drifted from the live `manual | relay` topology and left stage artifacts in the release set.

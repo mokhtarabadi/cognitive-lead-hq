@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-lint-server
 
+## [2026-12-28] ADR-008: Lint tests load the server under a private module name
+
+- **Context:** `mcp-lint-server/tests/test_deleted_skill_refs.py` inserted the lint directory on `sys.path` and imported `server`. Repo-root pytest collected that module before `tests/`, so `sys.modules["server"]` cached the lint server and brain tests lost `extract_task_diff`.
+- **Decision:** Load `mcp-lint-server/server.py` with `importlib.util.spec_from_file_location("mcp_lint_server_under_test", ...)` and never bind `sys.modules["server"]` or insert the lint directory onto `sys.path`.
+- **Consequences:** Bare `pytest -q` from the repository root can collect both `mcp-lint-server/tests` and `tests/` without module shadowing. The canonical closure gate remains `pytest tests/`.
+- **Rollback:** Restore the previous `sys.path` insert and `from server import` lines in the lint regression module.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

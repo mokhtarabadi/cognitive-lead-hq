@@ -17,11 +17,11 @@
 </execution_phase>
 
   <summary_phase>
-    HANDS INSTRUCTION: Once the report is generated, STOP. Do not implement anything.
+    HANDS INSTRUCTION: Once the report is generated, do not implement anything from this discovery task.
     Compile all discovery context (notes, directory tree, graph analysis, signatures, and source slices) into ONE single report file under `context-reports/` using `custom_context.read_source_files`. Do NOT create separate tree, graph, or signature report files, and do NOT print findings prose or a `Context-Paths` manifest in chat.
     Manual Courier Mode: reply to the Manager with ONLY one line naming that single file path:
     ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``
-    Relay Mode: feed that report path through `brain_turn(context_paths=[...])`. The Manager never ferries context.
+    Relay Mode: feed that report path through `brain_turn(context_paths=[...])`. The Manager never ferries context. Follow the returned relay["hands_action"]: if execute_handoff, execute the exported inbox pointer immediately; if idle or idle_wait_for_brain_chat, stop and wait for Brain ACP Chat.
 </summary_phase>
 </hands_discovery_task>
 ```
@@ -105,7 +105,7 @@
 
   <summary_phase>
     HANDS INSTRUCTION:
-    1. If you HALTED after discovery (architecture mismatch): STOP. Do not implement anything. Manual Courier Mode outputs ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary), then outputs exactly: "Discovery complete but architecture mismatch detected. Context report ready for the external Brain." Relay Mode feeds that report through `brain_turn(context_paths=[...])` and outputs exactly: "Discovery complete but architecture mismatch detected. Revised-plan `brain_turn` chained with the discovery report."
+    1. If you HALTED after discovery (architecture mismatch): Do not implement anything from this task. Manual Courier Mode outputs ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary), then outputs exactly: "Discovery complete but architecture mismatch detected. Context report ready for the external Brain." Relay Mode feeds that report through `brain_turn(context_paths=[...])` and outputs exactly: "Discovery complete but architecture mismatch detected. Revised-plan `brain_turn` chained with the discovery report." After that `brain_turn` returns, follow relay["hands_action"]: execute_handoff executes the exported pointer immediately; idle or idle_wait_for_brain_chat stops and waits for Brain ACP Chat.
     2. If implementation completed successfully: Follow the standard finalization sequence — before calling `lint_task_file`, review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why. Then call the `lint_task_file` MCP tool (from the `lint` server) on the active task file. If lint fails, fix the structural issues before proceeding.
      2b. Parallel check: inspect `git diff --cached --name-only` (read-only). If files outside your task are staged, call `custom_context_unstage_files` with exactly those files first — never stage or carry another task's files.
      3. Execute the atomic QA transition:

@@ -56,7 +56,7 @@ def test_shipped_version_is_expected_minor_bump():
     shipped = re.search(
         r"<system_version>(.*?)</system_version>", _read(SHIPPED)
     ).group(1)
-    assert shipped == "10.0.0"
+    assert shipped == "10.0.1"
 
 
 def test_shipped_prompt_documents_context_path_line_ranges():
@@ -499,7 +499,8 @@ def test_executor_contains_full_dto_mandate():
 
 def test_shipped_prompt_version_is_10_0_0():
     prompt = _read_shipped_prompt_for_approval_contract()
-    assert "10.0.0" in prompt
+    assert "10.0.1" in prompt
+    assert "10.0.0" not in prompt
     assert "9.106.0" not in prompt
 
 
@@ -828,7 +829,7 @@ def test_unified_brain_turn_topology():
 def test_manual_prompt_courier_and_fenced_xml():
     """The unified prompt is a fenced courier-plus-relay artifact with no MODE tags."""
     shipped = _read(SHIPPED)
-    assert "<system_version>10.0.0</system_version>" in shipped
+    assert "<system_version>10.0.1</system_version>" in shipped
     assert "<!--MODE:" not in shipped
     assert "<!--/MODE:" not in shipped
     assert "Executive Technical Output Contract" in shipped
@@ -1691,7 +1692,7 @@ def test_self_improvement_sensor_and_workspace_body_file_contract():
     fragment_21 = _read(REPO / "prompts" / "fragments" / "21-self_improvement_protocol.md")
     shipped = _read(SHIPPED)
     for text in (fragment_01, shipped):
-        assert "<system_version>10.0.0</system_version>" in text
+        assert "<system_version>10.0.1</system_version>" in text
     for text in (fragment_21, shipped):
         assert "tasks/.sessions/friction-sensors.jsonl" in text
         assert "tasks/.sessions/hq-sensor-exports.jsonl" in text
@@ -1796,7 +1797,7 @@ def _copy_prompt_tree(tmp_path: Path) -> Path:
 def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
     """Unified prompt contract: one artifact, no mode tags, no stage twin.
 
-    Happy: fragment and shipped prompt declare 10.0.0, the shipped prompt
+    Happy: fragment and shipped prompt declare 10.0.1, the shipped prompt
     carries zero MODE tags, and ``--check`` exits 0.
     Boundary: the manual twin, stage manifest, and stage artifacts are gone,
     and Prompt Composer fetches only ``system-prompt.md``.
@@ -1807,8 +1808,8 @@ def test_unified_system_prompt_retires_dual_mode_and_stages(tmp_path):
     """
     fragment = _read(FRAGMENT_01)
     shipped = _read(SHIPPED)
-    assert "<system_version>10.0.0</system_version>" in fragment
-    assert "<system_version>10.0.0</system_version>" in shipped
+    assert "<system_version>10.0.1</system_version>" in fragment
+    assert "<system_version>10.0.1</system_version>" in shipped
     assert "<!--MODE:" not in shipped
     assert "<!--/MODE:" not in shipped
     check = subprocess.run(
@@ -1890,3 +1891,71 @@ def test_assembler_check_runs_from_outside_repo_cwd(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "check: system-prompt.md is current" in result.stdout
     assert assemble_system_prompt.REPO_ROOT == REPO
+
+
+def test_relay_execute_handoff_continuation_and_closure_gate_documented():
+    """Relay continuation and the canonical closure pytest gate must be documented.
+
+    Happy: executor, both Hands fragments, and the assembled prompt name
+    ``execute_handoff``. The discovery fragment no longer orders an
+    unconditional stop before the Relay ``brain_turn``. Conventions name
+    the full ``uv run`` closure command, and the global workflow fragment
+    does not hardcode the repository-specific pytest invocation.
+    """
+    executor = _read(EXECUTOR)
+    fragment_09 = _read(FRAGMENT_09)
+    fragment_11 = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
+    shipped = _read(SHIPPED)
+    conventions = _read(REPO / "docs" / "conventions.md")
+    for text in (executor, fragment_09, fragment_11, shipped):
+        assert "execute_handoff" in text
+    assert "Once the report is generated, STOP." not in fragment_09
+    assert "architecture mismatch): STOP." not in fragment_09
+    assert "python -m pytest tests/ -q" not in fragment_11
+    assert "python -m pytest tests/ -q" not in shipped
+    assert (
+        "rtk test uv run --offline --project mcp-context-server --with pytest "
+        "--with agent-client-protocol==0.12.1 python -m pytest tests/ -q"
+    ) in conventions
+
+
+def test_mcp_lint_server_tests_do_not_poison_sys_modules_server_and_mobile_font_docs_match():
+    """Lint tests must not shadow ``server``, and mobile font docs must match code.
+
+    Happy: a fresh interpreter can import the lint regression module without
+    placing ``server`` in ``sys.modules`` or the lint directory on ``sys.path``.
+    Boundary: invoking the archive-path lint case still leaves the lint server
+    registered only as ``mcp_lint_server_under_test``.
+    Boundary: the mobile helper comment and the phone docs state the live
+    14px portrait and 15px landscape defaults, not the stale 12px/14px pair.
+    """
+    lint_test = REPO / "mcp-lint-server" / "tests" / "test_deleted_skill_refs.py"
+    lint_dir = REPO / "mcp-lint-server"
+    probe = (
+        "import importlib.util, sys, tempfile\n"
+        "from pathlib import Path\n"
+        f"path = Path({str(lint_test)!r})\n"
+        "spec = importlib.util.spec_from_file_location('lint_deleted_skill_refs_probe', path)\n"
+        "mod = importlib.util.module_from_spec(spec)\n"
+        "sys.modules[spec.name] = mod\n"
+        "spec.loader.exec_module(mod)\n"
+        "with tempfile.TemporaryDirectory() as tmp_dir:\n"
+        "    mod.test_archive_path_excluded_for_deleted_skill(Path(tmp_dir))\n"
+        "assert 'server' not in sys.modules\n"
+        "assert 'mcp_lint_server_under_test' in sys.modules\n"
+        f"assert {str(lint_dir)!r} not in sys.path\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    mobile = _read(REPO / "scripts" / "web-shell-mobile.js")
+    docs = _read(REPO / "docs" / "web-shell.md")
+    assert "Portrait phones get 12px" not in mobile
+    assert "Portrait phones get 14px, landscape phones get 15px." in mobile
+    assert "12px in portrait, 14px in landscape" not in docs
+    assert "14px in portrait, 15px in landscape" in docs

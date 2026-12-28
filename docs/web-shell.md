@@ -127,7 +127,7 @@ page exactly as before: no wrapper, no toolbar, no resize.
 
 On a phone it provides:
 
-- Auto font size: 12px in portrait, 14px in landscape (short side
+- Auto font size: 14px in portrait, 15px in landscape (short side
   up to 520px), applied through `window.term` and refit on rotation
   or virtual-keyboard resize. Tablets keep `WEB_SHELL_FONT_SIZE`.
 - A bottom touch toolbar with 44px targets and safe-area padding:

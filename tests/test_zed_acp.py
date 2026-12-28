@@ -964,9 +964,10 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
 
 
 def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
-    """LLM.txt must cite 10.0.0 and document relay token, mode, and drift checks."""
+    """LLM.txt must cite 10.0.1 and document relay token, mode, and drift checks."""
     text = (REPO / "LLM.txt").read_text(encoding="utf-8")
-    assert "10.0.0" in text
+    assert "10.0.1" in text
+    assert "10.0.0" not in text
     assert "9.106.0" not in text
     assert "9.105.0" not in text
     assert "9.104.2" not in text

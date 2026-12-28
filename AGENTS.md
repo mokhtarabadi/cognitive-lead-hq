@@ -14,7 +14,7 @@ This file acts as the primary router. You MUST load and read the following docum
 
 ## Project Overview
 
-This repository is the **Single Source of Truth** for the unified multi-harness Cognitive Lead AI platform — generating one canonical `system-prompt.md` (`v10.0.0`) and 8 `harnesses/` CLI bundles from `prompts/`, `agents/`, and `skill-templates/`, alongside Python MCP servers, `services/`, and `scripts/`.
+This repository is the **Single Source of Truth** for the unified multi-harness Cognitive Lead AI platform — generating one canonical `system-prompt.md` (`v10.0.1`) and 8 `harnesses/` CLI bundles from `prompts/`, `agents/`, and `skill-templates/`, alongside Python MCP servers, `services/`, and `scripts/`.
 
 ## Setup & Dev Commands
 

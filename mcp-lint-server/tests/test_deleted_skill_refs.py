@@ -1,11 +1,39 @@
 """Regression coverage for deleted-skill references and META detection scope."""
 
+import importlib.util
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_LINT_SERVER_PATH = Path(__file__).resolve().parents[1] / "server.py"
 
-from server import _check_bundle_meta_structure, _check_deleted_skill_refs
+
+def _load_lint_server():
+    """Load the lint server under a private module name.
+
+    Repo-root pytest also collects suites that ``import server`` for other
+    services. Caching this file as ``sys.modules["server"]`` would shadow
+    those modules, so the loader registers only
+    ``mcp_lint_server_under_test`` and never inserts the lint directory
+    onto ``sys.path``.
+    """
+    module_name = "mcp_lint_server_under_test"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(module_name, _LINT_SERVER_PATH)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load lint server from {_LINT_SERVER_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    # Register before exec so intra-module imports resolve to this object.
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_lint_server = _load_lint_server()
+_check_bundle_meta_structure = _lint_server._check_bundle_meta_structure
+_check_deleted_skill_refs = _lint_server._check_deleted_skill_refs
+lint_markdown = _lint_server.lint_markdown
 
 
 def test_deleted_skill_reference_is_reported_on_line_mentioning_readme() -> None:
@@ -30,8 +58,6 @@ def test_deleted_skill_reference_is_reported_on_skill_attribution_line() -> None
 
 def test_archive_path_excluded_for_deleted_skill(tmp_path) -> None:
     """Archived prompts are outside live scan scope (via lint_markdown filter)."""
-    from server import lint_markdown
-
     text = "Load the task-generator skill here."
     live_dir = tmp_path / "agents"
     live_dir.mkdir(parents=True)

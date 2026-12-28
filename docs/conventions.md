@@ -172,6 +172,14 @@ Task numbers are provenance for humans, not reasoning material for the model. A 
 
 File edits use ONLY native file-editing tools (edit for replacements, file-write tools for new files). Using python, shell, heredoc, `sed -i`, or any script to create or modify files is strictly forbidden — scripted edits fail silently (replace-all on non-unique anchors, quoting and encoding mangling) while native tools fail loudly on a non-unique anchor. Shell stays read-only for file content (e.g. grep, cat, diff, ls, git status). Verify every edit with grep/diff.
 
+## Full-Suite Closure Test Gate
+
+When closure requires a full-suite gate, run the canonical command from `AGENTS.md`:
+
+`rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/ -q`
+
+Running `python -m pytest -q` from the repository root also collects `mcp-lint-server/tests`. Those lint tests load the lint server as `mcp_lint_server_under_test`, so root collection does not shadow `sys.modules["server"]`.
+
 ## Multi-Harness Synchronization (OpenCode ↔ Antigravity ↔ Cursor ↔ Grok ↔ Gemini CLI)
 
 This repository is the source of truth for the Hands workflow. Edit `agents/*.md` and `skill-templates/*/`, then generate `harnesses/` and install into the global homes. A CLI must not load a second agent, skill, or hook copy because the current directory is this repo.

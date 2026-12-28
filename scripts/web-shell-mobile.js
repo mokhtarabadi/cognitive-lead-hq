@@ -133,7 +133,7 @@
    * - Explicit screen orientation ("portrait" or "landscape") overrides
    *   width < height so a soft keyboard shrinking innerHeight in portrait
    *   never switches to landscape font sizing.
-   * - Portrait phones get 12px, landscape phones get 14px.
+   * - Portrait phones get 14px, landscape phones get 15px.
    *
    * @param {{width: number, height: number, coarse: boolean, orientation?: string | null}} viewport
    * @returns {number | null} Font size in px, or null for no change.
