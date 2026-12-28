@@ -336,7 +336,7 @@ FONT_SIZE="${WEB_SHELL_FONT_SIZE:-16}"
 MAX_CLIENTS="${WEB_SHELL_MAX_CLIENTS:-4}"
 CHECK_ORIGIN="${WEB_SHELL_CHECK_ORIGIN:-1}"
 SCROLLBACK="${WEB_SHELL_SCROLLBACK:-10000}"
-RENDERER="${WEB_SHELL_RENDERER:-webgl}"
+RENDERER="${WEB_SHELL_RENDERER:-dom}"
 SIDEBAR="${WEB_SHELL_SIDEBAR:-1}"
 LOG_DIR="${WEB_SHELL_LOG_DIR:-}"
 LOG_MAX_BYTES="${WEB_SHELL_LOG_MAX_BYTES:-10485760}"
@@ -346,6 +346,7 @@ MOBILE_JS="${SCRIPT_DIR}/web-shell-mobile.js"
 FILELINKS_JS="${SCRIPT_DIR}/web-shell-filelinks.js"
 NOTIFY_JS="${SCRIPT_DIR}/web-shell-notify.js"
 RECONNECT_JS="${SCRIPT_DIR}/web-shell-reconnect.js"
+RTL_JS="${SCRIPT_DIR}/web-shell-rtl.js"
 SIDEBAR_JS="${SCRIPT_DIR}/web-shell-sidebar.js"
 PROXY_PY="${SCRIPT_DIR}/web-shell-proxy.py"
 
@@ -431,7 +432,7 @@ fi
 # Extraction uses a short-lived authenticated read-only temporary loopback ttyd running /bin/true and cleans up in finally.
 CACHE_DIR="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/web-shell"
 INDEX_FILE="$(
-	python3 - "$OSC52_JS" "$MOBILE_JS" "$CACHE_DIR" "$SIDEBAR_JS" "$SIDEBAR" "$FILELINKS_JS" "$NOTIFY_JS" "$RECONNECT_JS" <<'PY'
+	python3 - "$OSC52_JS" "$MOBILE_JS" "$CACHE_DIR" "$SIDEBAR_JS" "$SIDEBAR" "$FILELINKS_JS" "$NOTIFY_JS" "$RECONNECT_JS" "$RTL_JS" <<'PY'
 import base64
 import gzip
 import hashlib
@@ -598,6 +599,7 @@ sidebar_enabled = sys.argv[5]
 filelinks_path = pathlib.Path(sys.argv[6])
 notify_path = pathlib.Path(sys.argv[7])
 reconnect_path = pathlib.Path(sys.argv[8])
+rtl_path = pathlib.Path(sys.argv[9])
 
 ttyd_version = subprocess.check_output(["ttyd", "--version"], text=True).strip()
 osc52_src = osc52_path.read_text(encoding="utf-8")
@@ -607,6 +609,9 @@ notify_src = notify_path.read_text(encoding="utf-8")
 if not reconnect_path.is_file():
     raise SystemExit(f"error: missing reconnect script: {reconnect_path}")
 reconnect_src = reconnect_path.read_text(encoding="utf-8")
+if not rtl_path.is_file():
+    raise SystemExit(f"error: missing rtl script: {rtl_path}")
+rtl_src = rtl_path.read_text(encoding="utf-8")
 sidebar_src = sidebar_path.read_text(encoding="utf-8") if sidebar_enabled == "1" else ""
 pwa_head = _build_pwa_head(sidebar_enabled)
 # Google Fonts v2 CDN (display=swap) + pinned Bootstrap Icons 1.11.3 CDN SRI for both sidebar modes.
@@ -619,6 +624,7 @@ fonts_head = (
 
 injected_scripts = [
     ("web-shell-osc52.js", osc52_src),
+    ("web-shell-rtl.js", rtl_src),
     ("web-shell-mobile.js", mobile_src),
     ("web-shell-filelinks.js", filelinks_src),
     ("web-shell-notify.js", notify_src),
@@ -636,8 +642,10 @@ if fonts_head and re.search(r"</?script", fonts_head, re.IGNORECASE):
 
 if re.search(r"</?script", reconnect_src, re.IGNORECASE):
     raise SystemExit("error: web-shell-reconnect.js must not contain script tags")
+if re.search(r"</?script", rtl_src, re.IGNORECASE):
+    raise SystemExit("error: web-shell-rtl.js must not contain script tags")
 cache_key = hashlib.sha256(
-    f"{ttyd_version}\n{pwa_head}\n{fonts_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}\n{filelinks_src}\n{notify_src}\n{reconnect_src}".encode("utf-8")
+    f"{ttyd_version}\n{pwa_head}\n{fonts_head}\n{osc52_src}\n{sidebar_enabled}\n{sidebar_src}\n{mobile_src}\n{filelinks_src}\n{notify_src}\n{reconnect_src}\n{rtl_src}".encode("utf-8")
 ).hexdigest()[:16]
 cache_dir.mkdir(parents=True, exist_ok=True)
 index_path = cache_dir / f"index-{cache_key}.html"
@@ -709,6 +717,7 @@ inject_block = (
     f"{pwa_head}\n"
     + (f"{fonts_head}\n" if fonts_head else "")
     + f'<script id="web-shell-osc52">\n{osc52_src}\n</script>\n'
+    + f'<script id="web-shell-rtl">\n{rtl_src}\n</script>\n'
     + (
         f'<script id="web-shell-sidebar">\n{sidebar_src}\n</script>\n'
         if sidebar_enabled == "1"

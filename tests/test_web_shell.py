@@ -814,7 +814,9 @@ def test_launcher_argv_defaults_and_binary_gating_when_tools_absent(
     assert "scrollback=10000" in t_opts
     assert "disableLeaveAlert=true" in t_opts
     assert "rightClickSelectsWord=false" in t_opts
-    assert "rendererType=webgl" in t_opts
+    assert "rendererType=dom" in t_opts
+    assert "window.__clwsRtl" in html or "clws-rtl-reader" in html
+    assert 'id="web-shell-rtl"' in html
     assert "cursorBlink=false" in t_opts
     assert any(
         opt.startswith("fontFamily=") and "JetBrains Mono" in opt for opt in t_opts
@@ -842,6 +844,8 @@ def test_launcher_argv_defaults_and_binary_gating_when_tools_absent(
     assert 'id="web-shell-fonts"' in html2
     assert "fonts.googleapis.com" in html2
     assert "/fonts/jetbrains-mono-latin-var.woff2" not in html2
+    assert "window.__clwsRtl" in html2 or "clws-rtl-reader" in html2
+    assert 'id="web-shell-rtl"' in html2
 
 
 def test_launcher_argv_honors_overrides_and_present_tools(
@@ -958,7 +962,7 @@ def test_cached_index_injects_pwa_metadata_and_icons(tmp_path: pathlib.Path) -> 
 
     launcher = LAUNCHER.read_text(encoding="utf-8")
     assert (
-        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}\\n{notify_src}\\n{reconnect_src}"
+        "{ttyd_version}\\n{pwa_head}\\n{fonts_head}\\n{osc52_src}\\n{sidebar_enabled}\\n{sidebar_src}\\n{mobile_src}\\n{filelinks_src}\\n{notify_src}\\n{reconnect_src}\\n{rtl_src}"
         in launcher
     )
     assert 're.search(r"</?script", pwa_head' in launcher
@@ -7497,5 +7501,667 @@ def test_web_shell_sidebar_icon_buttons_and_pwa_install_matrix() -> None:
     res = subprocess.run([node, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True)
     assert res.returncode == 0, res.stderr + res.stdout
     assert "SIDEBAR_ICON_AND_PWA_MATRIX_OK" in res.stdout, res.stderr + res.stdout
+
+
+def test_launcher_renderer_overrides_webgl_canvas_and_invalid(tmp_path: pathlib.Path) -> None:
+    """Renderer overrides stay on the allowlist; an unknown value exits 2."""
+    for renderer in ("webgl", "canvas", "dom"):
+        argv, _html, _res = _launch_with_stub(
+            tmp_path / renderer, {"WEB_SHELL_RENDERER": renderer}
+        )
+        assert f"rendererType={renderer}" in _client_options(argv)
+    bad = _run_launcher(
+        {
+            "WEB_SHELL_CREDENTIAL": "user:strongpass1",
+            "WEB_SHELL_RENDERER": "invalid",
+        }
+    )
+    assert bad.returncode == 2, bad.stderr
+    assert "WEB_SHELL_RENDERER" in bad.stderr
+
+
+def test_rtl_script_injected_and_cache_key_sensitive(tmp_path: pathlib.Path) -> None:
+    """The RTL script is injection-safe, present in both sidebar modes, and hashed into the cache key."""
+    rtl_path = REPO_ROOT / "scripts" / "web-shell-rtl.js"
+    assert rtl_path.is_file()
+    rtl_src = rtl_path.read_text(encoding="utf-8")
+    assert "</script" not in rtl_src.lower()
+    assert ".innerHTML" not in rtl_src
+    _argv, html, _res = _launch_with_stub(tmp_path / "side1")
+    _argv2, html2, _res2 = _launch_with_stub(
+        tmp_path / "side0", {"WEB_SHELL_SIDEBAR": "0"}
+    )
+    assert 'id="web-shell-rtl"' in html
+    assert 'id="web-shell-rtl"' in html2
+    assert "clws-rtl-reader" in html and "clws-rtl-reader" in html2
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+    assert "rtl_src" in launcher
+    assert "rtl_src" in launcher[launcher.index("cache_key") : launcher.index("cache_key") + 400]
+
+
+def test_web_shell_rtl_font_sync_and_reader_node_vm() -> None:
+    """Font-stack restore, BiDi helpers, and the RTL reader drawer stay Node-testable."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    rtl_path = REPO_ROOT / "scripts" / "web-shell-rtl.js"
+    assert rtl_path.is_file()
+    node_script = r"""
+const vm = require("vm");
+const fs = require("fs");
+const assert = require("assert");
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add(v) { set.add(v); },
+    remove(v) { set.delete(v); },
+    contains(v) { return set.has(v); },
+  };
+}
+function makeEl(tag) {
+  const attrs = {};
+  const listeners = {};
+  const children = [];
+  const el = {
+    tagName: String(tag || "").toUpperCase(),
+    id: "", className: "", textContent: "", hidden: false, style: {}, children,
+    classList: makeClassList(),
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "id") this.id = String(v); if (k === "class") this.className = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    appendChild(c) { children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, e) { (listeners[ev] || []).forEach(fn => fn(e)); },
+    focus() { this.focused = true; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        if (!n) return;
+        if (sel === "p" && n.tagName === "P") out.push(n);
+        if (sel === "code" && n.tagName === "CODE") out.push(n);
+        (n.children || []).forEach(walk);
+      };
+      walk(this);
+      return out;
+    },
+  };
+  return el;
+}
+
+const loads = [];
+const body = makeEl("body");
+const head = makeEl("head");
+const html = makeEl("html");
+const xterm = makeEl("div");
+xterm.className = "xterm";
+xterm.setAttribute("dir", "ltr");
+body.appendChild(xterm);
+const helper = makeEl("textarea");
+helper.className = "xterm-helper-textarea";
+body.appendChild(helper);
+const docListeners = {};
+const fonts = {
+  ready: Promise.resolve(),
+  load(spec, sample) {
+    loads.push(String(spec) + " " + String(sample || ""));
+    return Promise.resolve([{ family: spec }]);
+  },
+};
+const document = {
+  readyState: "complete",
+  documentElement: html,
+  body,
+  head,
+  fonts,
+  createElement: makeEl,
+  getElementById(id) {
+    const walk = (n) => {
+      if (!n) return null;
+      if (n.id === id) return n;
+      for (const c of (n.children || [])) { const hit = walk(c); if (hit) return hit; }
+      return null;
+    };
+    return walk(body) || walk(head);
+  },
+  querySelector(sel) {
+    if (sel === ".xterm") return xterm;
+    if (sel === ".xterm-helper-textarea") return helper;
+    return null;
+  },
+  addEventListener(ev, fn) { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+};
+let atlasClears = 0;
+let refreshCalls = [];
+let fitCalls = 0;
+let focusCalls = 0;
+const term = {
+  options: { fontFamily: '"JetBrains Mono"' },
+  rows: 4,
+  clearTextureAtlas() { atlasClears += 1; },
+  refresh(start, end) { refreshCalls.push([start, end]); },
+  fit() { fitCalls += 1; },
+  focus() { focusCalls += 1; },
+  getSelection() { return ""; },
+  buffer: {
+    active: {
+      baseY: 0,
+      length: 4,
+      getLine(y) {
+        const rows = [
+          { text: "\x1b[32mOK\x1b[0m سلام", wrapped: false },
+          { text: "ادامه", wrapped: true },
+          { text: "git status", wrapped: false },
+          { text: "", wrapped: false },
+        ];
+        const row = rows[y];
+        if (!row) return null;
+        return {
+          isWrapped: row.wrapped,
+          translateToString() { return row.text; },
+        };
+      },
+    },
+  },
+};
+const sandbox = {
+  module: { exports: {} },
+  exports: {},
+  console,
+  Promise,
+  setTimeout,
+  clearTimeout,
+  window: null,
+  document,
+  navigator: { clipboard: { writeText() { return Promise.reject(new Error("denied")); } } },
+};
+sandbox.window = sandbox;
+sandbox.term = term;
+sandbox.document = document;
+sandbox.navigator = sandbox.navigator;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox, { filename: "web-shell-rtl.js" });
+const api = sandbox.module.exports;
+assert(api, "module.exports missing");
+
+api.installRtlSupport(sandbox, document, term);
+assert(String(term.options.fontFamily).includes("Vazirmatn"), "truncated fontFamily was not restored");
+assert(String(term.options.fontFamily).includes("JetBrains Mono"));
+
+(async () => {
+  await api.refreshTerminalFonts(sandbox, document, term);
+  assert(loads.some((item) => item.includes("JetBrains Mono")), "JetBrains Mono load missing");
+  assert(loads.some((item) => item.includes("Vazirmatn")), "Vazirmatn load missing");
+  assert(atlasClears >= 1, "clearTextureAtlas missing");
+  assert(refreshCalls.some((pair) => pair[0] === 0 && pair[1] === 3), "refresh range missing");
+  assert(fitCalls >= 1, "fit missing");
+
+  const offlineDoc = Object.assign({}, document, {
+    fonts: {
+      ready: Promise.resolve(),
+      load() { return Promise.reject(new Error("offline")); },
+    },
+  });
+  term.options.fontFamily = '"JetBrains Mono"';
+  await api.refreshTerminalFonts(sandbox, offlineDoc, term);
+  assert(String(term.options.fontFamily).includes("Vazirmatn"), "offline refresh must still restore fontFamily");
+
+  assert.strictEqual(api.detectDir("سلام دنیا — آزمون خط فارسی ۱۴۰۵"), "rtl");
+  assert.strictEqual(api.detectDir("مرحبا بالعالم — اختبار النص العربي ١٢٣"), "rtl");
+  assert.strictEqual(api.detectDir("1. بررسی فایل‌ها"), "rtl");
+  assert.strictEqual(api.detectDir("git status — بررسی فایل‌ها"), "ltr");
+  assert.strictEqual(api.detectDir("0123456789"), "ltr");
+
+  const tokens = api.tokenizeBidiInline("بررسی فایل scripts/web-shell-rtl.js با --check و https://example.com");
+  const codes = tokens.filter((tok) => tok.type === "code").map((tok) => tok.text);
+  assert(codes.includes("scripts/web-shell-rtl.js"));
+  assert(codes.includes("--check"));
+  assert(codes.includes("https://example.com"));
+  assert(tokens.some((tok) => tok.type === "text" && tok.text.includes("بررسی")));
+
+  const selected = api.extractTerminalLines({
+    getSelection() { return "picked"; },
+    buffer: term.buffer,
+    rows: 4,
+  });
+  assert.strictEqual(selected, "picked");
+  const viewport = api.extractTerminalLines(term);
+  assert(viewport.includes("OK سلامادامه") || viewport.includes("OK سلام"));
+  assert(!viewport.includes("\x1b[32m"));
+  assert.strictEqual(api.extractTerminalLines({ rows: 2 }), "");
+
+  function fire(key, extra) {
+    const ev = Object.assign({
+      key,
+      altKey: false,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      target: helper,
+      prevented: false,
+      stopped: false,
+      preventDefault() { this.prevented = true; },
+      stopPropagation() { this.stopped = true; },
+    }, extra || {});
+    (docListeners.keydown || []).forEach((fn) => fn(ev));
+    return ev;
+  }
+
+  term.getSelection = () => "سلام دنیا\ngit status scripts/web-shell-rtl.js";
+  fire("R", { altKey: true, shiftKey: true });
+  const drawer = document.getElementById("clws-rtl-reader");
+  assert(drawer, "drawer missing");
+  assert.strictEqual(drawer.hidden, false);
+  const paras = drawer.querySelectorAll("p");
+  assert(paras.some((p) => p.getAttribute("dir") === "rtl"), "Persian paragraph dir missing");
+  const code = drawer.querySelectorAll("code").find((node) => node.className === "clws-rtl-code" || (node.getAttribute("class") || "").includes("clws-rtl-code"));
+  assert(code, "isolated code span missing");
+  assert.strictEqual(code.getAttribute("dir"), "ltr");
+
+  const escOpen = fire("Escape");
+  assert.strictEqual(drawer.hidden, true);
+  assert.strictEqual(escOpen.prevented, true);
+  assert.strictEqual(escOpen.stopped, true);
+  assert(focusCalls >= 1, "term.focus missing after Escape");
+
+  const escClosed = fire("Escape");
+  assert.strictEqual(escClosed.prevented, false);
+  assert.strictEqual(escClosed.stopped, false);
+
+  term.getSelection = () => "";
+  term.buffer.active.getLine = () => ({ isWrapped: false, translateToString() { return ""; } });
+  api.toggleReader ? api.toggleReader() : fire("R", { altKey: true, shiftKey: true });
+  if (drawer.hidden) fire("R", { altKey: true, shiftKey: true });
+  const emptyText = (function collect(n) {
+    let out = n.textContent || "";
+    (n.children || []).forEach((c) => { out += collect(c); });
+    return out;
+  })(drawer);
+  assert(/no terminal text|empty/i.test(emptyText), "empty-state notice missing: " + emptyText);
+
+  term.getSelection = () => "سلام";
+  if (!drawer.hidden) fire("Escape");
+  fire("R", { altKey: true, shiftKey: true });
+  const copyBtn = document.getElementById("clws-rtl-reader-copy");
+  assert(copyBtn, "copy button missing");
+  copyBtn.dispatch("click", { preventDefault() {}, stopPropagation() {} });
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  const status = document.getElementById("clws-rtl-reader-status");
+  assert(status && String(status.textContent || "").length > 0, "clipboard error status missing");
+  assert.strictEqual(drawer.hidden, false, "clipboard failure must keep the drawer open");
+  assert.strictEqual(xterm.getAttribute("dir"), "ltr");
+  console.log("RTL_FONT_SYNC_READER_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(rtl_path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "RTL_FONT_SYNC_READER_OK" in res.stdout
+
+
+def test_web_shell_chrome_vazirmatn_and_dir_auto_parity() -> None:
+    """Chrome surfaces keep Vazirmatn, Graphite Desk tokens, and dir=auto on dynamic text."""
+    filelinks = (REPO_ROOT / "scripts" / "web-shell-filelinks.js").read_text(encoding="utf-8")
+    assert '#clws-filelinks-drawer pre' in filelinks
+    pre_rule = filelinks[filelinks.index("#clws-filelinks-drawer pre") :]
+    assert "Vazirmatn" in pre_rule[:240]
+    assert 'setAttribute("dir", "auto")' in filelinks or "dir=\"auto\"" in filelinks
+
+    osc52 = (REPO_ROOT / "scripts" / "web-shell-osc52.js").read_text(encoding="utf-8")
+    assert "--gd-sans" in osc52 and "Vazirmatn" in osc52
+    assert "--gd-surface" in osc52 and "--gd-text" in osc52 and "--gd-accent" in osc52
+    assert 'setAttribute("dir", "auto")' in osc52
+
+    sidebar = (REPO_ROOT / "scripts" / "web-shell-sidebar.js").read_text(encoding="utf-8")
+    open_rule = sidebar[sidebar.index("#web-shell-sidebar-open{") :]
+    assert "--gd-sans" in open_rule[:400]
+    assert "web-shell-rtl-reader-btn" in sidebar
+    assert 'setAttribute("dir", "auto")' in sidebar
+
+    notify = (REPO_ROOT / "scripts" / "web-shell-notify.js").read_text(encoding="utf-8")
+    reconnect = (REPO_ROOT / "scripts" / "web-shell-reconnect.js").read_text(encoding="utf-8")
+    assert "Vazirmatn" in notify and "--gd-sans" in notify
+    assert 'setAttribute("dir", "auto")' in notify
+    assert "Vazirmatn" in reconnect and "--gd-sans" in reconnect
+    assert 'setAttribute("dir", "auto")' in reconnect
+
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    node_script = r"""
+const vm = require("vm");
+const fs = require("fs");
+const assert = require("assert");
+function makeClassList(owner) {
+  const set = new Set();
+  return {
+    add(v) { set.add(v); if (owner) owner.className = Array.from(set).join(" "); },
+    remove(v) { set.delete(v); },
+    contains(v) { return set.has(v); },
+  };
+}
+function makeEl(tag) {
+  const attrs = {};
+  const listeners = {};
+  const children = [];
+  const el = {
+    tagName: String(tag || "").toUpperCase(),
+    id: "", className: "", textContent: "", hidden: false, disabled: false,
+    style: {}, dataset: {}, children,
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "id") this.id = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    appendChild(c) { children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); },
+    replaceChildren(...nodes) { children.length = 0; nodes.forEach((n) => this.appendChild(n)); },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, e) { (listeners[ev] || []).forEach((fn) => fn(e || { preventDefault() {}, stopPropagation() {} })); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    focus() {},
+  };
+  el.classList = makeClassList(el);
+  return el;
+}
+const body = makeEl("body");
+const head = makeEl("head");
+const html = makeEl("html");
+const term = { options: {}, rows: 24, fit() {}, focus() {} };
+const sandbox = {
+  module: { exports: {} }, exports: {}, console, Promise,
+  setTimeout: (fn) => { if (typeof fn === "function") fn(); return 1; },
+  clearTimeout() {}, setInterval() { return 1; }, clearInterval() {},
+  window: {
+    innerWidth: 1200,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    term,
+    location: { reload() {} },
+  },
+  document: {
+    readyState: "complete",
+    documentElement: html,
+    body, head,
+    fonts: { ready: Promise.resolve(), load() { return Promise.resolve([]); } },
+    createElement: makeEl,
+    getElementById(id) {
+      const walk = (n) => {
+        if (!n) return null;
+        if (n.id === id) return n;
+        for (const c of (n.children || [])) { const hit = walk(c); if (hit) return hit; }
+        return null;
+      };
+      return walk(body) || walk(head);
+    },
+    querySelector() { return null; },
+    addEventListener() {},
+  },
+  localStorage: { getItem() { return null; }, setItem() {} },
+  navigator: { clipboard: { writeText: async () => {} } },
+  WebSocket: function () { this.readyState = 0; this.send = () => {}; this.close = () => {}; },
+  fetch: async () => ({ ok: true, json: async () => ({ sessions: [] }), headers: { get() { return "application/json"; } } }),
+};
+sandbox.globalThis = sandbox;
+sandbox.window.document = sandbox.document;
+sandbox.window.localStorage = sandbox.localStorage;
+sandbox.window.navigator = sandbox.navigator;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox, { filename: "web-shell-rtl.js" });
+sandbox.window.__clwsRtl = sandbox.module.exports;
+if (sandbox.module.exports.installRtlSupport) {
+  sandbox.module.exports.installRtlSupport(sandbox.window, sandbox.document, term);
+}
+sandbox.module = { exports: {} };
+vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), sandbox, { filename: "web-shell-sidebar.js" });
+const sidebarApi = sandbox.module.exports;
+sidebarApi.installSidebarLayer({
+  document: sandbox.document,
+  window: sandbox.window,
+  localStorage: sandbox.localStorage,
+  fetch: sandbox.fetch,
+  setTimeout: sandbox.setTimeout,
+  clearTimeout: sandbox.clearTimeout,
+});
+const btn = sandbox.document.getElementById("web-shell-rtl-reader-btn");
+assert(btn, "RTL reader button missing");
+assert.strictEqual(btn.getAttribute("aria-pressed"), "false");
+btn.dispatch("click");
+assert.strictEqual(btn.getAttribute("aria-pressed"), "true");
+btn.dispatch("click");
+assert.strictEqual(btn.getAttribute("aria-pressed"), "false");
+const status = sandbox.document.getElementById("web-shell-sidebar-status");
+assert(status && status.getAttribute("dir") === "auto");
+console.log("CHROME_RTL_PARITY_OK");
+"""
+    res = subprocess.run(
+        [
+            "node",
+            "-e",
+            node_script,
+            str(REPO_ROOT / "scripts" / "web-shell-rtl.js"),
+            str(REPO_ROOT / "scripts" / "web-shell-sidebar.js"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "CHROME_RTL_PARITY_OK" in res.stdout
+
+
+def test_web_shell_rtl_qa_round1_regressions() -> None:
+    """QA Round 1 regressions: font-load order, blank rows, buffer errors, and slash paths."""
+    if not shutil.which("node"):
+        pytest.skip("node not available")
+    rtl_path = REPO_ROOT / "scripts" / "web-shell-rtl.js"
+    assert rtl_path.is_file()
+    node_script = r"""
+const vm = require("vm");
+const fs = require("fs");
+const assert = require("assert");
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add(v) { set.add(v); },
+    remove(v) { set.delete(v); },
+    contains(v) { return set.has(v); },
+  };
+}
+function makeEl(tag) {
+  const attrs = {};
+  const listeners = {};
+  const children = [];
+  const el = {
+    tagName: String(tag || "").toUpperCase(),
+    id: "", className: "", textContent: "", hidden: false, style: {}, children,
+    classList: makeClassList(),
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "id") this.id = String(v); if (k === "class") this.className = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    appendChild(c) { children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, e) { (listeners[ev] || []).forEach(fn => fn(e || {})); },
+    focus() { this.focused = true; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        if (!n) return;
+        if (sel === "p" && n.tagName === "P") out.push(n);
+        if (sel === "code" && n.tagName === "CODE") out.push(n);
+        (n.children || []).forEach(walk);
+      };
+      walk(this);
+      return out;
+    },
+  };
+  return el;
+}
+
+const body = makeEl("body");
+const head = makeEl("head");
+const fontListeners = {};
+const fontLink = {
+  id: "web-shell-fonts",
+  sheet: null,
+  addEventListener(ev, fn) { (fontListeners[ev] = fontListeners[ev] || []).push(fn); },
+};
+const loadCalls = [];
+const document = {
+  body,
+  head,
+  fonts: {
+    ready: Promise.resolve(),
+    load(spec, sample) {
+      loadCalls.push(String(spec) + " " + String(sample || ""));
+      return Promise.resolve([]);
+    },
+  },
+  createElement: makeEl,
+  getElementById(id) {
+    if (id === "web-shell-fonts") return fontLink;
+    const walk = (n) => {
+      if (!n) return null;
+      if (n.id === id) return n;
+      for (const c of (n.children || [])) { const hit = walk(c); if (hit) return hit; }
+      return null;
+    };
+    return walk(body) || walk(head);
+  },
+  querySelector() { return null; },
+  addEventListener() {},
+};
+let refreshCalls = 0;
+let fitCalls = 0;
+const term = {
+  options: { fontFamily: '"JetBrains Mono"' },
+  rows: 10,
+  clearTextureAtlas() {},
+  refresh() { refreshCalls += 1; },
+  fit() { fitCalls += 1; },
+  focus() {},
+  getSelection() { return ""; },
+  buffer: { active: { baseY: 0, getLine() { return { isWrapped: false, translateToString() { return ""; } }; } } },
+};
+const copied = [];
+const sandbox = {
+  module: { exports: {} },
+  exports: {},
+  console,
+  Promise,
+  setTimeout,
+  clearTimeout,
+  document,
+  navigator: { clipboard: { writeText(text) { copied.push(String(text)); return Promise.resolve(); } } },
+};
+sandbox.window = sandbox;
+sandbox.term = term;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox, { filename: "web-shell-rtl.js" });
+const api = sandbox.module.exports;
+api.installRtlSupport(sandbox, document, term);
+
+(async () => {
+  // V1: fonts.load must wait for the stylesheet load event.
+  const pending = api.refreshTerminalFonts(sandbox, document, term);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.strictEqual(loadCalls.length, 0, "fonts.load ran before stylesheet load");
+  (fontListeners.load || []).forEach((fn) => fn());
+  await pending;
+  assert(loadCalls.some((item) => item.includes("JetBrains Mono")), "JetBrains Mono load missing after stylesheet load");
+  assert(loadCalls.some((item) => item.includes("Vazirmatn")), "Vazirmatn load missing after stylesheet load");
+
+  // V1: a synchronous fonts.load throw must fail soft and still refresh.
+  fontLink.sheet = {};
+  document.fonts.load = function () { throw new Error("sync boom"); };
+  term.options.fontFamily = '"JetBrains Mono"';
+  refreshCalls = 0;
+  fitCalls = 0;
+  await api.refreshTerminalFonts(sandbox, document, term);
+  assert(String(term.options.fontFamily).includes("Vazirmatn"), "sync throw must still restore fontFamily");
+  assert(refreshCalls >= 1, "sync throw must still refresh");
+  assert(fitCalls >= 1, "sync throw must still fit");
+
+  // V2: trailing blank viewport rows and whitespace-only selection.
+  const viewportTerm = {
+    rows: 10,
+    getSelection() { return ""; },
+    buffer: {
+      active: {
+        baseY: 0,
+        getLine(y) {
+          const rows = ["سلام", "دنیا", "", "", "", "", "", "", "", ""];
+          if (y < 0 || y >= rows.length) return null;
+          return { isWrapped: false, translateToString() { return rows[y]; } };
+        },
+      },
+    },
+  };
+  assert.strictEqual(api.extractTerminalLines(viewportTerm), "سلام\nدنیا");
+  viewportTerm.getSelection = () => "   \n  ";
+  assert.strictEqual(api.extractTerminalLines(viewportTerm), "سلام\nدنیا");
+
+  // V3: missing or throwing buffers surface the reader error and keep the drawer open.
+  sandbox.term = null;
+  api.toggleReader();
+  let drawer = document.getElementById("clws-rtl-reader");
+  let status = document.getElementById("clws-rtl-reader-status");
+  assert.strictEqual(drawer.hidden, false);
+  assert.strictEqual(status.textContent, "Terminal buffer unavailable");
+  assert.strictEqual(status.className, "clws-rtl-reader-error");
+  api.toggleReader();
+
+  sandbox.term = {
+    rows: 2,
+    getSelection() { return ""; },
+    buffer: { active: { baseY: 0, getLine() { throw new Error("buffer boom"); } } },
+  };
+  api.toggleReader();
+  drawer = document.getElementById("clws-rtl-reader");
+  status = document.getElementById("clws-rtl-reader-status");
+  assert.strictEqual(drawer.hidden, false);
+  assert.strictEqual(status.textContent, "Terminal buffer unavailable");
+  assert.strictEqual(status.className, "clws-rtl-reader-error");
+  api.toggleReader();
+
+  // V3: Copy writes the displayed snapshot, not a later selection mutation.
+  let selection = "سلام اول";
+  sandbox.term = {
+    rows: 2,
+    getSelection() { return selection; },
+    buffer: { active: { baseY: 0, getLine() { return { isWrapped: false, translateToString() { return ""; } }; } } },
+  };
+  api.toggleReader();
+  selection = "متن دیگر";
+  sandbox.term.getSelection = () => selection;
+  const copyBtn = document.getElementById("clws-rtl-reader-copy");
+  copyBtn.dispatch("click");
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.deepStrictEqual(copied, ["سلام اول"]);
+
+  // V4: leading slash and tilde stay inside the code token; empty backticks emit no code token.
+  const tokens = api.tokenizeBidiInline("فایل /home/mohammad/app.py و ~/docs/web-shell.md با --renderer=dom و ``");
+  const codes = tokens.filter((tok) => tok.type === "code").map((tok) => tok.text);
+  assert(codes.includes("/home/mohammad/app.py"), "absolute path token missing: " + JSON.stringify(codes));
+  assert(codes.includes("~/docs/web-shell.md"), "home path token missing: " + JSON.stringify(codes));
+  assert(codes.includes("--renderer=dom"), "flag token missing: " + JSON.stringify(codes));
+  assert(codes.every((text) => text.length > 0), "empty code token emitted");
+
+  console.log("RTL_QA_ROUND1_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    res = subprocess.run(
+        ["node", "-e", node_script, str(rtl_path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "RTL_QA_ROUND1_OK" in res.stdout
+
 
 

@@ -305,7 +305,7 @@
     "#web-shell-sidebar-open{position:fixed;top:8px;right:12px;z-index:2147483645;",
     "display:none;align-items:center;justify-content:center;min-width:32px;min-height:32px;",
     "padding:6px 10px;border-radius:6px;background:var(--gd-raised,#1B2430);color:var(--gd-text,#E6EBF2);",
-    "border:1px solid var(--gd-border,#263141);font:600 12px/1 system-ui,-apple-system,sans-serif;cursor:pointer}",
+    "border:1px solid var(--gd-border,#263141);font:600 12px/1 var(--gd-sans,\"Inter\",\"Vazirmatn\",system-ui,-apple-system,sans-serif);cursor:pointer}",
     "#web-shell-sidebar-open:hover{border-color:var(--gd-accent,#5EEAD4)}",
     "#web-shell-sidebar-open:focus-visible{outline:2px solid var(--gd-accent,#5EEAD4);outline-offset:2px}",
     "body.clws-collapsed #web-shell-sidebar-open,body.clws-drawer #web-shell-sidebar-open{display:inline-flex}",
@@ -1095,6 +1095,7 @@
           var sName = doc.createElement("span");
           sName.className = "clws-session-name";
           sName.textContent = sess.name;
+          sName.setAttribute("dir", "auto");
           var sBadge = doc.createElement("span");
           sBadge.className = "clws-badge";
           sBadge.textContent = sess.windows.length + "w";
@@ -1196,6 +1197,7 @@
                 }
                 var winLabel = doc.createElement("span");
                 winLabel.textContent = w.index + ": " + w.name;
+                winLabel.setAttribute("dir", "auto");
                 var winMeta = doc.createElement("span");
                 winMeta.className = "clws-meta";
                 winMeta.textContent = activePaneObj && activePaneObj.cmd ? activePaneObj.cmd : "";
@@ -1235,6 +1237,7 @@
                       }
                       var pLabel = doc.createElement("span");
                       pLabel.textContent = "pane " + p.index + (p.cmd ? " \u00b7 " + p.cmd : "");
+                      pLabel.setAttribute("dir", "auto");
                       paneBtn.appendChild(pLabel);
                       if (p.mode) {
                         var pMode = doc.createElement("span");
@@ -1417,6 +1420,27 @@
         }
       });
       controls.appendChild(alertsBtn);
+
+      // RTL reading drawer toggle. The reader script owns Alt+Shift+R and drawer state.
+      var rtlReaderBtn = doc.createElement("button");
+      rtlReaderBtn.id = "web-shell-rtl-reader-btn";
+      rtlReaderBtn.type = "button";
+      setIconButton(rtlReaderBtn, "bi-text-right", "RTL Reader", "RTL Reader (Alt+Shift+R)");
+      rtlReaderBtn.setAttribute("aria-pressed", "false");
+      rtlReaderBtn.addEventListener("click", function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") {
+          ev.stopPropagation();
+        }
+        if (win && win.__clwsRtl && typeof win.__clwsRtl.toggleReader === "function") {
+          win.__clwsRtl.toggleReader();
+        }
+      });
+      if (win && win.__clwsRtl && typeof win.__clwsRtl.onToggle === "function") {
+        win.__clwsRtl.onToggle(function (open) {
+          rtlReaderBtn.setAttribute("aria-pressed", open ? "true" : "false");
+        });
+      }
+      controls.appendChild(rtlReaderBtn);
 
       // Chrome/Edge standalone PWA install trigger (hidden until beforeinstallprompt fires).
       var installBtn = doc.createElement("button");
@@ -1601,6 +1625,7 @@
       statusEl.id = "web-shell-sidebar-status";
       statusEl.setAttribute("role", "status");
       statusEl.setAttribute("aria-live", "polite");
+      statusEl.setAttribute("dir", "auto");
 
       listEl = doc.createElement("nav");
       listEl.id = "web-shell-sidebar-list";
@@ -1800,13 +1825,22 @@
           });
         }
         applyLayout(false);
-        // Re-apply font after Google Fonts finish loading so xterm measures glyphs correctly.
-        if (doc && doc.fonts && doc.fonts.ready && typeof doc.fonts.ready.then === "function") {
+        // Prefer the shared RTL font-sync helper so SIDEBAR=0 and SIDEBAR=1 share one refresh path.
+        if (win && win.__clwsRtl && typeof win.__clwsRtl.refreshTerminalFonts === "function") {
+          win.__clwsRtl.refreshTerminalFonts(win, doc, t);
+        } else if (doc && doc.fonts && doc.fonts.ready && typeof doc.fonts.ready.then === "function") {
+          // Standalone sidebar fallback: restore the stack, drop stale glyph atlases, then refit.
           doc.fonts.ready.then(function () {
             var t2 = getTerm();
             if (t2 && t2.options) {
               try { t2.options.fontFamily = TERMINAL_FONT_FAMILY; } catch (_err2) {}
             }
+            try {
+              if (t2 && typeof t2.clearTextureAtlas === "function") t2.clearTextureAtlas();
+            } catch (_atlasErr) {}
+            try {
+              if (t2 && typeof t2.refresh === "function") t2.refresh(0, Math.max(0, (Number(t2.rows) || 1) - 1));
+            } catch (_refreshErr) {}
             fitTerm();
           });
         }

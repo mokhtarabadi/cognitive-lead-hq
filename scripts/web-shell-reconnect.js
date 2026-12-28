@@ -591,7 +591,7 @@
         "display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;" +
         "background:var(--gd-raised,#1b2430);color:var(--gd-text,#e6ebf2);" +
         "border:1px solid var(--gd-warning,#fbbf24);box-shadow:0 8px 24px rgba(0,0,0,0.4);" +
-        "font:500 14px/1.35 var(--gd-sans,Inter,Vazirmatn,system-ui,-apple-system,sans-serif);max-width:calc(100vw - 24px)}" +
+        "font:500 14px/1.35 var(--gd-sans,\"Inter\",\"Vazirmatn\",system-ui,-apple-system,sans-serif);max-width:calc(100vw - 24px)}" +
         "#web-shell-reconnect-banner[hidden]{display:none}" +
         "#web-shell-reconnect-banner[data-state=auth_required],#web-shell-reconnect-banner[data-state=failed]{border-color:var(--gd-danger,#f87171)}" +
         "#web-shell-reconnect-banner[data-state=connected]{border-color:var(--gd-success,#34d399)}" +
@@ -619,6 +619,7 @@
 
       var textEl = doc.createElement("span");
       textEl.id = "web-shell-reconnect-text";
+      textEl.setAttribute("dir", "auto");
       var retryBtn = doc.createElement("button");
       retryBtn.id = "web-shell-reconnect-retry";
       retryBtn.type = "button";

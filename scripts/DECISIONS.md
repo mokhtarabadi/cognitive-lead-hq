@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-28] ADR-026: Web Shell defaults to DOM renderer with dedicated RTL font-sync and BiDi reader
+
+- **Context:** Empirical spike evidence showed ttyd 1.7.7 truncates `-t fontFamily` at the first comma, `webgl` and `canvas` draw disconnected Persian and Arabic letters, and `dom` joins those letterforms. `document.fonts.ready` could resolve before any face loaded. `WEB_SHELL_SIDEBAR=0` had no font-sync refresh hook. `bicon` and `fribidi` were absent, and forcing RTL on `.xterm-rows` would break TUI cursor alignment.
+- **Decision:** Default `WEB_SHELL_RENDERER` to `dom`. Inject `scripts/web-shell-rtl.js` in both sidebar modes before the sidebar script. That script restores the JetBrains Mono plus Vazirmatn stack, explicitly loads the faces, clears the glyph atlas, and opens an `Alt+Shift+R` reading drawer. The xterm grid stays LTR. Chrome surfaces use `--gd-sans` with Vazirmatn and `dir="auto"` on dynamic labels.
+- **Consequences:** Persian and Arabic render joined by default. Operators who need the GPU renderer can set `WEB_SHELL_RENDERER=webgl`. The cached index hash includes the RTL script. Production `web-shell.service` picks up the new index only after a later restart.
+- **Rollback:** Restore `WEB_SHELL_RENDERER` default `webgl`, remove `scripts/web-shell-rtl.js` injection, and revert the chrome typography edits.
+
 ## [2026-12-27] ADR-025: Assembler defaults resolve from the repository root
 
 - **Context:** `assemble()`, `check_freshness()`, and the CLI defaulted to CWD-relative `prompts/` and `system-prompt.md`, so `--check` failed when launched from outside the repository.

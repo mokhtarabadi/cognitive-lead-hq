@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Web Shell now defaults to the DOM renderer, restores the Vazirmatn terminal stack after ttyd truncates `fontFamily`, and adds an `Alt+Shift+R` RTL reading drawer with chrome `dir="auto"` parity (Task 526).
+
 ### Changed
 
 - Summarized large generated diffs on Brain QA and Relay attach in `mcp-brain-bridge`: lockfiles, generated `harnesses/` copies, and `R098`-`R100` `tasks/archive/` renames now attach as compact `--name-status` / `--stat` lines with 16-hex raw section digests, while hand-authored code, doc, and test hunks stay verbatim and the on-disk Factual Git Diff is unchanged. `BRAIN_DIFF_SUMMARIZE_GENERATED=0` restores the raw attach (Task 525).

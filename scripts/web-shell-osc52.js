@@ -307,13 +307,14 @@
     btn.style.right = "16px";
     btn.style.bottom = "16px";
     btn.style.zIndex = "2147483647";
-    btn.style.background = "#111827";
-    btn.style.color = "#f9fafb";
-    btn.style.border = "2px solid #38bdf8";
+    btn.style.background = "var(--gd-surface, #141a23)";
+    btn.style.color = "var(--gd-text, #e6ebf2)";
+    btn.style.border = "2px solid var(--gd-accent, #5eead4)";
     btn.style.borderRadius = "6px";
     btn.style.padding = "10px 14px";
-    btn.style.fontFamily = "system-ui, -apple-system, sans-serif";
+    btn.style.fontFamily = "var(--gd-sans, \"Inter\", \"Vazirmatn\", system-ui, -apple-system, sans-serif)";
     btn.style.fontSize = "14px";
+    btn.setAttribute("dir", "auto");
     btn.style.cursor = "pointer";
 
     var dismissed = false;
@@ -587,13 +588,14 @@
       pill.style.right = "16px";
       pill.style.bottom = "16px";
       pill.style.zIndex = "2147483647";
-      pill.style.background = "#141a23";
-      pill.style.color = "#e6ebf2";
-      pill.style.border = "1px solid #5eead4";
+      pill.style.background = "var(--gd-surface, #141a23)";
+      pill.style.color = "var(--gd-text, #e6ebf2)";
+      pill.style.border = "1px solid var(--gd-accent, #5eead4)";
       pill.style.borderRadius = "6px";
       pill.style.padding = "8px 12px";
-      pill.style.fontFamily = "system-ui, -apple-system, sans-serif";
+      pill.style.fontFamily = "var(--gd-sans, \"Inter\", \"Vazirmatn\", system-ui, -apple-system, sans-serif)";
       pill.style.fontSize = "13px";
+      pill.setAttribute("dir", "auto");
       pill.style.pointerEvents = "none";
       document.body.appendChild(pill);
       setTimeout(function () {

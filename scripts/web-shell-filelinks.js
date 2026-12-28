@@ -745,7 +745,7 @@
         ".clws-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}" +
         "@media (pointer: coarse){#clws-filelinks-toast button,#clws-filelinks-drawer button{min-height:44px;min-width:44px;}}" +
         "#clws-filelinks-toast button:focus,#clws-filelinks-drawer button:focus{outline:2px solid var(--gd-accent, #5eead4);}" +
-        "#clws-filelinks-drawer pre{white-space:pre-wrap;font-family:var(--gd-mono, \"JetBrains Mono\", ui-monospace, monospace);font-size:13.5px;line-height:1.55;color:var(--gd-text, #e6ebf2);}";
+        "#clws-filelinks-drawer pre{white-space:pre-wrap;font-family:var(--gd-mono, \"JetBrains Mono\", \"Vazirmatn\", ui-monospace, monospace);font-size:13.5px;line-height:1.55;color:var(--gd-text, #e6ebf2);}";
       if (doc.head && doc.head.appendChild) {
         doc.head.appendChild(style);
       } else if (doc.body) {
@@ -795,6 +795,7 @@
       toast.id = "clws-filelinks-toast";
       toast.setAttribute("role", "status");
       toast.setAttribute("aria-live", "polite");
+      toast.setAttribute("dir", "auto");
       toast.hidden = true;
       doc.body.appendChild(toast);
       return toast;
@@ -907,6 +908,7 @@
         String(payload.line_count || 0) +
         " lines";
       var pre = doc.createElement("pre");
+      pre.setAttribute("dir", "auto");
       // Empty regular files still open; say so instead of showing a blank preview.
       if ((payload.size_bytes || 0) === 0 && !(payload.content || "")) {
         pre.textContent = "Empty file (0 B)";
@@ -1143,7 +1145,11 @@
     }
 
     function bindTerm(term) {
-      term.options = term.options || {};
+      // Never reassign term.options. xterm treats cols/rows as constructor-only,
+      // and replacing the options object copies those keys and throws.
+      if (!term.options) {
+        return;
+      }
       term.options.linkHandler = {
         activate: function (event, uri) {
           var parsed = parseFileUri(uri);

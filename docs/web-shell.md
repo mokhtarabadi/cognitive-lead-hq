@@ -47,7 +47,7 @@ Options via env (validated at startup; a malformed value exits 2):
 | `WEB_SHELL_MAX_CLIENTS`   | `4`        | Concurrent ttyd clients, 1..64                                                                             |
 | `WEB_SHELL_CHECK_ORIGIN`  | `1`        | Enforce a matching WebSocket `Origin` (`-O`); tunnel-verified, set `0` only if a proxy rewrites the Origin |
 | `WEB_SHELL_SCROLLBACK`    | `10000`    | xterm scrollback lines, 100..100000                                                                        |
-| `WEB_SHELL_RENDERER`      | `webgl`    | `webgl`, `canvas`, or `dom`                                                                                |
+| `WEB_SHELL_RENDERER`      | `dom`      | `webgl`, `canvas`, or `dom`. Default `dom` joins Persian and Arabic letterforms.                             |
 | `WEB_SHELL_SIDEBAR`       | `1`        | Mouse-clickable sessions sidebar (`0` disables)                                                            |
 | `WEB_SHELL_FILE_ROOTS`    | unset      | Colon-separated extra file-read roots for `POST /api/tmux/file`. Broad roots such as `$HOME` and `/` stay forbidden. |
 | `WEB_SHELL_LOG_DIR`       | unset      | Opt-in session transcript directory (see Session logging)                                                  |
@@ -199,13 +199,15 @@ The served page includes an in-place `Ctrl+b s` tmux tree sidebar
 
 - `Alt+Shift+L` toggles Light/Dark mode and persists the choice (`web-shell-theme`). The terminal xterm palette updates live (no reload) using the Graphite Desk Light/Dark ANSI tokens.
 - `Alt+Shift+F` toggles Focus Mode (hides sidebar/mobile bar and expands the terminal). A floating `Show controls` / `Fullscreen` pill remains reachable while focused. `Escape` closes only an open mobile drawer and never exits Focus Mode (TUI-safe).
-- Google Fonts v2 CDN (`Inter`, `JetBrains Mono`, `Vazirmatn`, `display=swap`) is injected into the cached `ttyd` index in BOTH sidebar and non-sidebar modes. `ttyd` uses `"JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` for terminal text.
+- Google Fonts v2 CDN (`Inter`, `JetBrains Mono`, `Vazirmatn`, `display=swap`) is injected into the cached `ttyd` index in BOTH sidebar and non-sidebar modes. `ttyd` 1.7.7 truncates the comma-separated `-t fontFamily` value, so `scripts/web-shell-rtl.js` restores `"JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`, explicitly loads those faces, and refreshes the terminal.
+- Default renderer is `WEB_SHELL_RENDERER=dom`. Set `WEB_SHELL_RENDERER=webgl` only when the GPU renderer is required and disconnected Arabic letterforms are acceptable.
+- `Alt+Shift+R` opens the RTL Reading Drawer. Persian and Arabic paragraphs use `dir="rtl"`. Paths, URLs, flags, and file names stay isolated `dir="ltr"` code tokens. The xterm grid itself stays LTR so TUI cursor geometry is unchanged.
 - The proxy adds baseline HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`) to API/auth responses and to proxied HTTP responses.
 
 ## Persian / Arabic rendering and OS prerequisites
 
 - **Host runtime:** `scripts/web-shell.sh --tmux-attach` forces `LANG=C.UTF-8` when `LANG` is not UTF-8 and runs `tmux -u`, then propagates the locale with `tmux set-environment -g LANG` so Persian/Arabic glyphs pass cleanly through tmux to xterm.js.
-- **Linux workstation/host:** `sudo apt update && sudo apt install -y fonts-vazirmatn libfribidi-bin` (optional `fribidi` for visual bidi piping in CLI scripts). Set `WEB_SHELL_RENDERER=dom` in `~/.config/web-shell/env` when browser bidi shaping is preferred over the default `webgl` canvas renderer.
+- **Linux workstation/host:** `sudo apt update && sudo apt install -y fonts-vazirmatn libfribidi-bin` (optional `fribidi` for visual bidi piping in CLI scripts). The launcher defaults to `WEB_SHELL_RENDERER=dom` so the browser shapes Persian and Arabic. `scripts/web-shell-rtl.js` syncs the Vazirmatn fallback and provides the `Alt+Shift+R` reading drawer.
 - **Windows workstation:** use Windows Terminal, install `JetBrains Mono` and `Vazirmatn`, configure JetBrains Mono with Vazirmatn as fallback (DirectWrite handles Arabic/Persian shaping), and use UTF-8 (`chcp 65001`, or `LANG=C.UTF-8` inside WSL2).
 
 ## Modern TUI keyboard and copy/paste

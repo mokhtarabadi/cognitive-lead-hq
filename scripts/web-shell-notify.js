@@ -691,7 +691,7 @@
         style.setAttribute("id", "clws-notify-style");
       }
       style.textContent =
-        "#clws-notify-popover{position:fixed;top:52px;right:12px;z-index:2147483000;min-width:240px;max-width:min(320px,calc(100vw - 24px));display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:8px;background:var(--gd-surface,#141a23);border:1px solid var(--gd-border,#263141);color:var(--gd-text,#e6ebf2);box-shadow:0 12px 30px rgba(0,0,0,0.35);font:14px/1.45 var(--gd-sans,Inter,Vazirmatn,sans-serif)}" +
+        "#clws-notify-popover{position:fixed;top:52px;right:12px;z-index:2147483000;min-width:240px;max-width:min(320px,calc(100vw - 24px));display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:8px;background:var(--gd-surface,#141a23);border:1px solid var(--gd-border,#263141);color:var(--gd-text,#e6ebf2);box-shadow:0 12px 30px rgba(0,0,0,0.35);font:14px/1.45 var(--gd-sans,\"Inter\",\"Vazirmatn\",system-ui,-apple-system,sans-serif)}" +
         "#clws-notify-popover[hidden]{display:none}" +
         "#clws-notify-popover label{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer;font-size:13.5px}" +
         "#clws-notify-popover button{min-height:32px;padding:4px 10px;border-radius:6px;background:var(--gd-raised,#1b2430);border:1px solid var(--gd-border,#263141);color:var(--gd-text,#e6ebf2);cursor:pointer;font-size:13px}" +
@@ -727,6 +727,7 @@
         status.setAttribute("id", "clws-notify-permission-status");
         status.setAttribute("role", "status");
         status.setAttribute("aria-live", "polite");
+        status.setAttribute("dir", "auto");
       }
 
       var permBtn = doc.createElement("button");
