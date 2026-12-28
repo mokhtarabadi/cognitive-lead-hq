@@ -442,31 +442,98 @@ def _compute_rate_cap_status(
     }
 
 
-def _scan_completed_tasks_readonly(
-    project_root: Path, window_tasks: int
-) -> tuple[list[dict[str, Any]], list[int]]:
-    """Read the latest ``window_tasks`` closed task files above the diff marker."""
-    completed_dir = project_root / "tasks" / "completed"
-    if not completed_dir.is_dir() or completed_dir.is_symlink():
-        return [], []
+_COMPLETED_EVIDENCE_REF_RE = re.compile(
+    r"^(tasks/completed/([^/\\:]+\.md))(?::(\d+))?$"
+)
+_CHANGELOG_TASK_RANGE_RE = re.compile(
+    r"\btasks?\s+#?(\d+)\s*(?:[-–—]|\bto\b)\s*#?(\d+)\b",
+    re.IGNORECASE,
+)
+_CHANGELOG_TASK_LIST_RE = re.compile(
+    r"\btasks?\s+(#?\d+(?:\s*(?:,\s*\band\b|,|/|&|\band\b)\s*#?\d+)*)\b",
+    re.IGNORECASE,
+)
+_CHANGELOG_META_RE = re.compile(r"\bMETA\s+#?(\d+)\b")
+_CHANGELOG_TASK_PATH_RE = re.compile(
+    r"tasks/(?:backlog|in-progress|qa|completed|archive)/0*(\d+)-"
+)
 
-    numbered: list[tuple[int, Path]] = []
-    for path in completed_dir.glob("*.md"):
+
+def _collect_lane_tasks(
+    project_root: Path, lane: str
+) -> list[tuple[int, str, Path]]:
+    """Collect numbered Markdown task files from one lane safely without symlinks.
+
+    Returns ``(numeric_id, lane, path)`` sorted newest-ID-first with deterministic
+    filename tie-breaking. Refuses symlinked ``tasks/``, lane dirs, or task files
+    and enforces workspace containment.
+    """
+    root = project_root.resolve()
+    tasks_dir = root / "tasks"
+    lane_dir = tasks_dir / lane
+    if tasks_dir.is_symlink() or lane_dir.is_symlink() or not lane_dir.is_dir():
+        return []
+    try:
+        lane_dir.resolve().relative_to(root)
+    except ValueError:
+        return []
+
+    numbered: list[tuple[int, str, Path]] = []
+    for path in lane_dir.glob("*.md"):
         if path.is_symlink() or not path.is_file():
             continue
-        m = re.match(r"^(\d+)-", path.name)
-        if m:
-            numbered.append((int(m.group(1)), path))
-    numbered.sort(key=lambda item: item[0], reverse=True)
-    selected = numbered[:window_tasks]
+        try:
+            path.resolve().relative_to(root)
+        except ValueError:
+            continue
+        match = re.match(r"^(\d+)-", path.name)
+        if match:
+            numbered.append((int(match.group(1)), lane, path))
+    numbered.sort(key=lambda item: (item[0], item[2].name), reverse=True)
+    return numbered
+
+
+def _scan_closed_tasks_readonly(
+    project_root: Path, window_tasks: int
+) -> tuple[list[dict[str, Any]], list[int], int, int]:
+    """Read up to ``window_tasks`` newest closed tasks from completed, topping up from archive.
+
+    Prefers live ``tasks/completed/`` files first, then fills any remaining window
+    slots with the newest non-duplicate numeric IDs from ``tasks/archive/`` so
+    Archive-on-Release never collapses the retrospective window.
+    """
+    selected: list[tuple[int, str, Path]] = []
+    seen_ids: set[int] = set()
+    completed_count = 0
+    archive_count = 0
+
+    for tid, lane, path in _collect_lane_tasks(project_root, "completed"):
+        if tid in seen_ids:
+            continue
+        seen_ids.add(tid)
+        selected.append((tid, lane, path))
+        completed_count += 1
+        if len(selected) >= window_tasks:
+            break
+
+    if len(selected) < window_tasks:
+        for tid, lane, path in _collect_lane_tasks(project_root, "archive"):
+            if tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+            selected.append((tid, lane, path))
+            archive_count += 1
+            if len(selected) >= window_tasks:
+                break
 
     events: list[dict[str, Any]] = []
     task_ids: list[int] = []
-    for tid, path in selected:
+    for tid, lane, path in selected:
         task_ids.append(tid)
         raw = path.read_text(encoding="utf-8", errors="replace")
         body = raw.split(_DIFF_START_MARKER, 1)[0]
-        rel = f"tasks/completed/{path.name}"
+        rel = f"tasks/{lane}/{path.name}"
+        source_name = "completed_task_scan" if lane == "completed" else "archive_task_scan"
         seen_cats: set[str] = set()
         for line_no, line in enumerate(body.splitlines(), start=1):
             for pattern, category, severity, summary in _TASK_FRICTION_RULES:
@@ -479,7 +546,7 @@ def _scan_completed_tasks_readonly(
                             "ts": "",
                             "category": category,
                             "severity": severity,
-                            "source": "completed_task_scan",
+                            "source": source_name,
                             "task_id": str(tid),
                             "evidence_ref": f"{rel}:{line_no}",
                             "summary": summary,
@@ -488,22 +555,187 @@ def _scan_completed_tasks_readonly(
                             ),
                         }
                     )
-    return events, sorted(task_ids)
+    return events, sorted(task_ids), completed_count, archive_count
 
 
-def _scan_changelog_readonly(project_root: Path) -> list[dict[str, Any]]:
-    """Scan the top 80 lines of CHANGELOG.md for fix/revert entries."""
+def _scan_completed_tasks_readonly(
+    project_root: Path, window_tasks: int
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Backward-compatible wrapper returning ``(events, sorted_task_ids)`` with archive fallback."""
+    events, task_ids, _completed_n, _archive_n = _scan_closed_tasks_readonly(
+        project_root, window_tasks
+    )
+    return events, task_ids
+
+
+def _resolve_moved_evidence_ref(project_root: Path, evidence_ref: str) -> str:
+    """Resolve a stored ``tasks/completed/<name>.md[:line]`` ref to ``tasks/archive/`` when moved.
+
+    Strictly read-only and fail-closed:
+    - Leaves non-completed refs untouched.
+    - Leaves live ``tasks/completed/`` files untouched.
+    - Refuses symlinks and workspace escapes.
+    - Matches exact basename in ``tasks/archive/`` first, then a unique numeric-ID
+      match if padding or slug changed; otherwise returns ``evidence_ref`` unchanged.
+    """
+    text = str(evidence_ref or "").strip()
+    match = _COMPLETED_EVIDENCE_REF_RE.match(text)
+    if not match:
+        return evidence_ref
+    basename = match.group(2)
+    line_suffix = f":{match.group(3)}" if match.group(3) else ""
+    if ".." in basename:
+        return evidence_ref
+
+    root = project_root.resolve()
+    tasks_dir = root / "tasks"
+    completed_dir = tasks_dir / "completed"
+    archive_dir = tasks_dir / "archive"
+    if tasks_dir.is_symlink():
+        return evidence_ref
+
+    # If the file is still live under tasks/completed/, keep the original reference.
+    if not completed_dir.is_symlink():
+        live_completed = completed_dir / basename
+        if not live_completed.is_symlink() and live_completed.is_file():
+            try:
+                live_completed.resolve().relative_to(root)
+                return evidence_ref
+            except ValueError:
+                pass
+
+    if archive_dir.is_symlink() or not archive_dir.is_dir():
+        return evidence_ref
+    try:
+        archive_dir.resolve().relative_to(root)
+    except ValueError:
+        return evidence_ref
+
+    # First check exact filename match in tasks/archive/.
+    exact_archive = archive_dir / basename
+    if not exact_archive.is_symlink() and exact_archive.is_file():
+        try:
+            exact_archive.resolve().relative_to(root)
+            return f"tasks/archive/{basename}{line_suffix}"
+        except ValueError:
+            return evidence_ref
+
+    # Fallback: resolve only when one unique numeric task ID exists in tasks/archive/.
+    id_match = re.match(r"^0*(\d+)-", basename)
+    if not id_match:
+        return evidence_ref
+    wanted_id = int(id_match.group(1))
+    id_matches = [
+        path for tid, _lane, path in _collect_lane_tasks(project_root, "archive") if tid == wanted_id
+    ]
+    if len(id_matches) == 1:
+        return f"tasks/archive/{id_matches[0].name}{line_suffix}"
+    return evidence_ref
+
+
+def _extract_changelog_task_spans(line: str) -> list[tuple[int, int]]:
+    """Extract task-anchored ``(start_id, end_id)`` spans from one CHANGELOG line.
+
+    Only matches explicit task references (``Task N``, ``Tasks A, B, and C``,
+    ``Tasks A-B`` / ``A–B`` / ``A to B``, ``META N``, ``tasks/<lane>/N-...``)
+    so dates, versions, and status codes are never mistaken for task IDs.
+    """
+    spans: list[tuple[int, int]] = []
+
+    def _consume_range(match: re.Match[str]) -> str:
+        a, b = int(match.group(1)), int(match.group(2))
+        spans.append((min(a, b), max(a, b)))
+        return " "
+
+    masked = _CHANGELOG_TASK_RANGE_RE.sub(_consume_range, line)
+    for match in _CHANGELOG_TASK_LIST_RE.finditer(masked):
+        for num in re.findall(r"\d+", match.group(1)):
+            tid = int(num)
+            spans.append((tid, tid))
+    for match in _CHANGELOG_META_RE.finditer(line):
+        tid = int(match.group(1))
+        spans.append((tid, tid))
+    for match in _CHANGELOG_TASK_PATH_RE.finditer(line):
+        tid = int(match.group(1))
+        spans.append((tid, tid))
+    return spans
+
+
+def _spans_overlap_window(
+    spans: Sequence[tuple[int, int]], min_id: int, max_id: int
+) -> bool:
+    """Return True in O(1) per span when any interval overlaps ``[min_id, max_id]``."""
+    return any(start <= max_id and end >= min_id for start, end in spans)
+
+
+def _scan_changelog_readonly(
+    project_root: Path,
+    *,
+    scanned_task_ids: Sequence[int] = (),
+) -> list[dict[str, Any]]:
+    """Scan the top 80 lines of CHANGELOG.md for fix/revert entries inside the active window."""
     changelog = project_root / "CHANGELOG.md"
     if not changelog.is_file() or changelog.is_symlink():
         return []
-    events: list[dict[str, Any]] = []
     lines = changelog.read_text(encoding="utf-8", errors="replace").splitlines()[:80]
     pattern = re.compile(r"\b(revert|hotfix|regression|fix:|fixed)\b", re.IGNORECASE)
+
+    # Partition top 80 lines into Keep-a-Changelog sections split on '## ' headings.
+    sections: list[tuple[str, list[tuple[int, str]]]] = []
+    current_heading = ""
+    current_rows: list[tuple[int, str]] = []
     for line_no, line in enumerate(lines, start=1):
-        stripped = line.strip()
-        if not stripped.startswith("-"):
+        if line.strip().startswith("## "):
+            if current_rows or current_heading:
+                sections.append((current_heading, current_rows))
+            current_heading = line.strip()
+            current_rows = []
             continue
-        if pattern.search(stripped):
+        current_rows.append((line_no, line))
+    if current_rows or current_heading:
+        sections.append((current_heading, current_rows))
+
+    has_window = bool(scanned_task_ids)
+    min_id = min(scanned_task_ids) if has_window else 0
+    max_id = max(scanned_task_ids) if has_window else 0
+    window_lower_bound_passed = False
+
+    events: list[dict[str, Any]] = []
+    for heading, rows in sections:
+        heading_lower = heading.lower()
+        is_headerless = not heading
+        is_unreleased = "unreleased" in heading_lower
+        section_spans: list[tuple[int, int]] = []
+        for _ln, raw_line in rows:
+            section_spans.extend(_extract_changelog_task_spans(raw_line))
+
+        if has_window and not is_headerless and not is_unreleased:
+            # Skip any older versioned release section whose cited tasks sit strictly below min_id.
+            if section_spans and max(end for _s, end in section_spans) < min_id:
+                continue
+            # Once a newer release above already reached <= min_id, skip older unnumbered releases too.
+            if window_lower_bound_passed and not _spans_overlap_window(
+                section_spans, min_id, max_id
+            ):
+                continue
+
+        for line_no, line in rows:
+            stripped = line.strip()
+            if not stripped.startswith("-"):
+                continue
+            if not pattern.search(stripped):
+                continue
+            bullet_spans = _extract_changelog_task_spans(stripped)
+            if has_window and bullet_spans:
+                if not _spans_overlap_window(bullet_spans, min_id, max_id):
+                    continue
+            single_tid = ""
+            if has_window and bullet_spans:
+                in_window_exact = {
+                    s for s, e in bullet_spans if s == e and min_id <= s <= max_id
+                }
+                if len(in_window_exact) == 1:
+                    single_tid = str(next(iter(in_window_exact)))
             summary = scrub_secrets(stripped.lstrip("- ").strip())[:MAX_SUMMARY_CHARS]
             events.append(
                 {
@@ -511,7 +743,7 @@ def _scan_changelog_readonly(project_root: Path) -> list[dict[str, Any]]:
                     "category": "workflow_friction",
                     "severity": "low",
                     "source": "changelog_scan",
-                    "task_id": "",
+                    "task_id": single_tid,
                     "evidence_ref": f"CHANGELOG.md:{line_no}",
                     "summary": summary,
                     "fingerprint": compute_fingerprint(
@@ -520,7 +752,17 @@ def _scan_changelog_readonly(project_root: Path) -> list[dict[str, Any]]:
                 }
             )
             if len(events) >= 5:
-                break
+                return events
+
+        if (
+            has_window
+            and not is_headerless
+            and not is_unreleased
+            and section_spans
+            and min(start for start, _e in section_spans) <= min_id
+        ):
+            window_lower_bound_passed = True
+
     return events
 
 
@@ -541,19 +783,40 @@ def build_retrospective_digest_data(
     export_records, corrupt_exports = _read_jsonl_tolerant(
         project_root, EXPORT_LOG_FILENAME
     )
-    task_events, scanned_task_ids = _scan_completed_tasks_readonly(
-        project_root, clamped_window
+    task_events, scanned_task_ids, completed_scanned, archive_scanned = (
+        _scan_closed_tasks_readonly(project_root, clamped_window)
     )
     changelog_events = (
-        _scan_changelog_readonly(project_root) if include_changelog else []
+        _scan_changelog_readonly(project_root, scanned_task_ids=scanned_task_ids)
+        if include_changelog
+        else []
     )
+
+    # Resolve moved citations in memory only. Never rewrite friction-sensors.jsonl.
+    normalized_passive: list[dict[str, Any]] = []
+    for ev in passive_events:
+        item = dict(ev)
+        orig_ref = str(item.get("evidence_ref") or "").strip()
+        if orig_ref:
+            resolved_ref = _resolve_moved_evidence_ref(project_root, orig_ref)
+            if resolved_ref != orig_ref:
+                item["evidence_ref"] = resolved_ref
+                summary_text = str(item.get("summary") or "").strip()
+                stored_fp = str(item.get("fingerprint") or "").strip()
+                if not stored_fp or stored_fp == compute_fingerprint(
+                    orig_ref, summary_text
+                ):
+                    item["fingerprint"] = compute_fingerprint(
+                        resolved_ref, summary_text
+                    )
+        normalized_passive.append(item)
 
     seen_passive_keys = {
         (str(e.get("category") or ""), str(e.get("evidence_ref") or ""))
-        for e in passive_events
+        for e in normalized_passive
         if e.get("evidence_ref")
     }
-    combined: list[dict[str, Any]] = list(passive_events)
+    combined: list[dict[str, Any]] = list(normalized_passive)
     for ev in task_events:
         key = (str(ev.get("category") or ""), str(ev.get("evidence_ref") or ""))
         if key not in seen_passive_keys:
@@ -640,6 +903,8 @@ def build_retrospective_digest_data(
         "date": now_utc.strftime("%Y-%m-%d"),
         "session_window": session_window,
         "window_tasks_scanned": len(scanned_task_ids),
+        "completed_tasks_scanned": completed_scanned,
+        "archive_tasks_scanned": archive_scanned,
         "passive_events_read": len(passive_events),
         "corrupt_lines_skipped": corrupt_friction,
         "corrupt_export_lines_skipped": corrupt_exports,
@@ -651,13 +916,21 @@ def build_retrospective_digest_data(
 def format_retrospective_digest(digest: Mapping[str, Any]) -> str:
     """Format a retrospective digest dictionary into the Markdown report schema."""
     cap = digest.get("export_cap_status") or {}
+    window_scanned = digest.get("window_tasks_scanned", 0)
+    completed_scanned = digest.get("completed_tasks_scanned", window_scanned)
+    archive_scanned = digest.get("archive_tasks_scanned", 0)
+    tasks_label = (
+        f"{window_scanned} tasks ({completed_scanned} completed, {archive_scanned} archived)"
+        if archive_scanned
+        else f"{window_scanned} completed tasks"
+    )
     lines = [
         f"### Retrospective Session Report: {digest.get('date', '')}",
         "",
         f"**Session Window:** {digest.get('session_window', 'N/A')}",
         (
             f"**Signals Read:** {digest.get('passive_events_read', 0)} passive events, "
-            f"{digest.get('window_tasks_scanned', 0)} completed tasks, "
+            f"{tasks_label}, "
             f"{digest.get('corrupt_lines_skipped', 0)} corrupt lines skipped"
         ),
         (

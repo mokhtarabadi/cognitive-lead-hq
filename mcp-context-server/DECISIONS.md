@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-context-server
 
+## [2026-12-28] ADR-026: Archive fallback, moved-citation resolution, and windowed changelog scan in retrospective digest
+
+- **Context:** `build_retrospective_digest` scanned only `tasks/completed/`. After Archive-on-Release the requested window collapsed to the few remaining completed files, stored `evidence_ref` values still cited pre-archive `tasks/completed/` paths, and `CHANGELOG.md` keyword hits included tasks outside the active session window.
+- **Decision:** Keep the digest read-only. Fill a short completed window from the newest `tasks/archive/` IDs, preferring live completed files on duplicate IDs and refusing symlinks. Resolve missing `tasks/completed/` citations to a unique live archive file in memory before dedup, and leave unmatched refs unchanged. Bound changelog bullets to the scanned task-id window while keeping unnumbered `Unreleased` and headerless hits.
+- **Consequences:** Retrospective windows stay full after archive moves, findings cite live archive paths, and out-of-window changelog bullets drop out. The 19-tool registry, `server.py` wrappers, and append-only JSONL log stay unchanged. Installed-copy sync and service restart remain outside workspace scope.
+- **Rollback:** Revert `mcp-context-server/friction_sensor.py` and the new tests in `tests/test_friction_sensor.py`.
+
+<!-- provenance: tasks/in-progress/524-fix-retrospective-digest-archive-fallback-and-windowing.md -->
+
 ## [2026-12-27] ADR-025: Pre-move validation and task-path remapping in `qa_transition`
 
 - **Context:** `qa_transition` moved `tasks/in-progress/<name>.md` to `tasks/qa/<name>.md` and rewrote headers before validating or staging `modified_files`. When callers included the pre-move `task_file_path` in `modified_files` (as observed in Task 520) or passed a nonexistent path, `git add` failed after the file had already vanished from `tasks/in-progress/`, leaving a partial transition requiring manual recovery via `stage_and_inject_diff`.

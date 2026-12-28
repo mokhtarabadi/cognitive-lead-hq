@@ -1241,3 +1241,200 @@ def test_context_server_friction_mcp_tool_wrappers_end_to_end(tmp_path: Path) ->
         project_root=str(tmp_path),
     )
     assert "[INVALID_PAYLOAD] (HQ_REPO_REQUIRED)" in exported
+
+
+def test_build_retrospective_digest_fills_short_completed_window_from_archive_and_skips_symlinks(
+    tmp_path: Path,
+) -> None:
+    """Short completed lanes top up from newest archive IDs, preferring completed on duplicate IDs and refusing symlinks."""
+    completed = tmp_path / "tasks" / "completed"
+    archive = tmp_path / "tasks" / "archive"
+    completed.mkdir(parents=True)
+    archive.mkdir(parents=True)
+
+    # Only 1 task remains in completed after Archive-on-Release; 8 tasks live in archive.
+    (completed / "520-release.md").write_text(
+        "# Task 520\n\nClean release close.\n\n<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+    # Duplicate ID 520 in archive must be skipped in favor of live completed/520.
+    (archive / "520-release.md").write_text(
+        "# Task 520 duplicate\n\nVERDICT: QA_REJECTED\n",
+        encoding="utf-8",
+    )
+    for tid in range(512, 520):
+        extra = "VERDICT: QA_REJECTED\n" if tid == 516 else "Clean archived close.\n"
+        (archive / f"{tid}-archived.md").write_text(
+            f"# Task {tid}\n\n{extra}\n<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
+            encoding="utf-8",
+        )
+    # Symlinked high-ID archive file must be ignored safely.
+    outside = tmp_path / "outside-secret.md"
+    outside.write_text("# Task 999\n\nVERDICT: QA_REJECTED\n", encoding="utf-8")
+    (archive / "999-symlink.md").symlink_to(outside)
+
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=8, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    assert digest["session_window"] == "Tasks 513 to 520"
+    assert digest["window_tasks_scanned"] == 8
+    assert digest["completed_tasks_scanned"] == 1
+    assert digest["archive_tasks_scanned"] == 7
+    refs = [row["evidence_ref"] for row in digest["findings"]]
+    assert "tasks/archive/516-archived.md:3" in refs
+    assert all("999-symlink" not in r for r in refs)
+    assert all("tasks/archive/520-release.md" not in r for r in refs)
+
+    rendered = fs.format_retrospective_digest(digest)
+    assert "Tasks 513 to 520" in rendered
+    assert "8 tasks (1 completed, 7 archived)" in rendered
+
+    # Empty completed lane (missing directory) still fills cleanly from archive alone.
+    root_empty = tmp_path / "archive-only"
+    arch_only = root_empty / "tasks" / "archive"
+    arch_only.mkdir(parents=True)
+    for tid in (501, 502, 503):
+        (arch_only / f"{tid}-only.md").write_text(
+            f"# Task {tid}\n\nClean.\n", encoding="utf-8"
+        )
+    digest_only = fs.build_retrospective_digest_data(
+        root_empty, window_tasks=2, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    assert digest_only["session_window"] == "Tasks 502 to 503"
+    assert digest_only["window_tasks_scanned"] == 2
+    assert digest_only["completed_tasks_scanned"] == 0
+    assert digest_only["archive_tasks_scanned"] == 2
+
+
+def test_build_retrospective_digest_resolves_moved_completed_evidence_ref_and_dedups_with_archive_scan(
+    tmp_path: Path,
+) -> None:
+    """Stored tasks/completed/ refs resolve to live tasks/archive/ in memory without mutating JSONL or duplicating findings."""
+    completed = tmp_path / "tasks" / "completed"
+    archive = tmp_path / "tasks" / "archive"
+    completed.mkdir(parents=True)
+    archive.mkdir(parents=True)
+
+    # Task 520 is still live in completed; Task 516 moved to archive.
+    (completed / "520-live.md").write_text(
+        "# Task 520\n\nVERDICT: QA_REJECTED\n", encoding="utf-8"
+    )
+    (archive / "516-moved.md").write_text(
+        "# Task 516\n\nVERDICT: QA_REJECTED\n", encoding="utf-8"
+    )
+
+    # Record passive events using pre-archive paths (exact same summary & line as task scan).
+    fs.record_friction_event_data(
+        tmp_path,
+        category="qa_rejection",
+        summary="QA rejection recorded in task execution log",
+        evidence_ref="tasks/completed/516-moved.md:3",
+        task_id="516",
+        severity="high",
+        source="commit_and_clean_task",
+        clock=_Clock(FIXED_TS),
+    )
+    fs.record_friction_event_data(
+        tmp_path,
+        category="qa_rejection",
+        summary="QA rejection recorded in task execution log",
+        evidence_ref="tasks/completed/520-live.md:3",
+        task_id="520",
+        severity="high",
+        source="commit_and_clean_task",
+        clock=_Clock(FIXED_TS),
+    )
+    # Stale ref with no live archive file must stay untouched (fail-closed).
+    fs.record_friction_event_data(
+        tmp_path,
+        category="tool_error",
+        summary="Missing file stayed unrewritten",
+        evidence_ref="tasks/completed/499-gone.md:10",
+        task_id="499",
+        severity="med",
+        source="hands",
+        clock=_Clock(FIXED_TS),
+    )
+
+    log_path = tmp_path / "tasks" / ".sessions" / "friction-sensors.jsonl"
+    raw_before = log_path.read_text(encoding="utf-8")
+
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=5, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    # Digest is strictly read-only: JSONL on disk must be byte-identical.
+    assert log_path.read_text(encoding="utf-8") == raw_before
+
+    refs = [row["evidence_ref"] for row in digest["findings"]]
+    assert "tasks/archive/516-moved.md:3" in refs
+    assert "tasks/completed/516-moved.md:3" not in refs
+    # Must deduplicate passive event + archive scan into exactly one finding for 516.
+    assert refs.count("tasks/archive/516-moved.md:3") == 1
+    # Live completed ref stays on tasks/completed/.
+    assert "tasks/completed/520-live.md:3" in refs
+    # Non-existent file without archive match stays untouched.
+    assert "tasks/completed/499-gone.md:10" in refs
+
+
+def test_build_retrospective_digest_bounds_changelog_hits_to_active_session_window(
+    tmp_path: Path,
+) -> None:
+    """Changelog scanning keeps in-window and Unreleased hits while excluding out-of-window tasks and older releases."""
+    completed = tmp_path / "tasks" / "completed"
+    archive = tmp_path / "tasks" / "archive"
+    completed.mkdir(parents=True)
+    archive.mkdir(parents=True)
+    (completed / "520-release.md").write_text("# Task 520\n\nClean.\n", encoding="utf-8")
+    for tid in range(514, 520):
+        (archive / f"{tid}-item.md").write_text(f"# Task {tid}\n\nClean.\n", encoding="utf-8")
+
+    (tmp_path / "CHANGELOG.md").write_text(
+        "\n".join(
+            [
+                "# Changelog",
+                "",
+                "## [Unreleased]",
+                "",
+                "### Fixed",
+                "- Fixed unnumbered live release blocker",
+                "",
+                "## [10.0.0] - 2026-12-27",
+                "",
+                "### Fixed",
+                "- **Task 520 — Fixed final release regression**",
+                "- **Tasks 515, 516, and 517 — Fixed relay hotfix loop**",
+                "- **Task 493 — Fixed out-of-window historical parser bug**",
+                "- **Task 530 — Fixed future post-window entry**",
+                "",
+                "## [9.58.0] - 2026-12-20",
+                "",
+                "### Fixed",
+                "- Fixed ancient unnumbered bug inside older release",
+                "- **Task 480 — Fixed ancient release regression**",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=7, include_changelog=True, clock=_Clock(FIXED_TS)
+    )
+    assert digest["session_window"] == "Tasks 514 to 520"
+    summaries = [row["summary"] for row in digest["findings"]]
+    assert any("unnumbered live release blocker" in s for s in summaries)
+    assert any("Task 520" in s for s in summaries)
+    assert any("Tasks 515, 516, and 517" in s for s in summaries)
+    assert all("Task 493" not in s for s in summaries)
+    assert all("Task 530" not in s for s in summaries)
+    assert all("ancient unnumbered bug" not in s for s in summaries)
+    assert all("Task 480" not in s for s in summaries)
+
+    # Also verify through the MCP tool wrapper end-to-end.
+    mod = _load_context_server()
+    md = mod.build_retrospective_digest(
+        window_tasks=7, include_changelog=True, project_root=str(tmp_path)
+    )
+    assert "Tasks 514 to 520" in md
+    assert "7 tasks (1 completed, 6 archived)" in md
+    assert "Task 493" not in md
