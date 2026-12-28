@@ -27,11 +27,11 @@ This repository is the **Single Source of Truth** for the unified multi-harness 
 
 - **Don't** generate target application code (product features, user-facing apps) in this repository.
   -> **Do** write structured framework-specific SOPs and reusable Markdown templates.
-  -> **Exception:** MCP servers (`mcp-context-server/`, `mcp-memory-server/`, `mcp-lint-server/`), maintenance scripts (`scripts/`), and tooling required for the Cognitive Lead AI platform itself ARE permitted.
+  -> **Exception:** MCP servers (`mcp-context-server/`, `mcp-memory-server/`, `mcp-lint-server/`, `mcp-brain-bridge/`, `mcp-planner-server/`, `mcp-browser-server/`, `mcp-common/`), `brain-viewer/`, `zen-bridge/`, `services/`, maintenance scripts (`scripts/`), and tooling required for the Cognitive Lead AI platform itself ARE permitted. Telegram MCP lives outside this repo at `~/.config/opencode/mcp-telegram-server/`.
 - **Don't** edit `system-prompt.md` without updating the version identifier.
   -> **Do** increment the version inside `<system_version>` at the very top of `system-prompt.md`, update the active task file in `tasks/`, and log a formal entry in `CHANGELOG.md`.
 - **Don't** dump raw, multi-thousand-line files inline into the chat or rely on human copy-paste ferrying.
-  -> **Do** generate structured context reports via `custom_context`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])` in Relay Mode. In Manual Mode, compile all discovery context into ONE self-contained `context-reports/*.md` file via `custom_context.read_source_files` and hand only that single path line to the external Brain; no Context-Paths manifest.
+  -> **Do** generate structured context reports via `custom_context.read_source_files` and tree reports via `custom_context.create_tree_report`, extract targeted line ranges (`#Lstart-end`), and feed them directly into `brain_turn(context_paths=[...])` in Relay Mode. In Manual Mode, compile all discovery context into ONE self-contained `context-reports/*.md` file via `custom_context.read_source_files` and hand only that single path line to the external Brain; no Context-Paths manifest.
 - **Do** keep technical English inside: translate user non-English input to technical English immediately upon ingestion, before planning or task generation.
 - **Do** run all MCP servers under the Universal Code Mode Policy (`codemode: true` default): route every MCP tool call through the `execute` runtime as `tools.<server>.<tool>`.
 - **Don't** create monolithic state files like `TODO.md` or `STATE.md`.
@@ -54,7 +54,7 @@ This repository is the **Single Source of Truth** for the unified multi-harness 
 - **Don't** carry over assumptions, partial results, or architectural hypotheses from a previous task.
   -> **Do** flush context and treat every task as contextually independent (Buffer Isolation directive in validation-phase). Flushing covers working execution assumptions only — the Brain session thread persists across tasks under the active session ID (`brain_turn(session_id=...)`), so conversational context survives task boundaries while each task is still judged on its own evidence.
 - **Don't** execute raw, informal, or non-English prompts directly.
-  -> **Do** ALWAYS process through the Input Validation Pipeline first: Validate → Translate → Enrich → Refactor → Execute. If the input is unclear, HALT and request clarification. NEVER proceed to task generation with unvalidated input. In Manual Mode the external Brain runs Step 0 in chat; in Relay Mode the Hands feeds direct input to a `brain_turn` planning round. (Note: If you receive a standard XML task block, skip this and execute normally).
+  -> **Do** ALWAYS process through the Input Validation Pipeline first: Validate → Translate → Enrich → Refactor → Execute. Load `prompt-refactor` for raw, informal, non-English, mixed-language, or voice-dictated input. If the input is unclear, HALT and request clarification. NEVER proceed to task generation with unvalidated input. In Manual Mode the external Brain runs Step 0 in chat; in Relay Mode the Hands feeds direct input to a `brain_turn` planning round. (Note: If you receive a standard XML task block, skip this and execute normally).
 - **Don't** attempt to resolve cross-disciplinary ambiguity within a single persona.
   -> **Do** trigger the Multi-Agent Brainstorming Loop if the Manager explicitly requests brainstorming or a task exhibits cross-disciplinary ambiguity. Interpret the `<brainstorming_session>` results in backlog tasks as non-functional guidelines that govern execution.
 - **Don't** skip the execution workflow for trivial, single-file changes.
@@ -135,7 +135,7 @@ You MUST follow these skill loading rules in every session:
 
 ## 🛑 CONTEXT BOOTSTRAPPING
 
-At the start of every task, you MUST call `search_memory` or `list_namespaces` to load any hidden project quirks relevant to your domain before implementing. Before any `brain_turn` planning or verdict request, produce the graph, a capped directory tree at depth 3 or deeper, and a verified `context_paths` manifest, then record one `Context-Map:` line beside the mode line.
+At the start of every task, you MUST call `search_memory` or `list_namespaces` to load any hidden project quirks relevant to your domain before implementing. Before any `brain_turn` planning or verdict request, load `code-search`, produce the graph, a capped directory tree at depth 3 or deeper via `get_directory_tree`/`create_tree_report`, extract signatures, and pass a verified `context_paths` manifest, then record one `Context-Map:` line beside the mode line. Never pass a bare label, directory, or wildcard in `context_paths`.
 
 ## 🛑 BRAIN BRIDGE
 

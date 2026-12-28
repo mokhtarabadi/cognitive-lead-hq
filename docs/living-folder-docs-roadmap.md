@@ -19,7 +19,7 @@ The Living Folder Docs system ensures that architectural knowledge, design ratio
    - Behavior: Introduces structural verification (`lint_folder_docs`) ensuring every component slice owns conforming `README.md` and `DECISIONS.md` files and validates top-line source code pointers.
 
 4. **Gate 4: Review Gate (Quality & Persona Enforcement):**
-   - Locations: `06-personas.md` (QA Engineer & Code Reviewer)
+   - Locations: `prompts/fragments/06-personas-catalog.md` (QA Engineer & Code Reviewer)
    - Behavior: QA rejects changes missing documented rationale or invariants. Code Reviewer rejects tasks with stale or desynchronized sibling docs. Human overrides must be recorded as dated ADRs with rollback instructions.
 
 ## 3. Touch Points & File Locations
@@ -33,7 +33,7 @@ All touch points are anchored in verified repository files:
 - `agents/cognitive-executor.md`: Mirrored execution rules for the Hands.
 - `mcp-context-server/server.py`: Sibling doc resolution in context tools.
 - `mcp-lint-server/server.py`: Sibling doc lint rule.
-- `06-personas.md`: Adversarial QA and Code Reviewer inspection gates.
+- `prompts/fragments/06-personas-catalog.md`: Adversarial QA and Code Reviewer inspection gates.
 - Persistent Memory (`project-memory`): Synchronizing high-level Manager decisions with local slice logs.
 
 ## 4. Concrete Reference Example: `todo-app` Vertical Slice

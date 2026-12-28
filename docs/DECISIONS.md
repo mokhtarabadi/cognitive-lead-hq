@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-28] ADR-032: Docs audit sync for living-folder paths and mode wording
+
+- **Context:** A governance audit found stale living-folder path names, a milestone index that stopped at 27, architecture copy that still named Automatic Mode, and Zed pairing copy that named Google AI Studio plus a git-default manual switch.
+- **Decision:** Point living-folder Gate 4 at `prompts/fragments/06-personas-catalog.md`, list milestone summaries through 29, describe Manual and Relay as the live topologies, and pair Zed with Brain ACP Chat while keeping the git-default `manual` contract in the runbook.
+- **Consequences:** Bound docs match the current fragment path, history index, and dual-mode topology. The Manager then restored git-default `manual` in `.opencode/cognitive-mode.json`; HQ relay stays on `COGNITIVE_MODE=relay`.
+- **Rollback:** Restore the previous `docs/README.md`, `docs/living-folder-docs-roadmap.md`, `docs/zed-acp.md`, `.opencode/cognitive-mode.json`, and this ADR.
+
 ## [2026-12-28] ADR-031: Gated T2 deploy commands in Edit Tool Discipline
 
 - **Context:** Edit Tool Discipline required native tools for every file write and kept shell read-only. That rule also blocked documented Path B deploy commands during a Manager-approved global upgrade.

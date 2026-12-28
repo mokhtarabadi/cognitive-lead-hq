@@ -7,7 +7,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 ## Files
 
 - `conventions.md` — Syntax, naming, file boundaries, and automation patterns (bound spec).
-- `architecture.md` — Repository topology for Manual, Automatic, and Relay modes and the prompt assembly pipeline.
+- `architecture.md` — Repository topology for Manual and Relay modes and the prompt assembly pipeline. Legacy `automatic` fails closed to `manual`.
 - `data_model.md` — Kanban task file schema, session transcripts, brain outputs, goal state, and memory shards.
 - `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, `httpx` launch flag, graceful SSE stop, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
 - `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
@@ -32,7 +32,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `telegram-message-formatting.md` — Message formatting contract for the Telegram MCP (parse mode, length limit, ZWNJ, topic targeting).
 - `living-folder-docs-roadmap.md` — Rollout roadmap for Living Folder Docs.
 - `workflow-upgrade-v8.4.5.md` — Workflow upgrade notes.
-- `history/` — Per-milestone summaries (milestone-1 through milestone-27).
+- `history/` — Per-milestone summaries (milestone-1 through milestone-29).
 
 ## Key Risks & Invariants
 

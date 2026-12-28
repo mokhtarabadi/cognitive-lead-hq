@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Synced HQ governance docs after a no-task audit: `AGENTS.md` now names `prompt-refactor`, tree-report tools, the full Context-Map contract, and the current in-repo platform exception list; `docs/README.md`, `docs/living-folder-docs-roadmap.md`, `docs/zed-acp.md`, and `.opencode/skills/sop-maintenance/SKILL.md` drop stale Automatic, milestone-27, `06-personas.md`, Google AI Studio, and SOP-only claims. Restored git-default `.opencode/cognitive-mode.json` to `manual` after the Manager confirmed that contract; HQ relay stays on `COGNITIVE_MODE=relay`.
 - Forward Relay `RULE VIOLATION WARNING` halts through `brain_turn`, gate Hands T2 global sync on explicit Manager approval, copy Cursor and Claude brain prompts in the U5 upgrade step, and bump the shipped prompt to `10.0.2`.
 - Codified Relay `execute_handoff` continuation and bumped the shipped prompt to `10.0.1`, isolated `mcp-lint-server` pytest loading from `sys.modules["server"]`, documented the canonical closure command `pytest tests/` in `docs/conventions.md`, and synced Web Shell mobile auto-font comments and docs to 14px portrait and 15px landscape.
 - Fixed retrospective digest windowing in `mcp-context-server/friction_sensor.py`: a short `tasks/completed/` lane now tops up from the newest `tasks/archive/` tasks, moved `tasks/completed/` evidence refs resolve to live archive paths in memory without rewriting `friction-sensors.jsonl`, and changelog hits stay inside the active session window (Task 524).

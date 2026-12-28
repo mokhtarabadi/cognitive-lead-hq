@@ -1,6 +1,6 @@
 # Zed Editor + Persistent ACP Daemons (First-Class Hands Workspace)
 
-Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with the External Brain in Google AI Studio (`MODE: manual` in `.opencode/cognitive-mode.json`). All five active coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), Grok Build (`grok`), Cursor (`cursor-agent`), and Gemini CLI (`gemini`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 8 loopback MCP singletons (`127.0.0.1:8101–8103, 8105–8109`), and Zero-Autonomous-Commit (ZAC) enforcement. Three additional harnesses (`Claude Code`, `OpenAI Codex`, and `Muse Code`) are scaffolded in `scripts/acp-hands.sh` and `harnesses/`.
+Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with Brain ACP Chat. The git default remains `.opencode/cognitive-mode.json` `manual`; `COGNITIVE_MODE=relay` enables the bridge. All five active coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), Grok Build (`grok`), Cursor (`cursor-agent`), and Gemini CLI (`gemini`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 8 loopback MCP singletons (`127.0.0.1:8101–8103, 8105–8109`), and Zero-Autonomous-Commit (ZAC) enforcement. Three additional harnesses (`Claude Code`, `OpenAI Codex`, and `Muse Code`) are scaffolded in `scripts/acp-hands.sh` and `harnesses/`.
 
 ## 1. Why Persistent ACP Daemons Are Required (`zed-industries/zed#60213`)
 
@@ -109,15 +109,15 @@ systemctl --user is-active acp-opencode acp-agy acp-grok acp-cursor acp-gemini
 
 Expected output shows `RUNNING` for `opencode`, `agy`, `grok`, `cursor`, and `gemini` with their active child PIDs and `0600` socket paths.
 
-## 4. Daily Workflow: Zed + External Brain (Google AI Studio)
+## 4. Daily Workflow: Zed + Brain ACP Chat
 
 1. **Open the project in Zed over SSH Remote:** Connect from Zed Desktop or Mobile to the remote server and open `/home/mohammad/cognitive-lead-hq` (or any target project).
 2. **Pick your Hands in Zed's Agent Panel:** Open the Agent Panel selector and choose `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, or `Gemini CLI (Hands)`.
-3. **Run Manual Mode (`MODE: manual`) with AI Studio:**
-   - Load `system-prompt.md` (or use the Prompt Composer web tool) in Google AI Studio.
-   - Paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks from AI Studio into the Zed Agent Panel.
-   - For discovery turns, the Hands compiles one `context-reports/<file>.md` bundle and replies with its path; open that file in Zed and send it to AI Studio.
-   - For implementation turns, review the changes in Zed's native Git diff viewer and pass `tasks/qa/<task>.md` back to AI Studio for `[QA Engineer]` and `[Code Reviewer]`.
+3. **Run the live cognitive mode:**
+   - Manual Mode (`manual`): load `system-prompt.md` in Brain ACP Chat or an external courier chat, then paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks into the Zed Agent Panel.
+   - For discovery turns, the Hands compiles one `context-reports/<file>.md` bundle and replies with its path; open that file in Zed and send it to the Brain.
+   - For implementation turns, review the changes in Zed's native Git diff viewer and pass `tasks/qa/<task>.md` back to the Brain for `[QA Engineer]` and `[Code Reviewer]`.
+   - Relay Mode (`relay` or `COGNITIVE_MODE=relay`): the Hands chains `brain_turn` itself. The Manager approves in Brain ACP Chat and never ferries task text.
 4. **Reconnecting after a network drop or closing your laptop:**
    - While you are offline, the `acp-*.service` daemon keeps the CLI child running until the task finishes and stages its diff into `tasks/qa/`.
    - When you reopen Zed and reconnect SSH: if the Agent Panel shows the upstream `#60213` disconnected banner (`Server exited` or `send failed`), run **`workspace: reload`** (`Cmd+Shift+P` / `Ctrl+Shift+P`) or open a new external agent thread and import/load the previous session from Thread History (`session/load` replays any offline updates).
