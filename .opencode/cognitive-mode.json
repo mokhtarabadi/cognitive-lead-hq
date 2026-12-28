@@ -1,4 +1,4 @@
 {
-  "mode": "manual",
+  "mode": "relay",
   "reason": "Manual AI Studio Courier Mode is active by default; set mode to automatic or relay (or COGNITIVE_MODE=automatic|relay) to enable brain_turn."
 }
