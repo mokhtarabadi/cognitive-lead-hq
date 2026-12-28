@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-28] ADR-026: Pure generated-diff summarization on Brain QA and Relay attach
+
+- **Context:** Large release diffs attached full lockfile, generated `harnesses/` copies, and archive-rename hunks to QA and review turns. Those payloads approached the 400k relay cap and truncated hand-authored hunks that the Brain still had to judge.
+- **Decision:** Add a pure stdlib `summarize_generated_diff` parser in `server.py` and call it from `build_diff_attach` and `_diff_candidate` before cap and fence guards. Summarize only lockfile basenames, paths entirely under `harnesses/`, and `R098`-`R100` renames into `tasks/archive/`. Keep every other hunk verbatim. Embed a 16-hex SHA-256 of each summarized raw section so `diff_hash` and QA-to-review dedup stay sensitive to a one-character generated edit. Leave the on-disk Factual Git Diff unchanged. Honor `BRAIN_DIFF_SUMMARIZE_GENERATED=0` as a raw-attach opt-out.
+- **Consequences:** Generated bloat no longer crowds hand-authored hunks out of the 400k attach. A changed summarized section still changes the relay hash. Direct archive edits, low-similarity renames, and moves out of `harnesses/` stay verbatim.
+- **Rollback:** Remove the summarizer helpers and the two call sites, and restore the previous verbatim attach path.
+
+<!-- provenance: tasks/in-progress/525-summarize-large-generated-diffs-in-relay-qa-attach.md -->
+
 ## [2026-12-28] ADR-025: Hash-gated QA-to-Review relay payload deduplication
 
 - **Context:** Chaining `QA_PASSED` into a Code Reviewer turn in the same Brain ACP Chat session re-uploaded the same staged diff, task file, and `context_paths`, even when nothing had changed.

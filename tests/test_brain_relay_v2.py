@@ -2817,3 +2817,138 @@ def test_review_fails_closed_on_vanished_diff_acp_reset_unavailable_non_qa_and_t
     assert saved is False
     assert list((root_e / "tasks" / ".sessions").glob("*.tmp")) == []
 
+
+def test_relay_compose_summarizes_large_generated_diff_and_preserves_dedup_hash_sensitivity(
+    tmp_path,
+):
+    """compose_relay_prompt keeps >450k generated diffs below 400k, preserves dedup, and invalidates on equal-delta lock edits."""
+    root = tmp_path / "relay-525"
+    (root / "tasks" / "qa").mkdir(parents=True)
+    big_lock_lines = "\n".join(f'+sha256 = "{"b" * 80}-{i}"' for i in range(2500))
+    big_harness_lines = "\n".join(
+        f"+generated line {i:04d} " + ("c" * 90) for i in range(2200)
+    )
+    diff_v1 = (
+        "diff --git a/uv.lock b/uv.lock\n"
+        "index 1111111..2222222 100644\n"
+        "--- a/uv.lock\n"
+        "+++ b/uv.lock\n"
+        "@@ -1,1 +1,2500 @@\n"
+        '-version = "1.0.0"\n'
+        '+version = "1.0.1"\n'
+        + big_lock_lines
+        + "\n"
+        "diff --git a/harnesses/codex/AGENTS.md b/harnesses/codex/AGENTS.md\n"
+        "new file mode 100644\n"
+        "index 0000000..3333333\n"
+        "--- /dev/null\n"
+        "+++ b/harnesses/codex/AGENTS.md\n"
+        "@@ -0,0 +1,2200 @@\n"
+        + big_harness_lines
+        + "\n"
+        "diff --git a/mcp-brain-bridge/server.py b/mcp-brain-bridge/server.py\n"
+        "index 4444444..5555555 100644\n"
+        "--- a/mcp-brain-bridge/server.py\n"
+        "+++ b/mcp-brain-bridge/server.py\n"
+        "@@ -10,1 +10,2 @@\n"
+        "+RELAY_HAND_CODE_SENTINEL_525 = True\n"
+    )
+    assert len(diff_v1) > 450_000
+    task_file = root / "tasks" / "qa" / "525-sample.md"
+    task_file.write_text(
+        "# Task 525: sample\n\n## Goal\n\nGoal body.\n\n## Factual Git Diff\n\n"
+        f"<!-- BEGIN_GIT_DIFF -->\n\n```diff\n{diff_v1}\n```\n<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+
+    qa_prompt, qa_meta = relay_v2.compose_relay_prompt(
+        user_prompt="[QA Engineer], please perform adversarial testing.",
+        project_root=str(root),
+        task_id="525",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="qa",
+    )
+    assert len(qa_prompt) < 30_000
+    assert qa_meta["truncated_count"] == 0
+    assert "[generated-diff-summary: 2 file(s) summarized" in qa_prompt
+    assert "RELAY_HAND_CODE_SENTINEL_525 = True" in qa_prompt
+    assert qa_meta["payload_manifest"]["diff"]["truncated"] is False
+    hash_v1 = qa_meta["diff_hash"]
+    assert isinstance(hash_v1, str) and len(hash_v1) == 32
+
+    prior_state = {
+        "session_id": "sess_525",
+        "acp_session_id": "acp_1",
+        "task_id": "525",
+        "turn_id": "turn_qa_525",
+        "qa_passed": True,
+        "usage_used": 50000,
+        "compaction_marker": "",
+        "diff": qa_meta["payload_manifest"]["diff"],
+        "task": qa_meta["payload_manifest"]["task"],
+        "paths": qa_meta["payload_manifest"]["paths"],
+    }
+    rev_prompt, rev_meta = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root),
+        task_id="525",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior_state,
+        current_session={
+            "session_id": "sess_525",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+    )
+    assert rev_meta["dedup"]["applied"] is True
+    assert "[diff-unchanged]" in rev_prompt
+    assert rev_meta["diff_hash"] == hash_v1
+
+    # Equal-delta 1-char edit inside uv.lock MUST change diff_hash and invalidate review dedup.
+    diff_v2 = diff_v1.replace('+version = "1.0.1"', '+version = "1.0.2"', 1)
+    task_file.write_text(
+        "# Task 525: sample\n\n## Goal\n\nGoal body.\n\n## Factual Git Diff\n\n"
+        f"<!-- BEGIN_GIT_DIFF -->\n\n```diff\n{diff_v2}\n```\n<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+    rev_changed, rev_changed_meta = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root),
+        task_id="525",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior_state,
+        current_session={
+            "session_id": "sess_525",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+    )
+    assert rev_changed_meta["diff_hash"] != hash_v1
+    assert rev_changed_meta["dedup"]["applied"] is False
+    assert rev_changed_meta["dedup"]["reason"] == "diff_changed"
+    assert "RELAY_HAND_CODE_SENTINEL_525 = True" in rev_changed
+
+

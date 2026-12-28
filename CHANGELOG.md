@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Summarized large generated diffs on Brain QA and Relay attach in `mcp-brain-bridge`: lockfiles, generated `harnesses/` copies, and `R098`-`R100` `tasks/archive/` renames now attach as compact `--name-status` / `--stat` lines with 16-hex raw section digests, while hand-authored code, doc, and test hunks stay verbatim and the on-disk Factual Git Diff is unchanged. `BRAIN_DIFF_SUMMARIZE_GENERATED=0` restores the raw attach (Task 525).
 - Deduplicated unchanged QA-to-review relay payloads in `mcp-brain-bridge`: after `QA_PASSED` in the same Brain session, a Code Reviewer turn sends compact hash-match references for an unchanged diff, task file, and `context_paths`, while the real 32-hex `diff_hash` still reaches `/relay/ack`. Full re-attach happens on a diff or file edit, session or ACP switch, compaction or usage drop, prior truncation, rejected QA, corrupt state, or `force_attach` / `BRAIN_RELAY_FORCE_ATTACH` (Task 528).
 
 ### Fixed

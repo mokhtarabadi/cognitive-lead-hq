@@ -1021,19 +1021,296 @@ def extract_task_diff(text: str) -> str:
     return "\n".join(bodies)
 
 
+_GENERATED_LOCKFILE_NAMES = frozenset(
+    {"uv.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"}
+)
+_ARCHIVE_RENAME_MIN_SIMILARITY = 98
+_DIFF_OPEN_FENCE_RE = re.compile(r"^(`{3,})(?:diff)?\s*$")
+_DIFF_CLOSE_FENCE_RE = re.compile(r"^(`{3,})\s*$")
+_SIMILARITY_INDEX_RE = re.compile(r"^similarity index (\d+)%\s*$")
+
+
+def _diff_summarize_enabled() -> bool:
+    """Return True unless BRAIN_DIFF_SUMMARIZE_GENERATED explicitly disables summarization.
+
+    Allows an operator to request raw unsummarized lockfile/harness/archive hunks
+    without changing code or tool signatures.
+    """
+    raw = os.environ.get("BRAIN_DIFF_SUMMARIZE_GENERATED")
+    if raw is None or not raw.strip():
+        return True
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _unwrap_diff_fence(text: str) -> tuple[str, str, str]:
+    """Detach one outer `````diff ... ````` wrapper written by stage_and_inject_diff.
+
+    Returns ``(prefix, inner, suffix)`` with ``prefix + inner + suffix == text``.
+    Leaves multi-block or non-outer fences untouched so embedded diff text is safe.
+    """
+    lines = text.splitlines(keepends=True)
+    first_idx = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+    last_idx = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
+    if first_idx is None or last_idx is None or first_idx >= last_idx:
+        return "", text, ""
+    m_open = _DIFF_OPEN_FENCE_RE.match(lines[first_idx].rstrip("\r\n"))
+    m_close = _DIFF_CLOSE_FENCE_RE.match(lines[last_idx].rstrip("\r\n"))
+    if not m_open or not m_close or len(m_close.group(1)) < len(m_open.group(1)):
+        return "", text, ""
+    # Refuse to unwrap when an interior column-0 closing fence exists (multiple blocks).
+    for mid in lines[first_idx + 1 : last_idx]:
+        if _DIFF_CLOSE_FENCE_RE.match(mid.rstrip("\r\n")):
+            return "", text, ""
+    prefix = "".join(lines[: first_idx + 1])
+    inner = "".join(lines[first_idx + 1 : last_idx])
+    suffix = "".join(lines[last_idx:])
+    return prefix, inner, suffix
+
+
+def _unquote_git_path(raw: str) -> str:
+    """Unwrap optional git C-style surrounding quotes without raising."""
+    cleaned = raw.strip().rstrip("\t")
+    if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
+        cleaned = cleaned[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return cleaned
+
+
+def _strip_git_ab_prefix(raw: str, side: str) -> Optional[str]:
+    """Normalize one git diff path header, returning None for /dev/null."""
+    cleaned = _unquote_git_path(raw)
+    if not cleaned or cleaned == "/dev/null":
+        return None
+    prefix = f"{side}/"
+    if cleaned.startswith(prefix):
+        cleaned = cleaned[len(prefix) :]
+    return cleaned or None
+
+
+def _parse_diff_git_header_paths(header_line: str) -> tuple[Optional[str], Optional[str]]:
+    """Extract (old_path, new_path) from a column-0 ``diff --git`` header line."""
+    rest = header_line[len("diff --git ") :].rstrip("\r\n")
+    # Handle quoted git paths first (e.g. '"a/foo bar" "b/foo bar"').
+    if rest.startswith('"'):
+        parts = re.findall(r'"(?:\\.|[^"\\])*"', rest)
+        if len(parts) >= 2:
+            return (
+                _strip_git_ab_prefix(parts[0], "a"),
+                _strip_git_ab_prefix(parts[1], "b"),
+            )
+    # Standard unquoted form: a/<old> b/<new>.
+    marker = " b/"
+    idx = rest.rfind(marker)
+    if idx > 0 and rest.startswith("a/"):
+        old_raw = rest[:idx]
+        new_raw = rest[idx + 1 :]
+        return (
+            _strip_git_ab_prefix(old_raw, "a"),
+            _strip_git_ab_prefix(new_raw, "b"),
+        )
+    tokens = rest.split()
+    if len(tokens) >= 2:
+        return (
+            _strip_git_ab_prefix(tokens[0], "a"),
+            _strip_git_ab_prefix(tokens[1], "b"),
+        )
+    return None, None
+
+
+def _split_git_diff_sections(text: str) -> tuple[str, list[str]]:
+    """Split unified diff text on column-0 ``diff --git `` lines only.
+
+    Hunk body lines always carry a ``+``, ``-``, or leading space prefix, so
+    embedded ``diff --git`` text inside source or test files never triggers a split.
+    """
+    lines = text.splitlines(keepends=True)
+    preamble_lines: list[str] = []
+    sections: list[list[str]] = []
+    current: Optional[list[str]] = None
+    for line in lines:
+        if line.startswith("diff --git "):
+            if current is not None:
+                sections.append(current)
+            current = [line]
+        elif current is None:
+            preamble_lines.append(line)
+        else:
+            current.append(line)
+    if current is not None:
+        sections.append(current)
+    return "".join(preamble_lines), ["".join(sec) for sec in sections]
+
+
+def _parse_git_diff_section(section: str) -> dict[str, Any]:
+    """Parse headers, status, line counts, and raw 16-hex SHA-256 for one file section."""
+    lines = section.splitlines()
+    old_path, new_path = (
+        _parse_diff_git_header_paths(lines[0]) if lines else (None, None)
+    )
+    rename_from: Optional[str] = None
+    rename_to: Optional[str] = None
+    similarity: Optional[int] = None
+    is_new = False
+    is_deleted = False
+    is_binary = False
+    added = 0
+    removed = 0
+    in_hunk = False
+
+    for line in lines[1:]:
+        if not in_hunk:
+            if line.startswith("@@ "):
+                in_hunk = True
+                continue
+            if line.startswith("new file mode "):
+                is_new = True
+            elif line.startswith("deleted file mode "):
+                is_deleted = True
+            elif line.startswith("rename from "):
+                rename_from = _unquote_git_path(line[len("rename from ") :])
+            elif line.startswith("rename to "):
+                rename_to = _unquote_git_path(line[len("rename to ") :])
+            elif line.startswith("Binary files ") or line == "GIT binary patch":
+                is_binary = True
+            elif line.startswith("--- "):
+                old_path = _strip_git_ab_prefix(line[4:], "a")
+            elif line.startswith("+++ "):
+                new_path = _strip_git_ab_prefix(line[4:], "b")
+            else:
+                m_sim = _SIMILARITY_INDEX_RE.match(line)
+                if m_sim:
+                    similarity = int(m_sim.group(1))
+        else:
+            # Count only real hunk additions and removals; ignore hunk markers and no-newline notes.
+            if line.startswith("@@ "):
+                continue
+            if line.startswith("+"):
+                added += 1
+            elif line.startswith("-"):
+                removed += 1
+
+    is_rename = bool(rename_from and rename_to)
+    if is_rename:
+        old_path = rename_from
+        new_path = rename_to
+    if is_rename and similarity is not None:
+        status = f"R{similarity:03d}"
+    elif is_new or old_path is None:
+        status = "A"
+    elif is_deleted or new_path is None:
+        status = "D"
+    else:
+        status = "M"
+
+    return {
+        "old_path": old_path,
+        "new_path": new_path,
+        "is_rename": is_rename,
+        "similarity": similarity,
+        "is_binary": is_binary,
+        "status": status,
+        "added": added,
+        "removed": removed,
+        "sha256": hashlib.sha256(section.encode("utf-8")).hexdigest()[:16],
+    }
+
+
+def _classify_generated_section(info: dict[str, Any]) -> Optional[str]:
+    """Return a summary category only for approved generated or rename-only archive paths.
+
+    Fail-closed: hand-authored code, docs, tests, direct edits under tasks/archive/,
+    low-similarity (<98%) renames, and moves out of harnesses/ always return None.
+    """
+    old_path = info.get("old_path")
+    new_path = info.get("new_path")
+    active_paths = [p for p in (old_path, new_path) if isinstance(p, str) and p]
+    if not active_paths:
+        return None
+    if any(".." in PurePosixPath(p).parts for p in active_paths):
+        return None
+    if all(PurePosixPath(p).name in _GENERATED_LOCKFILE_NAMES for p in active_paths):
+        return "lockfile"
+    if all(p.startswith("harnesses/") for p in active_paths):
+        return "generated-harness"
+    if (
+        info.get("is_rename")
+        and isinstance(new_path, str)
+        and new_path.startswith("tasks/archive/")
+        and isinstance(info.get("similarity"), int)
+        and info["similarity"] >= _ARCHIVE_RENAME_MIN_SIMILARITY
+    ):
+        return "archive-rename"
+    return None
+
+
+def summarize_generated_diff(diff: str) -> str:
+    """Summarize lockfiles, generated harnesses/ copies, and R098-R100 archive renames.
+
+    Pure stdlib helper: operates directly on extracted Factual Git Diff text with
+    zero subprocess calls. Keeps all hand-authored code, doc, and test hunks
+    verbatim. Embeds a 16-hex SHA-256 of each summarized section so any edit
+    changes relay diff_hash and prevents false spin-pauses or false dedup.
+    Returns ``diff`` byte-for-byte unchanged when no generated section matches
+    or when ``BRAIN_DIFF_SUMMARIZE_GENERATED`` disables summarization.
+    """
+    if not diff or not _diff_summarize_enabled():
+        return diff
+    fence_prefix, inner, fence_suffix = _unwrap_diff_fence(diff)
+    preamble, sections = _split_git_diff_sections(inner)
+    if not sections:
+        return diff
+
+    summary_lines: list[str] = []
+    summarized_raw_chars = 0
+    verbatim_sections: list[str] = []
+
+    for section in sections:
+        info = _parse_git_diff_section(section)
+        category = _classify_generated_section(info)
+        if category is None:
+            verbatim_sections.append(section)
+            continue
+        summarized_raw_chars += len(section)
+        if info["is_rename"]:
+            path_display = f"{info['old_path']} -> {info['new_path']}"
+        else:
+            path_display = str(info["new_path"] or info["old_path"] or "unknown")
+        stat_part = "binary" if info["is_binary"] else f"+{info['added']}/-{info['removed']} lines"
+        summary_lines.append(
+            f"{info['status']}\t{path_display} | {stat_part} | sha256={info['sha256']} | {category}"
+        )
+
+    if not summary_lines:
+        return diff
+
+    summary_body = "\n".join(summary_lines)
+    header = (
+        f"[generated-diff-summary: {len(summary_lines)} file(s) summarized "
+        f"({summarized_raw_chars} -> {len(summary_body)} chars); "
+        "hand-authored hunks below remain verbatim; full raw hunks stay on disk in the task file]\n"
+    )
+    summary_block = header + summary_body + "\n"
+    if verbatim_sections:
+        assembled = preamble + summary_block + "\n" + "".join(verbatim_sections)
+    else:
+        assembled = preamble + summary_block
+    return fence_prefix + assembled + fence_suffix
+
+
 def build_diff_attach(task_id: str, project_root: Optional[str] = None) -> str:
     """Assemble the labeled changed-hunks block.
 
-    Contains the task file's Factual Git Diff content verbatim so QA and
-    reviewer turns judge the actual changes, never a summary. Content
-    caps at _TASK_DIFF_CAP chars with a truncation note that orders
-    UNVERIFIABLE-not-REJECTED for unseen scope (the Brain has no file
-    tools, so the note addresses pulls to the Hands, never to the Brain). When the hunks
-    cannot attach, an inline UNAVAILABLE/EMPTY note is returned INSTEAD
-    of "" — stderr is invisible to the model, so a silent "" made the
-    Brain reject blind ("no diff present, cannot judge"); the inline
-    note tells it WHY (unresolvable file vs empty diff block) and the
-    remedy (pass project_root, or paste hunks inline). Never raises.
+    Hand-authored hunks stay verbatim. Lockfiles, generated ``harnesses/``
+    copies, and ``R098``-``R100`` ``tasks/archive/`` renames attach as
+    compact ``--name-status`` / ``--stat`` summaries with raw section
+    digests. Content caps at _TASK_DIFF_CAP chars with a truncation note
+    that orders UNVERIFIABLE-not-REJECTED for unseen scope (the Brain has
+    no file tools, so the note addresses pulls to the Hands, never to the
+    Brain). When the hunks cannot attach, an inline UNAVAILABLE/EMPTY note
+    is returned INSTEAD of "" — stderr is invisible to the model, so a
+    silent "" made the Brain reject blind ("no diff present, cannot
+    judge"); the inline note tells it WHY (unresolvable file vs empty
+    diff block) and the remedy (pass project_root, or paste hunks inline).
+    Never raises.
     """
     try:
         tid = task_id.strip() if isinstance(task_id, str) else "task"
@@ -1066,6 +1343,9 @@ def build_diff_attach(task_id: str, project_root: Optional[str] = None) -> str:
                 f"(stage_and_inject_diff), then re-run this turn. "
                 f"Do NOT reject blind on missing hunks."
             )
+        # Summarize lockfiles, generated harnesses/ copies, and R098-R100 archive renames
+        # before cap enforcement so generated bloat never truncates hand-authored hunks.
+        diff = summarize_generated_diff(diff)
         try:
             rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
         except (OSError, ValueError):
@@ -1674,6 +1954,9 @@ def _diff_candidate(task_id: object, project_root: Optional[str] = None) -> dict
                 "text": "",
                 "inline": True,
             }
+        # Apply the same generated-diff summarization on the live Relay v2 candidate path
+        # so compose_relay_prompt stays well under the 400k prompt cap.
+        diff = summarize_generated_diff(diff)
         try:
             rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
         except (OSError, ValueError):
