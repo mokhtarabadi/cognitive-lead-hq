@@ -1962,3 +1962,858 @@ def test_brain_turn_mcp_async_keepalive_preserves_sync_and_cleans_up_on_error(mo
     assert len(info_ctx.calls) >= 2
     assert all(call[0] == "info" for call in info_ctx.calls)
     assert info_pending == []
+
+
+def _short_hash(text: str) -> str:
+    """Return the same 32-hex digest the relay ack already uses."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def _build_qa_task_workspace(tmp_path: Path) -> Path:
+    """Create a QA task file and one attached source file for dedup tests."""
+    root = tmp_path
+    (root / "tasks" / "qa").mkdir(parents=True)
+    (root / "src").mkdir()
+    diff_body = ("UNIQUE_DIFF_MARKER_528\n" * 40)[:800]
+    (root / "tasks" / "qa" / "528-sample.md").write_text(
+        "\n".join(
+            [
+                "# Task 528: sample",
+                "",
+                "## Goal",
+                "",
+                "UNIQUE_TASK_GOAL_528",
+                "",
+                "## Execution Log & Reasoning",
+                "",
+                "QA workspace fixture.",
+                "",
+                "## Factual Git Diff",
+                "",
+                "<!-- BEGIN_GIT_DIFF -->",
+                diff_body,
+                "<!-- END_GIT_DIFF -->",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (root / "src" / "app.py").write_text(
+        "UNIQUE_SOURCE_MARKER_528 = True\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+class _DedupRecorder:
+    """Capture submitted prompts, ack hashes, and the next Brain reply."""
+
+    def __init__(self) -> None:
+        self.session = {
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "harness": "agy",
+            "meta": {"usage": {"used": 50000}},
+        }
+        self.reply = "VERDICT: QA_PASSED"
+        self.prompts: list[str] = []
+        self.acks: list[dict] = []
+        self.turn_seq = 0
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        body = None
+        if request.content:
+            body = json.loads(request.content.decode("utf-8"))
+        if request.url.path == "/api/projects/resolve":
+            return _json_response(
+                200,
+                {
+                    "session": dict(self.session),
+                    "relay_status": {"in_flight": False},
+                },
+            )
+        if request.url.path.endswith("/relay/ack"):
+            self.acks.append(body or {})
+            return _json_response(200, {"ok": True})
+        if request.url.path.endswith("/prompt"):
+            self.prompts.append(str((body or {}).get("text") or ""))
+            self.turn_seq += 1
+            return _json_response(
+                202,
+                {
+                    "turn_id": f"turn_{self.turn_seq}",
+                    "user_message": {"message_id": f"user_{self.turn_seq}"},
+                },
+            )
+        if "/turns/" in request.url.path:
+            turn_id = f"turn_{self.turn_seq}"
+            payload = _turn_payload("done", self.reply, message_id=f"msg_{self.turn_seq}")
+            payload["turn"]["turn_id"] = turn_id
+            return _json_response(200, payload)
+        return _json_response(500, {"error": "unexpected"})
+
+
+def _run_dedup_turn(
+    root: Path,
+    recorder: _DedupRecorder,
+    *,
+    user_prompt: str,
+    stage: str | None,
+    force_attach: bool = False,
+    env: dict | None = None,
+) -> dict:
+    """Run one mocked relay turn against the dedup workspace."""
+    clock = _Clock()
+    transport = httpx.MockTransport(recorder.handler)
+    client = httpx.Client(transport=transport, base_url="http://127.0.0.1:8110")
+    environ = {
+        "BRAIN_VIEWER_URL": "http://127.0.0.1:8110",
+        "BRAIN_VIEWER_TOKEN": TOKEN,
+        "BRAIN_RELAY_TIMEOUT_S": "5.0",
+    }
+    if env:
+        environ.update(env)
+    call_kwargs = {}
+    if force_attach:
+        call_kwargs["force_attach"] = True
+    try:
+        return relay_v2.run_relay_turn(
+            user_prompt=user_prompt,
+            pre=_pre(root, task_id="528"),
+            requested_root=str(root),
+            mode_source="test",
+            include_bundle=True,
+            include_diff=True,
+            context_paths=["src/app.py"],
+            stage=stage,
+            task_candidate_fn=bridge._task_candidate,
+            diff_candidate_fn=bridge._diff_candidate,
+            path_candidates_fn=bridge._path_candidates,
+            qa_like_fn=bridge._qa_like_prompt,
+            persist_fn=bridge.persist_brain_turn_output,
+            shape_fn=lambda _result: None,
+            env=environ,
+            http_client=client,
+            monotonic_fn=clock.monotonic,
+            sleep_fn=clock.sleep,
+            gmtime_fn=time.gmtime,
+            **call_kwargs,
+        )
+    finally:
+        client.close()
+
+
+def _qa_then_ready(root: Path, recorder: _DedupRecorder) -> dict:
+    """Complete one QA_PASSED turn and return its relay result."""
+    recorder.reply = "adversarial notes\nVERDICT: QA_PASSED"
+    return _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[QA Engineer], please perform adversarial testing.",
+        stage="qa",
+    )
+
+
+def test_qa_passed_to_review_reuses_unchanged_diff_and_attachments_while_keeping_ack_diff_hash(
+    tmp_path,
+):
+    """Unchanged QA_PASSED to review reuses attachments and keeps the ack hash."""
+    root = _build_qa_task_workspace(tmp_path)
+    recorder = _DedupRecorder()
+    qa = _qa_then_ready(root, recorder)
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[0]
+    assert "UNIQUE_SOURCE_MARKER_528" in recorder.prompts[0]
+    assert "UNIQUE_TASK_GOAL_528" in recorder.prompts[0]
+    state_path = root / "tasks" / ".sessions" / "relay-payload-state.json"
+    assert state_path.is_file()
+    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    stored = state_path.read_text(encoding="utf-8")
+    assert "UNIQUE_DIFF_MARKER_528" not in stored
+    assert "UNIQUE_SOURCE_MARKER_528" not in stored
+
+    recorder.reply = "review notes\nPO_REVIEW_PENDING"
+    review = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="Handoff-ID: hoff_aabbccddeeff\n[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    review_prompt = recorder.prompts[1]
+    diff_text = str(bridge._diff_candidate("528", project_root=str(root)).get("text") or "")
+    expected_hash = _short_hash(diff_text)
+    assert "UNIQUE_DIFF_MARKER_528" not in review_prompt
+    assert "UNIQUE_SOURCE_MARKER_528" not in review_prompt
+    assert "[diff-unchanged]" in review_prompt
+    assert "[paths-unchanged]" in review_prompt
+    assert "[task-unchanged]" in review_prompt
+    assert expected_hash in review_prompt
+    assert qa["relay"]["turn_id"] in review_prompt
+    dedup = review["relay"]["payload_dedup"]
+    assert dedup["applied"] is True
+    assert dedup["reason"] == "unchanged_qa_passed_to_review"
+    assert dedup["chars_saved"] > 0
+    assert recorder.acks[-1]["diff_hash"] == expected_hash
+
+    recorder.reply = "second review\nPO_REVIEW_PENDING"
+    again = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[2]
+    assert again["relay"]["payload_dedup"]["applied"] is False
+    assert again["relay"]["payload_dedup"]["reason"] == "no_prior_qa_passed"
+
+
+def test_review_reattaches_full_payload_after_diff_file_or_task_edit(tmp_path):
+    """Diff, source, or task-only edits change what the review turn re-attaches."""
+    # Sub-case A: edited diff forces a full re-attach.
+    root_a = _build_qa_task_workspace(tmp_path / "diff-edit")
+    rec_a = _DedupRecorder()
+    _qa_then_ready(root_a, rec_a)
+    task_a = root_a / "tasks" / "qa" / "528-sample.md"
+    task_a.write_text(
+        task_a.read_text(encoding="utf-8").replace(
+            "UNIQUE_DIFF_MARKER_528", "UNIQUE_DIFF_EDITED_528"
+        ),
+        encoding="utf-8",
+    )
+    rec_a.reply = "PO_REVIEW_PENDING"
+    edited = _run_dedup_turn(
+        root_a,
+        rec_a,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_EDITED_528" in rec_a.prompts[-1]
+    assert "UNIQUE_SOURCE_MARKER_528" in rec_a.prompts[-1]
+    assert "UNIQUE_TASK_GOAL_528" in rec_a.prompts[-1]
+    assert edited["relay"]["payload_dedup"]["applied"] is False
+    assert edited["relay"]["payload_dedup"]["reason"] == "diff_changed"
+
+    # Sub-case B: edited source file forces a full re-attach.
+    root_b = _build_qa_task_workspace(tmp_path / "file-edit")
+    rec_b = _DedupRecorder()
+    _qa_then_ready(root_b, rec_b)
+    (root_b / "src" / "app.py").write_text(
+        "UNIQUE_SOURCE_EDITED_528 = True\n",
+        encoding="utf-8",
+    )
+    rec_b.reply = "PO_REVIEW_PENDING"
+    file_edit = _run_dedup_turn(
+        root_b,
+        rec_b,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_b.prompts[-1]
+    assert "UNIQUE_SOURCE_EDITED_528" in rec_b.prompts[-1]
+    assert "UNIQUE_TASK_GOAL_528" in rec_b.prompts[-1]
+    assert file_edit["relay"]["payload_dedup"]["applied"] is False
+    assert file_edit["relay"]["payload_dedup"]["reason"] == "file_changed"
+
+    # Sub-case C: only the task working body changed.
+    root_c = _build_qa_task_workspace(tmp_path / "task-edit")
+    rec_c = _DedupRecorder()
+    _qa_then_ready(root_c, rec_c)
+    task_c = root_c / "tasks" / "qa" / "528-sample.md"
+    task_c.write_text(
+        task_c.read_text(encoding="utf-8").replace(
+            "QA workspace fixture.",
+            "QA workspace fixture.\nQA Round 1: QA_PASSED",
+        ),
+        encoding="utf-8",
+    )
+    rec_c.reply = "PO_REVIEW_PENDING"
+    task_edit = _run_dedup_turn(
+        root_c,
+        rec_c,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    prompt_c = rec_c.prompts[-1]
+    assert "QA Round 1: QA_PASSED" in prompt_c
+    assert "UNIQUE_DIFF_MARKER_528" not in prompt_c
+    assert "UNIQUE_SOURCE_MARKER_528" not in prompt_c
+    dedup_c = task_edit["relay"]["payload_dedup"]
+    assert dedup_c["applied"] is True
+    assert "diff" in dedup_c["deduped_slots"]
+    assert "task" not in dedup_c["deduped_slots"]
+
+
+def test_review_reattaches_full_payload_on_session_or_acp_session_switch(tmp_path):
+    """A Brain session or ACP session switch re-attaches the full payload."""
+    root = _build_qa_task_workspace(tmp_path / "session")
+    recorder = _DedupRecorder()
+    recorder.session["session_id"] = "sess_A"
+    _qa_then_ready(root, recorder)
+    recorder.session["session_id"] = "sess_B"
+    recorder.reply = "PO_REVIEW_PENDING"
+    switched = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[-1]
+    assert switched["relay"]["payload_dedup"]["applied"] is False
+
+    root_acp = _build_qa_task_workspace(tmp_path / "acp")
+    rec_acp = _DedupRecorder()
+    rec_acp.session["session_id"] = "sess_A"
+    rec_acp.session["acp_session_id"] = "acp_1"
+    _qa_then_ready(root_acp, rec_acp)
+    rec_acp.session["acp_session_id"] = "acp_2"
+    rec_acp.reply = "PO_REVIEW_PENDING"
+    acp_switch = _run_dedup_turn(
+        root_acp,
+        rec_acp,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_acp.prompts[-1]
+    assert acp_switch["relay"]["payload_dedup"]["applied"] is False
+    assert acp_switch["relay"]["payload_dedup"]["reason"] == "acp_session_switched"
+
+
+def test_review_reattaches_full_payload_on_compaction_boundary_or_usage_drop(tmp_path):
+    """Usage drop, compaction marker change, or explicit compacted flag re-attaches."""
+    root = _build_qa_task_workspace(tmp_path / "usage")
+    recorder = _DedupRecorder()
+    recorder.session["meta"] = {"usage": {"used": 80000}}
+    _qa_then_ready(root, recorder)
+    recorder.session["meta"] = {"usage": {"used": 20000}}
+    recorder.reply = "PO_REVIEW_PENDING"
+    dropped = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[-1]
+    assert dropped["relay"]["payload_dedup"]["applied"] is False
+    assert dropped["relay"]["payload_dedup"]["reason"] == "usage_drop_compaction"
+
+    root_epoch = _build_qa_task_workspace(tmp_path / "epoch")
+    rec_epoch = _DedupRecorder()
+    rec_epoch.session["meta"] = {"compaction_epoch": 1}
+    _qa_then_ready(root_epoch, rec_epoch)
+    rec_epoch.session["meta"] = {"compaction_epoch": 2}
+    rec_epoch.reply = "PO_REVIEW_PENDING"
+    epoch = _run_dedup_turn(
+        root_epoch,
+        rec_epoch,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_epoch.prompts[-1]
+    assert epoch["relay"]["payload_dedup"]["applied"] is False
+    assert epoch["relay"]["payload_dedup"]["reason"] == "compaction_boundary"
+
+    root_direct = _build_qa_task_workspace(tmp_path / "direct")
+    diff_cand = bridge._diff_candidate("528", project_root=str(root_direct))
+    task_cand = bridge._task_candidate("528", project_root=str(root_direct))
+    path_cand = bridge._path_candidates(["src/app.py"], project_root=str(root_direct))[0]
+    valid_state = {
+        "session_id": "sess_528",
+        "acp_session_id": "acp_1",
+        "task_id": "528",
+        "turn_id": "turn_qa",
+        "qa_passed": True,
+        "usage_used": 50000,
+        "compaction_marker": "",
+        "diff": {
+            "path": str(diff_cand.get("path") or ""),
+            "hash": _short_hash(str(diff_cand.get("text") or "")),
+            "chars": len(str(diff_cand.get("text") or "")),
+            "truncated": False,
+        },
+        "task": {
+            "path": str(task_cand.get("path") or ""),
+            "hash": _short_hash(str(task_cand.get("text") or "")),
+            "chars": len(str(task_cand.get("text") or "")),
+            "truncated": False,
+        },
+        "paths": {
+            str(path_cand.get("path") or "src/app.py"): {
+                "hash": _short_hash(str(path_cand.get("text") or "")),
+                "chars": len(str(path_cand.get("text") or "")),
+                "truncated": False,
+            }
+        },
+    }
+    composed, meta = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root_direct),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=["src/app.py"],
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=valid_state,
+        current_session={
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+        compacted=True,
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in composed
+    assert meta["dedup"]["applied"] is False
+    assert meta["dedup"]["reason"] == "explicit_compaction_boundary"
+
+
+def test_review_reattaches_on_force_attach_env_qa_rejected_truncated_and_mcp_schema(
+    tmp_path,
+):
+    """Force attach, rejected QA, prior truncation, and the MCP schema stay fail-closed."""
+    import inspect
+
+    root = _build_qa_task_workspace(tmp_path / "force")
+    recorder = _DedupRecorder()
+    _qa_then_ready(root, recorder)
+    recorder.reply = "PO_REVIEW_PENDING"
+    forced = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+        force_attach=True,
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[-1]
+    assert forced["relay"]["payload_dedup"]["applied"] is False
+    assert forced["relay"]["payload_dedup"]["reason"] == "force_attach"
+
+    root_env = _build_qa_task_workspace(tmp_path / "env")
+    rec_env = _DedupRecorder()
+    _qa_then_ready(root_env, rec_env)
+    rec_env.reply = "PO_REVIEW_PENDING"
+    env_forced = _run_dedup_turn(
+        root_env,
+        rec_env,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+        env={"BRAIN_RELAY_FORCE_ATTACH": "1"},
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_env.prompts[-1]
+    assert env_forced["relay"]["payload_dedup"]["applied"] is False
+    assert env_forced["relay"]["payload_dedup"]["reason"] == "force_attach"
+
+    root_rej = _build_qa_task_workspace(tmp_path / "rejected")
+    rec_rej = _DedupRecorder()
+    rec_rej.reply = "```\nVERDICT: QA_PASSED\n```\nVERDICT: QA_REJECTED"
+    _run_dedup_turn(
+        root_rej,
+        rec_rej,
+        user_prompt="[QA Engineer], please perform adversarial testing.",
+        stage="qa",
+    )
+    rec_rej.reply = "PO_REVIEW_PENDING"
+    rejected = _run_dedup_turn(
+        root_rej,
+        rec_rej,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_rej.prompts[-1]
+    assert rejected["relay"]["payload_dedup"]["applied"] is False
+    assert rejected["relay"]["payload_dedup"]["reason"] == "no_prior_qa_passed"
+
+    root_trunc = _build_qa_task_workspace(tmp_path / "trunc")
+    diff_cand = bridge._diff_candidate("528", project_root=str(root_trunc))
+    task_cand = bridge._task_candidate("528", project_root=str(root_trunc))
+    path_cand = bridge._path_candidates(["src/app.py"], project_root=str(root_trunc))[0]
+    prior = {
+        "session_id": "sess_528",
+        "acp_session_id": "acp_1",
+        "task_id": "528",
+        "turn_id": "turn_qa",
+        "qa_passed": True,
+        "usage_used": None,
+        "compaction_marker": "",
+        "diff": {
+            "path": str(diff_cand.get("path") or ""),
+            "hash": _short_hash(str(diff_cand.get("text") or "")),
+            "chars": len(str(diff_cand.get("text") or "")),
+            "truncated": True,
+        },
+        "task": {
+            "path": str(task_cand.get("path") or ""),
+            "hash": _short_hash(str(task_cand.get("text") or "")),
+            "chars": len(str(task_cand.get("text") or "")),
+            "truncated": False,
+        },
+        "paths": {
+            str(path_cand.get("path") or "src/app.py"): {
+                "hash": _short_hash(str(path_cand.get("text") or "")),
+                "chars": len(str(path_cand.get("text") or "")),
+                "truncated": False,
+            }
+        },
+    }
+    composed, meta = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root_trunc),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=["src/app.py"],
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior,
+        current_session={
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "meta": {},
+        },
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in composed
+    assert meta["dedup"]["applied"] is False
+    assert meta["dedup"]["reason"] == "prior_truncated"
+
+    assert inspect.iscoroutinefunction(bridge.brain_turn) is False
+    tool = bridge.mcp._tool_manager.get_tool("brain_turn")
+    assert tool is not None
+    assert "force_attach" in tool.parameters["properties"]
+    assert "ctx" not in tool.parameters["properties"]
+    assert tool.description == bridge.brain_turn.__doc__
+
+
+def test_relay_payload_state_fails_closed_on_corrupt_json_or_symlink(tmp_path):
+    """Corrupt or symlinked payload state falls back to a full review attach."""
+    root = _build_qa_task_workspace(tmp_path / "corrupt")
+    recorder = _DedupRecorder()
+    _qa_then_ready(root, recorder)
+    state_path = root / "tasks" / ".sessions" / "relay-payload-state.json"
+    state_path.write_text("{corrupt-json", encoding="utf-8")
+    recorder.reply = "PO_REVIEW_PENDING"
+    corrupt = _run_dedup_turn(
+        root,
+        recorder,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in recorder.prompts[-1]
+    assert corrupt["relay"]["payload_dedup"]["applied"] is False
+
+    root_link = _build_qa_task_workspace(tmp_path / "symlink")
+    sessions = root_link / "tasks" / ".sessions"
+    sessions.mkdir(parents=True)
+    outside = root_link / "outside.txt"
+    outside.write_text("sentinel", encoding="utf-8")
+    (sessions / "relay-payload-state.json").symlink_to(outside)
+    rec_link = _DedupRecorder()
+    qa = _qa_then_ready(root_link, rec_link)
+    assert qa["status"] == "REPORT"
+    assert outside.read_text(encoding="utf-8") == "sentinel"
+    rec_link.reply = "PO_REVIEW_PENDING"
+    linked = _run_dedup_turn(
+        root_link,
+        rec_link,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert "UNIQUE_DIFF_MARKER_528" in rec_link.prompts[-1]
+    assert linked["relay"]["payload_dedup"]["applied"] is False
+    assert outside.read_text(encoding="utf-8") == "sentinel"
+
+
+def test_payload_manifest_truncation_isolated_per_slot_on_shared_task_path(tmp_path):
+    """Shared diff/task filenames must track truncation per (slot, path) and dropped slots."""
+    root = _build_qa_task_workspace(tmp_path / "slot-isolation")
+    task_file = root / "tasks" / "qa" / "528-sample.md"
+    large_goal = "GOAL_PADDING_BLOCK_528 " * 220
+    diff_body = ("UNIQUE_DIFF_MARKER_528\n" * 12)[:260]
+    task_file.write_text(
+        "\n".join(
+            [
+                "# Task 528: sample",
+                "",
+                "## Goal",
+                "",
+                large_goal,
+                "",
+                "## Factual Git Diff",
+                "",
+                "<!-- BEGIN_GIT_DIFF -->",
+                diff_body,
+                "<!-- END_GIT_DIFF -->",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    qa_prompt = "[QA Engineer], please perform adversarial testing."
+    diff_cand = bridge._diff_candidate("528", project_root=str(root))
+    assert diff_cand is not None
+    # Budget fits base prompt + full diff, but forces the shared-path task slot to truncate or drop.
+    tight_budget = len(qa_prompt) + len(str(diff_cand.get("text") or "")) + 220
+    _, qa_meta = relay_v2.compose_relay_prompt(
+        user_prompt=qa_prompt,
+        project_root=str(root),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=tight_budget,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="qa",
+    )
+    manifest = qa_meta["payload_manifest"]
+    assert manifest["diff"]["truncated"] is False
+    assert manifest["task"]["truncated"] is True
+
+    prior_state = {
+        "session_id": "sess_528",
+        "acp_session_id": "acp_1",
+        "task_id": "528",
+        "turn_id": "turn_qa_1",
+        "qa_passed": True,
+        "usage_used": 50000,
+        "compaction_marker": "",
+        "diff": manifest["diff"],
+        "task": manifest["task"],
+        "paths": manifest["paths"],
+    }
+    review_prompt, review_meta = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior_state,
+        current_session={
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+    )
+    assert review_meta["dedup"]["applied"] is True
+    assert "[diff-unchanged]" in review_prompt
+    assert "[task-unchanged]" not in review_prompt
+    assert "GOAL_PADDING_BLOCK_528" in review_prompt
+
+    # Case 2: diff itself is truncated while a smaller same-path task body fits or drops.
+    root_diff_trunc = _build_qa_task_workspace(tmp_path / "diff-truncated")
+    task_file_2 = root_diff_trunc / "tasks" / "qa" / "528-sample.md"
+    huge_diff = ("HUGE_DIFF_LINE_528\n" * 400)
+    task_file_2.write_text(
+        "\n".join(
+            [
+                "# Task 528: sample",
+                "",
+                "## Goal",
+                "",
+                "SHORT_GOAL_528",
+                "",
+                "## Factual Git Diff",
+                "",
+                "<!-- BEGIN_GIT_DIFF -->",
+                huge_diff,
+                "<!-- END_GIT_DIFF -->",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    _, qa_meta_2 = relay_v2.compose_relay_prompt(
+        user_prompt=qa_prompt,
+        project_root=str(root_diff_trunc),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=1200,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="qa",
+    )
+    manifest_2 = qa_meta_2["payload_manifest"]
+    assert manifest_2["diff"]["truncated"] is True
+    prior_state_2 = {
+        "session_id": "sess_528",
+        "acp_session_id": "acp_1",
+        "task_id": "528",
+        "turn_id": "turn_qa_2",
+        "qa_passed": True,
+        "usage_used": 50000,
+        "compaction_marker": "",
+        "diff": manifest_2["diff"],
+        "task": manifest_2["task"],
+        "paths": manifest_2["paths"],
+    }
+    review_prompt_2, review_meta_2 = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root_diff_trunc),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=None,
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior_state_2,
+        current_session={
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+    )
+    assert review_meta_2["dedup"]["applied"] is False
+    assert review_meta_2["dedup"]["reason"] == "prior_truncated"
+    assert "HUGE_DIFF_LINE_528" in review_prompt_2
+
+
+def test_review_fails_closed_on_vanished_diff_acp_reset_unavailable_non_qa_and_tmp_cleanup(
+    tmp_path, monkeypatch
+):
+    """Vanished diff, cleared ACP ID, unavailable stubs, non-QA stage, and failed saves stay safe."""
+    # Sub-case A: diff block emptied between QA_PASSED and review forces full re-attach.
+    root_a = _build_qa_task_workspace(tmp_path / "vanished-diff")
+    rec_a = _DedupRecorder()
+    _qa_then_ready(root_a, rec_a)
+    task_a = root_a / "tasks" / "qa" / "528-sample.md"
+    task_a.write_text(
+        "# Task 528: sample\n\n## Goal\n\nUNIQUE_TASK_GOAL_528\n\n"
+        "## Factual Git Diff\n\n<!-- BEGIN_GIT_DIFF -->\n<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+    rec_a.reply = "PO_REVIEW_PENDING"
+    vanished = _run_dedup_turn(
+        root_a,
+        rec_a,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert vanished["relay"]["payload_dedup"]["applied"] is False
+    assert vanished["relay"]["payload_dedup"]["reason"] == "diff_changed"
+    assert "UNIQUE_SOURCE_MARKER_528" in rec_a.prompts[-1]
+
+    # Sub-case B: ACP session reset from acp_1 to empty fails closed.
+    root_b = _build_qa_task_workspace(tmp_path / "acp-reset")
+    rec_b = _DedupRecorder()
+    rec_b.session["acp_session_id"] = "acp_1"
+    _qa_then_ready(root_b, rec_b)
+    rec_b.session["acp_session_id"] = ""
+    rec_b.reply = "PO_REVIEW_PENDING"
+    acp_reset = _run_dedup_turn(
+        root_b,
+        rec_b,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert acp_reset["relay"]["payload_dedup"]["applied"] is False
+    assert acp_reset["relay"]["payload_dedup"]["reason"] == "acp_session_switched"
+    assert "UNIQUE_DIFF_MARKER_528" in rec_b.prompts[-1]
+
+    # Sub-case C: unavailable context_paths entry is never hashed or deduplicated.
+    root_c = _build_qa_task_workspace(tmp_path / "unavailable-path")
+    _, qa_meta_c = relay_v2.compose_relay_prompt(
+        user_prompt="[QA Engineer], please perform adversarial testing.",
+        project_root=str(root_c),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=["src/app.py", "src/missing.py"],
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="qa",
+    )
+    manifest_c = qa_meta_c["payload_manifest"]
+    assert "src/app.py" in manifest_c["paths"]
+    assert "src/missing.py" not in manifest_c["paths"]
+    prior_c = {
+        "session_id": "sess_528",
+        "acp_session_id": "acp_1",
+        "task_id": "528",
+        "turn_id": "turn_qa_c",
+        "qa_passed": True,
+        "usage_used": 50000,
+        "compaction_marker": "",
+        "diff": manifest_c["diff"],
+        "task": manifest_c["task"],
+        "paths": manifest_c["paths"],
+    }
+    rev_c, rev_meta_c = relay_v2.compose_relay_prompt(
+        user_prompt="[Code Reviewer], please perform the final review.",
+        project_root=str(root_c),
+        task_id="528",
+        include_bundle=True,
+        include_diff=True,
+        context_paths=["src/app.py", "src/missing.py"],
+        max_prompt_chars=400_000,
+        task_candidate_fn=bridge._task_candidate,
+        diff_candidate_fn=bridge._diff_candidate,
+        path_candidates_fn=bridge._path_candidates,
+        qa_like_fn=bridge._qa_like_prompt,
+        stage="review",
+        prior_payload_state=prior_c,
+        current_session={
+            "session_id": "sess_528",
+            "acp_session_id": "acp_1",
+            "meta": {"usage": {"used": 50000}},
+        },
+    )
+    assert rev_meta_c["dedup"]["applied"] is True
+    assert "UNIQUE_SOURCE_MARKER_528" not in rev_c
+    assert "[unavailable:" in rev_c
+    assert "[paths-unchanged] src/missing.py" not in rev_c
+
+    # Sub-case D: explicit non-QA stage cannot arm qa_passed dedup.
+    root_d = _build_qa_task_workspace(tmp_path / "non-qa-stage")
+    rec_d = _DedupRecorder()
+    rec_d.reply = "Plan summary quoting prior verdict.\nVERDICT: QA_PASSED"
+    _run_dedup_turn(
+        root_d,
+        rec_d,
+        user_prompt="Review the architectural plan before implementation.",
+        stage="plan",
+    )
+    rec_d.reply = "PO_REVIEW_PENDING"
+    after_plan = _run_dedup_turn(
+        root_d,
+        rec_d,
+        user_prompt="[Code Reviewer], please perform the final review.",
+        stage="review",
+    )
+    assert after_plan["relay"]["payload_dedup"]["applied"] is False
+    assert after_plan["relay"]["payload_dedup"]["reason"] == "no_prior_qa_passed"
+    assert "UNIQUE_DIFF_MARKER_528" in rec_d.prompts[-1]
+
+    # Sub-case E: failed os.replace cleans up its temp file in tasks/.sessions/.
+    root_e = _build_qa_task_workspace(tmp_path / "tmp-cleanup")
+    def _boom_replace(_src, _dst):
+        raise OSError("simulated replace failure")
+    monkeypatch.setattr(relay_v2.os, "replace", _boom_replace)
+    saved = relay_v2._save_payload_state(root_e, "sess_528", {"qa_passed": True})
+    assert saved is False
+    assert list((root_e / "tasks" / ".sessions").glob("*.tmp")) == []
+

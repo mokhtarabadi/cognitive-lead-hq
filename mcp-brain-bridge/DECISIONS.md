@@ -1,5 +1,14 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-28] ADR-025: Hash-gated QA-to-Review relay payload deduplication
+
+- **Context:** Chaining `QA_PASSED` into a Code Reviewer turn in the same Brain ACP Chat session re-uploaded the same staged diff, task file, and `context_paths`, even when nothing had changed.
+- **Decision:** Keep hash-only per-session reuse state in `tasks/.sessions/relay-payload-state.json` (`0600`, symlink-refusing, atomic replace). On a review turn after `QA_PASSED`, replace unchanged attachments with compact hash-match references. Re-attach the full payload when the diff or an attached file changes, the Brain session or ACP session switches, a compaction boundary or usage drop occurs, the prior diff was truncated, `force_attach` or `BRAIN_RELAY_FORCE_ATTACH` is set, or the saved state is missing or corrupt. Always keep the real 32-hex `diff_hash` for `/relay/ack`.
+- **Consequences:** An unchanged QA-to-review chain sends a smaller prompt without hiding a changed diff. A stale or unsafe state file fails closed to a full upload and does not fail the turn.
+- **Rollback:** Remove the dedup helpers and state file, restore unconditional attachment in `compose_relay_prompt`, and drop the optional `force_attach` parameter.
+
+<!-- provenance: tasks/in-progress/528-dedup-unchanged-qa-to-review-relay-payloads.md -->
+
 ## [2026-12-28] ADR-024: Streaming turn poll and async brain_turn keepalive
 
 - **Context:** A continuous SSE chunk stream could finish a Brain turn without a `ping` or `done` frame, so `wait_for_turn` kept reading until the idle window expired. A long synchronous MCP `brain_turn` could also sit silent past the client idle timeout. Bearer export that also pasted a tmux pointer doubled Hands delivery while the caller was still waiting.

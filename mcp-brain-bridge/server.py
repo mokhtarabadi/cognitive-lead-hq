@@ -1907,6 +1907,7 @@ def _brain_turn_impl(
     kanban_path: Optional[str] = None,
     required_tools: Optional[list[str]] = None,
     _on_progress: Optional[Callable[[int, str], None]] = None,
+    force_attach: bool = False,
 ) -> dict[str, Any]:
     """Send one Brain turn.
 
@@ -1979,6 +1980,9 @@ def _brain_turn_impl(
         required_tools: Optional list of tool names the turn's stage
             requires (e.g. ["default.question"]). Shape is validated
             before mode dispatch.
+        force_attach: When True, skip QA-to-review payload deduplication
+            and re-attach the full diff, context paths, and task file.
+            ``BRAIN_RELAY_FORCE_ATTACH`` has the same effect. Default False.
 
     Returns:
         {"status": "XML_EXTRACTED"|"REPORT", "xml_blocks": [...],
@@ -2032,6 +2036,7 @@ def _brain_turn_impl(
             persist_fn=persist_brain_turn_output,
             shape_fn=_shape_oversized_result,
             on_progress=_on_progress,
+            force_attach=force_attach,
         )
     retired_note = ""
     if _mode_source == "deprecated:automatic->manual":
@@ -2083,6 +2088,7 @@ def brain_turn(
     stage: Optional[str] = None,
     kanban_path: Optional[str] = None,
     required_tools: Optional[list[str]] = None,
+    force_attach: bool = False,
 ) -> dict[str, Any]:
     """Send one Brain turn.
 
@@ -2155,6 +2161,9 @@ def brain_turn(
         required_tools: Optional list of tool names the turn's stage
             requires (e.g. ["default.question"]). Shape is validated
             before mode dispatch.
+        force_attach: When True, skip QA-to-review payload deduplication
+            and re-attach the full diff, context paths, and task file.
+            ``BRAIN_RELAY_FORCE_ATTACH`` has the same effect. Default False.
 
     Returns:
         {"status": "XML_EXTRACTED"|"REPORT", "xml_blocks": [...],
@@ -2180,6 +2189,7 @@ def brain_turn(
         stage=stage,
         kanban_path=kanban_path,
         required_tools=required_tools,
+        force_attach=force_attach,
     )
 
 
@@ -2226,6 +2236,7 @@ async def _brain_turn_mcp(
     stage: Optional[str] = None,
     kanban_path: Optional[str] = None,
     required_tools: Optional[list[str]] = None,
+    force_attach: bool = False,
     *,
     ctx: Context,
 ) -> dict[str, Any]:
@@ -2268,6 +2279,7 @@ async def _brain_turn_mcp(
             stage=stage,
             kanban_path=kanban_path,
             required_tools=required_tools,
+            force_attach=force_attach,
             _on_progress=_track_stage,
         )
     finally:

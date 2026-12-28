@@ -22,9 +22,11 @@ import os
 from pathlib import Path
 import re
 import stat
+import threading
 import time
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional
 from urllib.parse import urlsplit
+import uuid
 
 import httpx
 
@@ -37,6 +39,19 @@ SSE_STREAM_POLL_INTERVAL_S = 15.0
 POLL_BACKOFF_INITIAL_S = 0.5
 POLL_BACKOFF_MAX_S = 2.0
 TERMINAL_TURN_STATUSES = frozenset({"done", "cancelled", "error"})
+PAYLOAD_STATE_FILENAME = "relay-payload-state.json"
+PAYLOAD_STATE_SCHEMA_VERSION = 1
+PAYLOAD_STATE_MAX_SESSIONS = 16
+PAYLOAD_STATE_MAX_PATHS = 64
+PAYLOAD_STATE_MAX_BYTES = 262_144
+COMPACTION_USAGE_DROP_RATIO = 0.85
+COMPACTION_USAGE_DROP_MIN_TOKENS = 2000
+_PAYLOAD_STATE_LOCK = threading.RLock()
+_VERDICT_LINE_RE = re.compile(r"^\s*VERDICT:\s*(QA_PASSED|QA_REJECTED)\s*$")
+_FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_TASK_PATH_SEGMENT_RE = re.compile(
+    r"^tasks/(?:backlog|in-progress|qa|completed|archive)/0*(\d+)(?:-|\.)"
+)
 
 
 class RelayConfigError(RuntimeError):
@@ -352,6 +367,295 @@ def extract_handoff_id(user_prompt: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+def _sha256_short(text: str) -> str:
+    """Return the first 32 hex chars of SHA-256 for one attachment body.
+
+    Matches the existing relay ``diff_hash`` width used by ``/relay/ack``.
+    """
+    return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()[:32]
+
+
+def _env_truthy(raw: Optional[str]) -> bool:
+    """Return True for common truthy environment spellings."""
+    return str(raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _is_review_turn(user_prompt: str, stage: Optional[str]) -> bool:
+    """Return True only when this turn targets the Code Reviewer seat.
+
+    An explicit ``stage`` is authoritative so a QA or planning prompt that
+    casually mentions Code Reviewer can never trigger review deduplication.
+    """
+    clean_stage = str(stage or "").strip().lower()
+    if clean_stage:
+        return clean_stage == "review"
+    lowered = str(user_prompt or "").lower()
+    if "[code reviewer]" in lowered:
+        return "[qa engineer]" not in lowered
+    return (
+        "code reviewer" in lowered
+        and "qa engineer" not in lowered
+        and "adversarial" not in lowered
+    )
+
+
+def _is_unavailable_candidate(path: str, text: str) -> bool:
+    """Return True when either the path label or body is an unavailable stub.
+
+    ``_path_candidates`` keeps the requested path in ``path``. The
+    ``[unavailable: ...]`` notice may sit in ``text`` or, for inline stubs,
+    in ``open_line`` while ``text`` is empty. Compose copies that notice into
+    the attachment body, so both path and body must be checked before hashing
+    or deduplicating any attachment.
+    """
+    return (
+        str(path or "").lstrip().startswith("[unavailable:")
+        or str(text or "").lstrip().startswith("[unavailable:")
+    )
+
+
+def _is_qa_stage_eligible(user_prompt: str, stage: Optional[str]) -> bool:
+    """Return True when a turn may persist ``qa_passed=True`` for review reuse.
+
+    An explicit non-QA ``stage`` (such as ``plan`` or ``closure``) must never
+    arm QA-to-review deduplication even if its reply quotes ``VERDICT: QA_PASSED``.
+    """
+    clean_stage = str(stage or "").strip().lower()
+    if clean_stage:
+        return clean_stage == "qa"
+    return not _is_review_turn(user_prompt, stage)
+
+
+def _reply_has_qa_passed(reply_text: str) -> bool:
+    """Return True when the final non-fenced VERDICT line is QA_PASSED.
+
+    Ignores VERDICT literals inside fenced code examples and checks only the
+    last verdict line so prose quoting a prior rejection cannot misclassify.
+    """
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    last_verdict = ""
+    for line in str(reply_text or "").splitlines():
+        m_fence = _FENCE_LINE_RE.match(line)
+        if m_fence:
+            run = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = run[0]
+                fence_len = len(run)
+            elif run[0] == fence_char and len(run) >= fence_len and not line[m_fence.end():].strip():
+                in_fence = False
+            continue
+        if in_fence:
+            continue
+        m_verdict = _VERDICT_LINE_RE.match(line)
+        if m_verdict:
+            last_verdict = m_verdict.group(1)
+    return last_verdict == "QA_PASSED"
+
+
+def _extract_session_signals(
+    session_doc: Optional[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Extract session identity, usage token count, and compaction markers."""
+    doc = session_doc if isinstance(session_doc, Mapping) else {}
+    meta = doc.get("meta") if isinstance(doc.get("meta"), Mapping) else {}
+    usage = meta.get("usage") if isinstance(meta.get("usage"), Mapping) else {}
+    raw_used = usage.get("used")
+    usage_used = (
+        int(raw_used)
+        if isinstance(raw_used, int) and not isinstance(raw_used, bool) and raw_used > 0
+        else None
+    )
+    compaction_fields = {
+        key: meta.get(key)
+        for key in ("compaction_epoch", "compaction_count", "compacted_at", "context_reset_at")
+        if meta.get(key) is not None
+    }
+    compaction_marker = (
+        json.dumps(compaction_fields, sort_keys=True, ensure_ascii=True)
+        if compaction_fields
+        else ""
+    )
+    return {
+        "session_id": str(doc.get("session_id") or "").strip(),
+        "acp_session_id": str(doc.get("acp_session_id") or "").strip(),
+        "usage_used": usage_used,
+        "compaction_marker": compaction_marker,
+    }
+
+
+def _is_active_task_context_path(path_label: str, task_id: Optional[str]) -> bool:
+    """Return True when a context path names the active task working file."""
+    path_part = str(path_label or "").split("#L", 1)[0]
+    match = _TASK_PATH_SEGMENT_RE.match(path_part)
+    if not match:
+        return False
+    wanted = str(task_id or "").strip().lstrip("0") or "0"
+    found = match.group(1).lstrip("0") or "0"
+    return found == wanted
+
+
+def _payload_path_has_symlink(project_root: Path) -> bool:
+    """Return True when any payload-state path component is a symlink."""
+    tasks_dir = project_root / "tasks"
+    sessions_dir = tasks_dir / ".sessions"
+    state_path = sessions_dir / PAYLOAD_STATE_FILENAME
+    for candidate in (tasks_dir, sessions_dir, state_path):
+        if candidate.is_symlink():
+            return True
+    return False
+
+
+def _safe_payload_state_path(project_root: Path) -> Optional[Path]:
+    """Return the payload-state path, or None when a symlink would be followed."""
+    try:
+        root = Path(project_root)
+        if _payload_path_has_symlink(root):
+            return None
+        tasks_dir = root / "tasks"
+        if not tasks_dir.is_dir():
+            return None
+        return tasks_dir / ".sessions" / PAYLOAD_STATE_FILENAME
+    except OSError:
+        return None
+
+
+def _load_payload_document(project_root: Path) -> Optional[dict[str, Any]]:
+    """Read the hash-only payload document, or None when it is unsafe or corrupt."""
+    state_path = _safe_payload_state_path(project_root)
+    if state_path is None or not state_path.exists():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(state_path), flags)
+    except OSError:
+        return None
+    try:
+        chunks: list[bytes] = []
+        remaining = PAYLOAD_STATE_MAX_BYTES + 1
+        while remaining > 0:
+            piece = os.read(fd, min(65536, remaining))
+            if not piece:
+                break
+            chunks.append(piece)
+            remaining -= len(piece)
+        raw = b"".join(chunks)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > PAYLOAD_STATE_MAX_BYTES:
+        return None
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    if doc.get("schema_version") != PAYLOAD_STATE_SCHEMA_VERSION:
+        return None
+    sessions = doc.get("sessions")
+    if not isinstance(sessions, dict):
+        return None
+    return doc
+
+
+def _load_payload_state(project_root: Path, session_id: str) -> Optional[dict[str, Any]]:
+    """Load one session's hash-only payload snapshot. Never raises."""
+    try:
+        doc = _load_payload_document(Path(project_root))
+        if doc is None:
+            return None
+        entry = doc.get("sessions", {}).get(str(session_id))
+        return entry if isinstance(entry, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _prune_payload_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Bound one session entry so the state file cannot grow without limit."""
+    cleaned = dict(entry)
+    paths = cleaned.get("paths")
+    if isinstance(paths, dict) and len(paths) > PAYLOAD_STATE_MAX_PATHS:
+        kept = list(paths.items())[:PAYLOAD_STATE_MAX_PATHS]
+        cleaned["paths"] = dict(kept)
+    return cleaned
+
+
+def _save_payload_state(project_root: Path, session_id: str, entry: dict[str, Any]) -> bool:
+    """Atomically persist one session snapshot. Fail-soft and never raises."""
+    try:
+        root = Path(project_root)
+        with _PAYLOAD_STATE_LOCK:
+            # Refuse symlink components before creating or replacing the state file.
+            if _payload_path_has_symlink(root):
+                return False
+            tasks_dir = root / "tasks"
+            if not tasks_dir.is_dir() or tasks_dir.is_symlink():
+                return False
+            sessions_dir = tasks_dir / ".sessions"
+            sessions_dir.mkdir(mode=0o700, exist_ok=True)
+            if _payload_path_has_symlink(root):
+                return False
+            state_path = sessions_dir / PAYLOAD_STATE_FILENAME
+            doc = _load_payload_document(root)
+            sessions: dict[str, Any] = {}
+            if isinstance(doc, dict) and isinstance(doc.get("sessions"), dict):
+                sessions = dict(doc["sessions"])
+            stored = _prune_payload_entry(dict(entry))
+            stored["session_id"] = str(session_id)
+            stored["updated_at_ms"] = int(time.time() * 1000)
+            sessions[str(session_id)] = stored
+            if len(sessions) > PAYLOAD_STATE_MAX_SESSIONS:
+                ordered = sorted(
+                    sessions.items(),
+                    key=lambda item: int(item[1].get("updated_at_ms") or 0)
+                    if isinstance(item[1], dict)
+                    else 0,
+                )
+                sessions = dict(ordered[-PAYLOAD_STATE_MAX_SESSIONS:])
+            payload = json.dumps(
+                {"schema_version": PAYLOAD_STATE_SCHEMA_VERSION, "sessions": sessions},
+                ensure_ascii=True,
+                sort_keys=True,
+            ).encode("utf-8")
+            if len(payload) > PAYLOAD_STATE_MAX_BYTES:
+                return False
+            tmp_path = sessions_dir / f".{PAYLOAD_STATE_FILENAME}.{uuid.uuid4().hex}.tmp"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(str(tmp_path), flags, 0o600)
+            try:
+                try:
+                    try:
+                        os.fchmod(fd, 0o600)
+                    except OSError:
+                        pass
+                    view = memoryview(payload)
+                    written = 0
+                    while written < len(view):
+                        written += os.write(fd, view[written:])
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                os.replace(str(tmp_path), str(state_path))
+            except Exception:
+                # Remove any partially written temp file so tasks/.sessions/ never accumulates orphans.
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                return False
+            try:
+                os.chmod(str(state_path), 0o600)
+            except OSError:
+                pass
+            return True
+    except Exception:
+        return False
+
+
 def compose_relay_prompt(
     *,
     user_prompt: str,
@@ -365,6 +669,11 @@ def compose_relay_prompt(
     diff_candidate_fn: Callable[..., Optional[dict[str, Any]]],
     path_candidates_fn: Callable[..., list[dict[str, Any]]],
     qa_like_fn: Callable[[object], bool],
+    stage: Optional[str] = None,
+    prior_payload_state: Optional[Mapping[str, Any]] = None,
+    current_session: Optional[Mapping[str, Any]] = None,
+    force_attach: bool = False,
+    compacted: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Build the outbound Brain ACP Chat prompt without legacy bundle spam.
 
@@ -373,10 +682,17 @@ def compose_relay_prompt(
     2. Factual Git Diff (explicit ``include_diff=True`` or QA/review failsafe)
     3. Explicitly requested ``context_paths``
     4. Task working file (when ``include_bundle=True`` and ``task_id`` is set)
+
+    On a Code Reviewer turn that follows ``QA_PASSED`` in the same session,
+    unchanged attachments are replaced by compact hash-match references.
+    Any invalidation falls back to the full payload. ``diff_hash`` is always
+    computed from the real explicit diff body so ``/relay/ack`` stays stable.
     """
     base_prompt = str(user_prompt or "")
     candidates: list[dict[str, Any]] = []
     diff_hash: Optional[str] = None
+    actual_diff_hash: Optional[str] = None
+    diff_text = ""
 
     # Priority 1: Factual Git Diff for QA/Review turns or explicit include_diff.
     if task_id:
@@ -394,17 +710,30 @@ def compose_relay_prompt(
                 )
                 # Hash only the explicit include_diff body; whitespace-only diffs stay unhashed.
                 if include_diff and diff_text.strip():
-                    diff_hash = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()[:32]
+                    diff_hash = _sha256_short(diff_text)
+                # Hash only a real diff body. An unavailable path label or body must not become a reuse key.
+                if diff_text.strip() and not _is_unavailable_candidate(
+                    str(diff_cand.get("path") or ""), diff_text
+                ):
+                    actual_diff_hash = _sha256_short(diff_text)
 
     # Priority 2: Server-injected explicit context_paths slices/files.
     if context_paths:
         try:
             for pcand in path_candidates_fn(context_paths, project_root=project_root):
+                path_label = str(pcand.get("path") or "context")
+                path_text = str(pcand.get("text") or "")
+                # Inline unavailable candidates keep the notice in open_line and leave text empty.
+                # Surface that notice so the stub is visible and never hashed as a real file body.
+                if not path_text.strip():
+                    open_line = str(pcand.get("open_line") or "")
+                    if _is_unavailable_candidate(path_label, open_line):
+                        path_text = open_line
                 candidates.append(
                     {
                         "slot": "paths",
-                        "path": str(pcand.get("path") or "context"),
-                        "text": str(pcand.get("text") or ""),
+                        "path": path_label,
+                        "text": path_text,
                     }
                 )
         except OSError:
@@ -423,6 +752,141 @@ def compose_relay_prompt(
                         "text": str(task_cand.get("text") or ""),
                     }
                 )
+
+    dedup_applied = False
+    dedup_reason = "not_review_turn"
+    deduped_slots: list[str] = []
+    chars_saved = 0
+    prior = prior_payload_state if isinstance(prior_payload_state, Mapping) else None
+
+    # Fail-closed invalidation order. Any hit keeps the full payload.
+    if force_attach:
+        dedup_reason = "force_attach"
+    elif not _is_review_turn(base_prompt, stage):
+        dedup_reason = "not_review_turn"
+    elif compacted:
+        dedup_reason = "explicit_compaction_boundary"
+    elif prior is None or not prior.get("qa_passed"):
+        dedup_reason = "no_prior_qa_passed"
+    elif not task_id or str(prior.get("task_id") or "").strip() != str(task_id).strip():
+        dedup_reason = "task_mismatch"
+    else:
+        cur = _extract_session_signals(current_session)
+        prior_sid = str(prior.get("session_id") or "").strip()
+        prior_acp = str(prior.get("acp_session_id") or "").strip()
+        # Fail closed when the current Brain or ACP identity clears or changes.
+        if prior_sid and cur["session_id"] != prior_sid:
+            dedup_reason = "session_switched"
+        elif prior_acp != cur["acp_session_id"]:
+            dedup_reason = "acp_session_switched"
+        elif str(prior.get("compaction_marker") or "") != cur["compaction_marker"]:
+            dedup_reason = "compaction_boundary"
+        elif (
+            isinstance(prior.get("usage_used"), int)
+            and cur["usage_used"] is not None
+            and (
+                cur["usage_used"] < int(prior["usage_used"] * COMPACTION_USAGE_DROP_RATIO)
+                or (prior["usage_used"] - cur["usage_used"]) >= COMPACTION_USAGE_DROP_MIN_TOKENS
+            )
+        ):
+            dedup_reason = "usage_drop_compaction"
+        else:
+            prior_diff = prior.get("diff") if isinstance(prior.get("diff"), Mapping) else None
+            diff_invalid = False
+            if actual_diff_hash:
+                if prior_diff is None or not prior_diff.get("hash"):
+                    dedup_reason = "diff_changed"
+                    diff_invalid = True
+                elif prior_diff.get("truncated"):
+                    dedup_reason = "prior_truncated"
+                    diff_invalid = True
+                elif prior_diff.get("hash") != actual_diff_hash:
+                    dedup_reason = "diff_changed"
+                    diff_invalid = True
+            elif prior_diff and prior_diff.get("hash"):
+                # Prior QA turn saw a real diff, but the current review turn has no diff body.
+                dedup_reason = "diff_changed"
+                diff_invalid = True
+            if not diff_invalid:
+                prior_paths = prior.get("paths") if isinstance(prior.get("paths"), Mapping) else {}
+                file_changed = False
+                for cand in candidates:
+                    if cand["slot"] != "paths":
+                        continue
+                    path = str(cand["path"])
+                    # Unavailable stubs are notices, not reusable file bodies.
+                    if _is_unavailable_candidate(path, cand["text"]) or _is_active_task_context_path(path, task_id):
+                        continue
+                    prior_path = prior_paths.get(path) if isinstance(prior_paths.get(path), Mapping) else None
+                    if prior_path is None:
+                        continue
+                    if prior_path.get("hash") != _sha256_short(cand["text"]):
+                        dedup_reason = "file_changed"
+                        file_changed = True
+                        break
+                if not file_changed:
+                    dedup_reason = "unchanged_qa_passed_to_review"
+                    prior_turn_id = str(prior.get("turn_id") or "")
+                    prior_task = prior.get("task") if isinstance(prior.get("task"), Mapping) else None
+                    for cand in candidates:
+                        body = str(cand.get("text") or "")
+                        if not body:
+                            continue
+                        current_hash = _sha256_short(body)
+                        replacement = ""
+                        slot_name = ""
+                        if cand["slot"] in {"diff", "failsafe"} and actual_diff_hash:
+                            if (
+                                prior_diff is not None
+                                and not prior_diff.get("truncated")
+                                and prior_diff.get("hash") == actual_diff_hash
+                            ):
+                                slot_name = "diff"
+                                cand["slot"] = "diff-unchanged"
+                                replacement = (
+                                    f"[unchanged-diff: sha256={actual_diff_hash}, {len(diff_text)} chars "
+                                    f"— identical to QA_PASSED turn {prior_turn_id} in this session; "
+                                    "judge the already-uploaded diff from that turn verbatim.]"
+                                )
+                        elif cand["slot"] == "paths":
+                            path = str(cand["path"])
+                            prior_path = (
+                                prior_paths.get(path)
+                                if isinstance(prior_paths.get(path), Mapping)
+                                else None
+                            )
+                            if (
+                                prior_path is not None
+                                and not prior_path.get("truncated")
+                                and prior_path.get("hash") == current_hash
+                                and not _is_unavailable_candidate(path, body)
+                            ):
+                                slot_name = "paths"
+                                cand["slot"] = "paths-unchanged"
+                                replacement = (
+                                    f"[unchanged-path: sha256={current_hash}, {len(body)} chars "
+                                    f"— identical to QA_PASSED turn {prior_turn_id} in this session.]"
+                                )
+                        elif cand["slot"] == "task" and prior_task is not None:
+                            if (
+                                not prior_task.get("truncated")
+                                and prior_task.get("hash") == current_hash
+                            ):
+                                slot_name = "task"
+                                cand["slot"] = "task-unchanged"
+                                replacement = (
+                                    f"[unchanged-task: sha256={current_hash}, {len(body)} chars "
+                                    f"— identical to QA_PASSED turn {prior_turn_id} in this session.]"
+                                )
+                        if replacement:
+                            chars_saved += max(len(body) - len(replacement), 0)
+                            cand["text"] = replacement
+                            if slot_name and slot_name not in deduped_slots:
+                                deduped_slots.append(slot_name)
+                    if deduped_slots:
+                        dedup_applied = True
+                    else:
+                        dedup_reason = "no_matching_attachments"
 
     # Allocate remaining character budget after user_prompt.
     remaining = max(max_prompt_chars - len(base_prompt), 0)
@@ -465,6 +929,40 @@ def compose_relay_prompt(
             )
 
     composed = "".join(sections)
+    # Record truncation truth for the next review turn. Deduped bodies are
+    # references, not a fresh upload, so they stay out of this manifest.
+    payload_manifest: dict[str, Any] = {"diff": None, "task": None, "paths": {}}
+    # Key attachment results by (slot, path) because diff and task share the task filename.
+    # Candidates absent from attachment_parts were dropped by max_prompt_chars and must be
+    # treated as truncated so a review turn never deduplicates content QA did not receive.
+    attached_by_slot_path: dict[tuple[str, str], dict[str, Any]] = {}
+    for part in attachment_parts:
+        part_key = (str(part.get("slot") or ""), str(part.get("path") or ""))
+        attached_by_slot_path[part_key] = part
+    for cand in candidates:
+        slot = str(cand.get("slot") or "")
+        path = str(cand.get("path") or "")
+        body = str(cand.get("text") or "")
+        # Skip empty bodies and unavailable stubs so neither is hashed for later reuse.
+        if not body or _is_unavailable_candidate(path, body):
+            continue
+        # Deduped slots are compact references, not a fresh upload, so they stay out of the manifest.
+        if slot in {"diff-unchanged", "paths-unchanged", "task-unchanged"}:
+            continue
+        part = attached_by_slot_path.get((slot, path))
+        was_truncated = (part is None) or bool(part.get("truncated"))
+        record = {
+            "path": path,
+            "hash": _sha256_short(body),
+            "chars": len(body),
+            "truncated": was_truncated,
+        }
+        if slot in {"diff", "failsafe"}:
+            payload_manifest["diff"] = record
+        elif slot == "task":
+            payload_manifest["task"] = record
+        elif slot == "paths":
+            payload_manifest["paths"][path] = record
     meta = {
         "attachment_parts": attachment_parts,
         "attachments_truncated": attachments_truncated,
@@ -474,6 +972,13 @@ def compose_relay_prompt(
         "attachment_chars_remaining": remaining,
         "budget_chars": len(composed),
         "diff_hash": diff_hash,
+        "dedup": {
+            "applied": dedup_applied,
+            "reason": dedup_reason,
+            "chars_saved": chars_saved,
+            "deduped_slots": deduped_slots,
+        },
+        "payload_manifest": payload_manifest,
     }
     return composed, meta
 
@@ -984,6 +1489,7 @@ def run_relay_turn(
     sleep_fn: Callable[[float], None] = time.sleep,
     gmtime_fn: Callable[..., Any] = time.gmtime,
     on_progress: Optional[Callable[[int, str], None]] = None,
+    force_attach: bool = False,
 ) -> dict[str, Any]:
     """Execute one clean-room brain_turn v2 round-trip over brain-viewer API v2.
 
@@ -995,7 +1501,6 @@ def run_relay_turn(
       ``xml_blocks`` and returns a structured ``REPORT`` with raw text preserved.
     """
     environ = os.environ if env is None else env
-    _ = stage  # Preserved in signature for future telemetry/routing hooks.
     # Raw caller prompt only: attached task/diff bodies must not trigger ack.
     handoff_id = extract_handoff_id(user_prompt)
 
@@ -1023,19 +1528,8 @@ def run_relay_turn(
             mode_source=mode_source,
         )
 
-    composed_prompt, prompt_meta = compose_relay_prompt(
-        user_prompt=user_prompt,
-        project_root=str(effective_root),
-        task_id=getattr(pre, "task_id", None),
-        include_bundle=include_bundle,
-        include_diff=include_diff,
-        context_paths=context_paths,
-        max_prompt_chars=config.max_prompt_chars,
-        task_candidate_fn=task_candidate_fn,
-        diff_candidate_fn=diff_candidate_fn,
-        path_candidates_fn=path_candidates_fn,
-        qa_like_fn=qa_like_fn,
-    )
+    composed_prompt = ""
+    prompt_meta: dict[str, Any] = {}
 
     with RelayV2Client(
         config,
@@ -1051,7 +1545,6 @@ def run_relay_turn(
                 message=msg,
                 mode_source=mode_source,
                 relay_meta={"project_root": str(effective_root)},
-                prompt_meta=prompt_meta,
             )
 
         session_doc = resolved_data.get("session") or {}
@@ -1073,7 +1566,6 @@ def run_relay_turn(
                 message="brain-viewer /api/projects/resolve omitted session_id",
                 mode_source=mode_source,
                 relay_meta=base_relay_meta,
-                prompt_meta=prompt_meta,
             )
 
         if relay_status.get("in_flight"):
@@ -1085,8 +1577,28 @@ def run_relay_turn(
                 ),
                 mode_source=mode_source,
                 relay_meta=base_relay_meta,
-                prompt_meta=prompt_meta,
             )
+
+        # Compose only after the bound session is live so dedup can see session signals.
+        force_full = bool(force_attach) or _env_truthy(environ.get("BRAIN_RELAY_FORCE_ATTACH"))
+        composed_prompt, prompt_meta = compose_relay_prompt(
+            user_prompt=user_prompt,
+            project_root=str(effective_root),
+            task_id=getattr(pre, "task_id", None),
+            include_bundle=include_bundle,
+            include_diff=include_diff,
+            context_paths=context_paths,
+            max_prompt_chars=config.max_prompt_chars,
+            task_candidate_fn=task_candidate_fn,
+            diff_candidate_fn=diff_candidate_fn,
+            path_candidates_fn=path_candidates_fn,
+            qa_like_fn=qa_like_fn,
+            stage=stage,
+            prior_payload_state=_load_payload_state(effective_root, session_id),
+            current_session=session_doc if isinstance(session_doc, Mapping) else {},
+            force_attach=force_full,
+        )
+        base_relay_meta["payload_dedup"] = dict(prompt_meta.get("dedup") or {})
 
         if handoff_id:
             ack_diff_hash = prompt_meta.get("diff_hash")
@@ -1210,6 +1722,47 @@ def run_relay_turn(
         assistant_msg = turn_data.get("assistant_message") or {}
         assistant_message_id = str(assistant_msg.get("message_id") or "")
         raw_output = str(assistant_msg.get("content") or "")
+        if turn_status == "done":
+            # Persist hash-only reuse state after a completed turn. A later
+            # non-QA_PASSED turn clears qa_passed so a stale snapshot cannot be reused.
+            signal_doc = turn_data.get("session") if isinstance(turn_data.get("session"), Mapping) else session_doc
+            signals = _extract_session_signals(signal_doc if isinstance(signal_doc, Mapping) else {})
+            if not signals["session_id"]:
+                signals["session_id"] = session_id
+            if signals["usage_used"] is None and isinstance(turn_data.get("usage"), Mapping):
+                raw_used = turn_data["usage"].get("used")
+                if isinstance(raw_used, int) and not isinstance(raw_used, bool) and raw_used > 0:
+                    signals["usage_used"] = raw_used
+            task_key = getattr(pre, "task_id", None)
+            is_qa_passed = _is_qa_stage_eligible(user_prompt, stage) and _reply_has_qa_passed(raw_output)
+            if is_qa_passed and task_key:
+                manifest = prompt_meta.get("payload_manifest") if isinstance(prompt_meta.get("payload_manifest"), Mapping) else {}
+                _save_payload_state(
+                    effective_root,
+                    session_id,
+                    {
+                        "session_id": session_id,
+                        "acp_session_id": signals["acp_session_id"],
+                        "task_id": str(task_key),
+                        "turn_id": turn_id,
+                        "qa_passed": True,
+                        "usage_used": signals["usage_used"],
+                        "compaction_marker": signals["compaction_marker"],
+                        "diff": manifest.get("diff"),
+                        "task": manifest.get("task"),
+                        "paths": manifest.get("paths") if isinstance(manifest.get("paths"), Mapping) else {},
+                    },
+                )
+            else:
+                _save_payload_state(
+                    effective_root,
+                    session_id,
+                    {
+                        "session_id": session_id,
+                        "qa_passed": False,
+                        "turn_id": turn_id,
+                    },
+                )
         classification = turn_data.get("classification") or {}
         raw_blocks = turn_data.get("xml_blocks") or []
         extracted_xml = [
