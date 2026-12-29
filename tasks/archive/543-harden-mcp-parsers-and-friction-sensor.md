@@ -1,9 +1,11 @@
 # Task 543: Harden MCP Diff Linter, Planner Multi-Dep Split, and Friction Sensor Scope
 
-**File:** `tasks/backlog/543-harden-mcp-parsers-and-friction-sensor.md`
+**File:** `tasks/archive/543-harden-mcp-parsers-and-friction-sensor.md`
 **Source:** manager
 **Type:** bug
-**Status:** backlog
+**Status:** superseded
+**Superseded-By:** `546-retrospective-hardening-host-drift-smoke-and-governance-cleanup`
+**Superseded-At:** `2026-12-29 17:39 UTC`
 **Estimate:** 1.5h
 **Deadline:** 2027-01-03
 
@@ -15,6 +17,7 @@ Fix three concrete MCP server parsing/scanning defects surfaced in the 2026-12-2
 
 - Seeded from the 2026-12-29 retrospective (`F1` + `F4` + `F5`; evidence: `tasks/completed/538:100`, `tasks/completed/539:103,123,179`, `tasks/completed/530:32`, `tasks/completed/536:75`, `537:69`, `540:62`).
 - Pure offline Python TDD across the 3 sibling MCP servers; zero host daemon restarts required during implementation.
+- Confirmed 2026-12-29 (D1): Passive friction sensor and Manager-gated export_hq_sensor_issue remain active in manual mode; F5 hardening here ensures manual QA hotfixes are captured reliably.
 
 ## Local TODOs
 
@@ -52,6 +55,8 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 - **Rollback plan:** Revert the scoped Python edits in `mcp-lint-server/server.py`, `mcp-planner-server/server.py`, and `mcp-context-server/friction_sensor.py` and re-run the test suite.
 
 ---
+
+> **Superseded:** This task was bundled into META task `546-retrospective-hardening-host-drift-smoke-and-governance-cleanup` and archived on 2026-12-29 17:39 UTC. See `tasks/backlog/546-retrospective-hardening-host-drift-smoke-and-governance-cleanup.md` (or its Kanban successor) for the unified execution. History preserved via `git log --follow -- tasks/archive/543-harden-mcp-parsers-and-friction-sensor.md`.
 
 ## Execution Log & Reasoning
 

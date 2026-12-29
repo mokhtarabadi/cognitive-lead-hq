@@ -1,9 +1,11 @@
 # Task 544: Close Live Host Drift Smoke Blind Spots and Mid-Turn MCP SSE Restart Gap
 
-**File:** `tasks/backlog/544-host-drift-smoke-and-safe-mcp-restart.md`
+**File:** `tasks/archive/544-host-drift-smoke-and-safe-mcp-restart.md`
 **Source:** manager
 **Type:** improvement
-**Status:** backlog
+**Status:** superseded
+**Superseded-By:** `546-retrospective-hardening-host-drift-smoke-and-governance-cleanup`
+**Superseded-At:** `2026-12-29 17:39 UTC`
 **Estimate:** 1.5h
 **Deadline:** 2027-01-04
 
@@ -15,6 +17,7 @@ Extend `scripts/smoke_test_setup.py` to detect live host drift on Brain launcher
 
 - Seeded from the 2026-12-29 retrospective (`F2` + `F3`; evidence: `tasks/completed/541:43,44,86,88`, `scripts/smoke_test_setup.py:421-433,598-607`, `LLM.txt:1250-1258`).
 - Evaluate stateless HTTP mode on loopback MCP servers vs deferring live MCP daemon restarts to post-closure host shell during discovery/design before choosing the cleanest fix.
+- Boundary with Task 545 (O1 approved 2026-12-29): Task 545 retires skill-templates/brain-orchestration/ (248 -> 243 generated harness files) and removes retired BRAIN_* keys from .env.example and ~/.config/opencode/.env; keep smoke_test_setup.py drift checks dynamic (no hardcoded 248 or brain-orchestration requirement) and guard against retired BRAIN_* keys reappearing in .env.example.
 
 ## Local TODOs
 
@@ -51,6 +54,8 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 - **Rollback plan:** Revert the transport or smoke-check edits and re-sync the affected host workflow doc; keep `smoke_test_setup.py` read-only.
 
 ---
+
+> **Superseded:** This task was bundled into META task `546-retrospective-hardening-host-drift-smoke-and-governance-cleanup` and archived on 2026-12-29 17:39 UTC. See `tasks/backlog/546-retrospective-hardening-host-drift-smoke-and-governance-cleanup.md` (or its Kanban successor) for the unified execution. History preserved via `git log --follow -- tasks/archive/544-host-drift-smoke-and-safe-mcp-restart.md`.
 
 ## Execution Log & Reasoning
 
