@@ -17,7 +17,7 @@ Runs Cursor (`agent` CLI and Desktop/IDE) as a Hands for the Cognitive Lead AI H
 agent --plugin-dir /home/mohammad/cognitive-lead-hq/harnesses/cognitive-lead-cursor --approve-mcps
 ```
 
-Or install globally into `~/.cursor/` (`mcp.json`, `hooks.json`, `hooks/`, `skills/`, `cli-config.json` permissions) as documented in `docs/cursor.md` and `LLM.txt` §7.12 so bare `agent` works in any project.
+Or install globally into `~/.cursor/` (`mcp.json`, `hooks.json`, `hooks/`, `skills/`, `cli-config.json` permissions) as documented in `docs/cursor.md` and `LLM.txt` §7.12 so bare `agent` works in any project. Keep `~/.local/bin/cursor-agent` on the standalone Cursor CLI; a unified Grok install must not overwrite that name.
 
 ## Not ported on purpose
 

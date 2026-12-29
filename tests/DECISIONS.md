@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-29] ADR-023: Pin Cursor CLI identity against a Grok-shadowed `cursor-agent`
+
+- **Context:** Setup smoke and ACP wrapper tests treated any PATH `cursor-agent` as Cursor. A Grok overwrite of that name still passed presence checks.
+- **Decision:** Add regression tests that fail `acp-hands.sh serve cursor` and `check_host_clis_and_installs` when `cursor-agent` resolves to Grok or `--version` reports Grok, accept a standalone Cursor CLI version, pin the install-doc overwrite warning plus current Cursor plugin MCP and skill counts, and cover the hardened negative cases: no `--version` execution of a Grok symlink, non-zero/empty/whitespace version output, case-insensitive `GROK`/`[UNIFIED]` and stderr-only banners, missing-binary dry-run versus live serve, and a `cursor)` arm that must invoke the identity guard.
+- **Consequences:** A restored presence-only Cursor ACP launch, a Grok symlink that still gets executed, a case-sensitive identity miss, a defined-but-uninvoked guard, a missing overwrite warning, or stale plugin counts fail the suite.
+- **Rollback:** Remove the new identity tests and restore the previous plugin-count assertions.
+
 ## [2026-12-28] ADR-022: Canonical collecting pytest runner, ABI conftest fallback, and hybrid-graph module isolation
 
 - **Context:** Full-suite pytest collided on `sys.modules["server"]` after `brain-viewer` tests, `tests/test_hybrid_graph.py` could leave a `MagicMock` `pathspec`, and `mcp-brain-bridge/.venv` could not collect context-server modules that import `pathspec`. The default-mode test also read the unstaged local `.opencode/cognitive-mode.json`.

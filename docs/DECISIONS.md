@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-033: Standalone `cursor-agent` identity on unified Grok hosts
+
+- **Context:** `docs/cursor.md` told unified hosts to invoke Cursor via `cursor-agent`, but a Grok install can overwrite that PATH name with `agent-host`. Cursor ACP then starts Grok instead of the Cursor CLI.
+- **Decision:** Document that a unified Grok install must not overwrite `~/.local/bin/cursor-agent`, keep that symlink on the standalone Cursor CLI, and fail `acp-hands.sh serve cursor` closed when the binary is Grok.
+- **Consequences:** Cursor Hands and Cursor ACP stay on the Cursor CLI. Grok Hands stay on `grok` / `agent`.
+- **Rollback:** Restore the previous `docs/cursor.md` surface note and drop the overwrite warning.
+
 ## [2026-12-28] ADR-032: Docs audit sync for living-folder paths and mode wording
 
 - **Context:** A governance audit found stale living-folder path names, a milestone index that stopped at 27, architecture copy that still named Automatic Mode, and Zed pairing copy that named Google AI Studio plus a git-default manual switch.

@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-028: Cursor ACP serve fails closed when `cursor-agent` is Grok
+
+- **Context:** A unified Grok install can retarget `~/.local/bin/cursor-agent` at `agent-host`. `acp-hands.sh serve cursor` previously required only that the name existed, so Cursor ACP could start the Grok binary.
+- **Decision:** Require a standalone Cursor CLI identity check before `cursor-agent acp`. Reject a resolved `agent-host` or `/.grok/` path before invoking `--version`, close stdin, capture stderr with stdout, reject empty or whitespace-only version output, and match Grok or `[unified]` case-insensitively. Keep the same check on dry-run when the binary is present. Teach `smoke_test_setup.py` to emit `cli.cursor-agent.identity` without executing a Grok-shadowed binary, and to require that `_cl_require_standalone_cursor_cli` is actually invoked in the `cursor)` arm.
+- **Consequences:** Cursor ACP and setup smoke fail closed on a Grok-shadowed `cursor-agent`, including uppercase banners, stderr-only identity, and a defined-but-uninvoked guard. Daily Grok use stays on `grok` / `agent`.
+- **Rollback:** Remove `_cl_require_standalone_cursor_cli` and the smoke identity check, restoring the presence-only `cursor-agent` requirement.
+
 ## [2026-12-29] ADR-027: Drop `--agent` from `acp-hands.sh` Grok daemon serve command and accept symlinked Gemini extension
 
 - **Context:** `acp-grok.service` entered a crash-loop (exit status 1, 11,923 restarts) because Grok's background ACP service rejects `--agent`. Additionally, `gemini-brain()` in `shell-aliases.sh` rejected symlinked `~/.gemini/extensions/cognitive-lead-gemini` installs (`! -L`), `build_antigravity_plugin.py` omitted `--disallowedTools "mcp__*"` in Claude's Brain launcher, and the repo lacked a unified offline+live setup smoke runner.

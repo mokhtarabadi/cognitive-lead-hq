@@ -260,6 +260,221 @@ def test_wrapper_all_eight_harnesses_and_missing_binary_guard(tmp_path):
     assert "ERROR: claude-agent-acp is not installed in PATH" in missing.stderr
 
 
+def _write_fake_cli(path: Path, version_line: str) -> None:
+    """Write an executable stub whose --version output is the identity oracle."""
+    path.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then\n'
+        f"  printf '%s\\n' '{version_line}'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+def test_wrapper_serve_cursor_fails_closed_when_cursor_agent_is_grok(tmp_path):
+    """serve cursor must reject a PATH cursor-agent that reports a Grok identity."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _write_fake_cli(bindir / "cursor-agent", "grok 2.0.31 (deadbeef) [unified]")
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CL_DRY_RUN": "0",
+    }
+    proc = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "cursor"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert "Grok" in proc.stderr
+    assert "cursor-agent" in proc.stderr
+
+
+def test_wrapper_serve_cursor_dry_run_fails_closed_when_cursor_agent_is_grok(tmp_path):
+    """Dry-run must not hide a Grok binary named cursor-agent."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _write_fake_cli(bindir / "cursor-agent", "Grok Build TUI")
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CL_DRY_RUN": "1",
+    }
+    proc = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "cursor"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert "Grok" in proc.stderr
+
+
+def test_wrapper_serve_cursor_accepts_standalone_cursor_cli(tmp_path):
+    """A standalone Cursor CLI version must still resolve the cursor-agent acp child."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _write_fake_cli(bindir / "cursor-agent", "2026.12.04-3564be9")
+    env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CL_DRY_RUN": "1",
+    }
+    proc = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "cursor"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "cursor-agent acp" in proc.stdout
+
+
+def test_cursor_docs_warn_against_grok_overwriting_cursor_agent():
+    """Install docs must warn that a unified Grok install must not overwrite cursor-agent."""
+    cursor_doc = (REPO / "docs" / "cursor.md").read_text(encoding="utf-8")
+    llm_text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    warning = "must not overwrite `~/.local/bin/cursor-agent`"
+    assert warning in cursor_doc
+    assert warning in llm_text
+
+
+def test_wrapper_serve_cursor_rejects_grok_symlinks_without_exec(tmp_path):
+    """Symlinks resolving to agent-host or /.grok/ must fail closed before running --version."""
+    cases = [
+        tmp_path / ".grok" / "bin" / "agent-host",
+        tmp_path / "other" / "agent-host",
+        tmp_path / ".grok" / "bin" / "custom-bin",
+    ]
+    for idx, target in enumerate(cases):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        sentinel = tmp_path / f"exec-sentinel-{idx}"
+        # Write a stub that prints a valid Cursor version AND creates a sentinel if executed.
+        target.write_text(
+            "#!/usr/bin/env bash\n"
+            f"touch '{sentinel}'\n"
+            "printf '2026.12.04-3564be9\\n'\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        target.chmod(0o755)
+        bindir = tmp_path / f"bin-{idx}"
+        bindir.mkdir()
+        (bindir / "cursor-agent").symlink_to(target)
+        for dry_run in ("0", "1"):
+            env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "HOME": str(tmp_path),
+                "CL_DRY_RUN": dry_run,
+            }
+            proc = subprocess.run(
+                ["bash", str(WRAPPER), "serve", "cursor"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            assert proc.returncode == 2
+            assert proc.stdout == ""
+            assert "resolves to Grok" in proc.stderr
+            assert not sentinel.exists(), f"Grok target was executed under CL_DRY_RUN={dry_run}"
+
+
+def test_wrapper_serve_cursor_rejects_nonzero_empty_and_whitespace_version(tmp_path):
+    """Non-zero exit, empty output, and whitespace-only --version output must fail closed."""
+    cases = [
+        ("nonzero", "#!/usr/bin/env bash\nexit 1\n", "--version failed"),
+        ("empty", "#!/usr/bin/env bash\nexit 0\n", "empty output"),
+        ("whitespace", "#!/usr/bin/env bash\nprintf '   \\t\\n'\nexit 0\n", "empty output"),
+    ]
+    for label, script_body, expected_stderr in cases:
+        bindir = tmp_path / f"bin-{label}"
+        bindir.mkdir()
+        stub = bindir / "cursor-agent"
+        stub.write_text(script_body, encoding="utf-8")
+        stub.chmod(0o755)
+        env = {
+            "PATH": f"{bindir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "CL_DRY_RUN": "0",
+        }
+        proc = subprocess.run(
+            ["bash", str(WRAPPER), "serve", "cursor"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 2, f"{label}: expected exit 2, got {proc.returncode}"
+        assert proc.stdout == "", f"{label}: expected empty stdout"
+        assert expected_stderr in proc.stderr, f"{label}: stderr={proc.stderr!r}"
+
+
+def test_wrapper_serve_cursor_rejects_uppercase_grok_unified_and_stderr_identity(tmp_path):
+    """Case-insensitive GROK/[UNIFIED] markers and stderr-only Grok banners must fail closed."""
+    cases = [
+        ("upper-grok", "#!/usr/bin/env bash\nprintf 'GROK 2.0.31\\n'\n"),
+        ("upper-unified", "#!/usr/bin/env bash\nprintf 'agent 2.0 [UNIFIED]\\n'\n"),
+        (
+            "stderr-banner",
+            "#!/usr/bin/env bash\nprintf '2026.12.04-3564be9\\n'\nprintf 'grok build [unified]\\n' >&2\n",
+        ),
+    ]
+    for label, script_body in cases:
+        bindir = tmp_path / f"bin-{label}"
+        bindir.mkdir()
+        stub = bindir / "cursor-agent"
+        stub.write_text(script_body, encoding="utf-8")
+        stub.chmod(0o755)
+        env = {
+            "PATH": f"{bindir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "CL_DRY_RUN": "0",
+        }
+        proc = subprocess.run(
+            ["bash", str(WRAPPER), "serve", "cursor"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 2, f"{label}: expected exit 2, got {proc.returncode}"
+        assert proc.stdout == "", f"{label}: expected empty stdout"
+        assert "Grok identity" in proc.stderr, f"{label}: stderr={proc.stderr!r}"
+
+
+def test_wrapper_serve_cursor_missing_binary_dry_run_vs_live(tmp_path):
+    """Missing cursor-agent passes dry-run resolution but fails closed in live serve mode."""
+    bindir = tmp_path / "empty-bin"
+    bindir.mkdir()
+    base_env = {
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+    }
+    live = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "cursor"],
+        capture_output=True,
+        text=True,
+        env={**base_env, "CL_DRY_RUN": "0"},
+    )
+    assert live.returncode == 2
+    assert live.stdout == ""
+    assert "cursor-agent is not installed in PATH" in live.stderr
+
+    dry = subprocess.run(
+        ["bash", str(WRAPPER), "serve", "cursor"],
+        capture_output=True,
+        text=True,
+        env={**base_env, "CL_DRY_RUN": "1"},
+    )
+    assert dry.returncode == 0, dry.stderr
+    assert "cursor-agent acp" in dry.stdout
+
+
 def test_systemd_units_and_zed_template_contract():
     """All five active ACP systemd units and zed/settings.json.template follow HQ contracts."""
     for name in ("opencode", "agy", "grok", "cursor", "gemini"):

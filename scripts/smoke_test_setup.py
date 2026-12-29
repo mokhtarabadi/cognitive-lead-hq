@@ -113,6 +113,31 @@ def _parse_kv(output: str) -> dict[str, str]:
     return parsed
 
 
+def _cursor_agent_path_error(binary_path: str) -> str | None:
+    """Return an error string if binary_path resolves to a Grok binary, else None."""
+    # Normalize separators and case before checking Grok installation markers.
+    real = os.path.realpath(binary_path).replace("\\", "/")
+    real_lower = real.lower()
+    if "agent-host" in real_lower or "/.grok/" in real_lower:
+        return f"Grok-shadowed cursor-agent path: {real}"
+    return None
+
+
+def _cursor_agent_identity(binary_path: str, version_text: str) -> tuple[bool, str]:
+    """Return whether a resolved cursor-agent path and --version text are the Cursor CLI."""
+    # Fail closed on resolved path before inspecting --version text.
+    path_error = _cursor_agent_path_error(binary_path)
+    if path_error is not None:
+        return False, path_error
+    stripped = version_text.strip()
+    if not stripped:
+        return False, "cursor-agent --version returned empty output"
+    lowered = stripped.lower()
+    if "grok" in lowered or "[unified]" in lowered:
+        return False, f"Grok-shadowed cursor-agent: {stripped}"
+    return True, stripped
+
+
 def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
     """Validate `.opencode/cognitive-mode.json` and `scripts/acp-hands.sh` Grok rule."""
     results: list[CheckResult] = []
@@ -154,6 +179,28 @@ def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             )
     except Exception as exc:
         results.append(CheckResult("repo.acp_hands_grok", False, str(exc)))
+
+    try:
+        text = acp_sh.read_text(encoding="utf-8")
+        # Require both function definition and an uncommented invocation inside the cursor) case arm.
+        has_def = "_cl_require_standalone_cursor_cli()" in text
+        cursor_arm = re.search(r"(?ms)^\s*cursor\)\s*(.*?)^\s*;;", text)
+        called_in_cursor_arm = bool(
+            cursor_arm
+            and re.search(r"(?m)^\s*_cl_require_standalone_cursor_cli\b", cursor_arm.group(1))
+        )
+        ok = has_def and called_in_cursor_arm
+        results.append(
+            CheckResult(
+                "repo.acp_hands_cursor_identity",
+                ok,
+                "standalone Cursor CLI identity guard active in cursor) arm"
+                if ok
+                else "cursor identity guard missing or not invoked in cursor) arm",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("repo.acp_hands_cursor_identity", False, str(exc)))
     return results
 
 
@@ -484,7 +531,7 @@ def check_host_clis_and_installs(
     which_fn: WhichFn = shutil.which,
     run_cmd: RunCmdFn = _default_run_cmd,
 ) -> list[CheckResult]:
-    """Verify active CLI binaries, global skill hygiene, and ACP dry-run wrappers."""
+    """Verify active CLI binaries, Cursor CLI identity, global skill hygiene, and ACP dry-run wrappers."""
     home_dir = home or Path.home()
     results: list[CheckResult] = []
     # Include standard user bin paths in PATH for non-login shells.
@@ -505,6 +552,24 @@ def check_host_clis_and_installs(
             None,
         )
         results.append(CheckResult(f"cli.{binary}", bool(found), found or "not found in PATH"))
+        if target == "cursor" and found:
+            # Reject Grok-shadowed symlinks on realpath before invoking --version.
+            path_error = _cursor_agent_path_error(found)
+            if path_error is not None:
+                ident_ok, ident_detail = False, path_error
+            else:
+                ver_proc = run_cmd([found, "--version"], cwd=repo_root, env=env)
+                version_text = f"{ver_proc.stdout or ''}{ver_proc.stderr or ''}"
+                if ver_proc.returncode != 0:
+                    ident_ok, ident_detail = False, (
+                        version_text.strip()
+                        or f"cursor-agent --version exit={ver_proc.returncode}"
+                    )
+                else:
+                    ident_ok, ident_detail = _cursor_agent_identity(found, version_text)
+            results.append(
+                CheckResult("cli.cursor-agent.identity", ident_ok, ident_detail)
+            )
         dry_env = dict(env)
         dry_env["CL_DRY_RUN"] = "1"
         proc = run_cmd(["bash", "scripts/acp-hands.sh", "serve", target], cwd=repo_root, env=dry_env)

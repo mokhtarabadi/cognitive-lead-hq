@@ -816,7 +816,7 @@ OpenCode's three plugins (`smart-compact`, `opencode-goal-plugin`, `opencode-tod
 
 ## 7.12. Cursor / Grok Build Global Install (Optional — Third Hands)
 
-If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, install the generated adapter globally into `~/.cursor/` so `agent` works as a Hands in any project using the same 8 singleton MCP daemons. Never create `~/.agents/skills/` (OpenCode requires `~/.config/opencode/skills/` as the sole global root); Cursor global skills live in `~/.cursor/skills/`.
+If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, install the generated adapter globally into `~/.cursor/` so `agent` works as a Hands in any project using the same 8 singleton MCP daemons. Never create `~/.agents/skills/` (OpenCode requires `~/.config/opencode/skills/` as the sole global root); Cursor global skills live in `~/.cursor/skills/`. A unified Grok install must not overwrite `~/.local/bin/cursor-agent`; keep that symlink on the standalone Cursor CLI under `~/.local/share/cursor-agent/`. `scripts/acp-hands.sh serve cursor` fails closed when PATH `cursor-agent` is a Grok binary.
 
 ```bash
 python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check

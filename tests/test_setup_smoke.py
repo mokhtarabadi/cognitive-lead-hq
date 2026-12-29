@@ -182,6 +182,182 @@ def test_check_host_clis_and_installs_security_boundaries(tmp_path):
     assert results["install.gemini_extension"].ok
 
 
+def test_check_host_clis_rejects_grok_shadowed_cursor_agent(tmp_path):
+    """Presence of cursor-agent is not enough when --version reports Grok."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    cursor_bin = local_bin / "cursor-agent"
+    cursor_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    cursor_bin.chmod(0o755)
+
+    def which_fn(name):
+        return str(cursor_bin) if name == "cursor-agent" else None
+
+    def fake_run(argv, **_kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(
+                argv, 0, stdout="grok 2.0.31 (deadbeef) [unified]\n", stderr=""
+            )
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    results = {
+        r.name: r
+        for r in mod.check_host_clis_and_installs(
+            REPO, home=home, which_fn=which_fn, run_cmd=fake_run
+        )
+    }
+    assert results["cli.cursor-agent"].ok
+    assert "cli.cursor-agent.identity" in results
+    assert not results["cli.cursor-agent.identity"].ok
+    assert "Grok" in results["cli.cursor-agent.identity"].detail
+
+
+def test_check_host_clis_accepts_standalone_cursor_cli_identity(tmp_path):
+    """A Cursor CLI version string must pass the cursor-agent identity check."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    cursor_bin = local_bin / "cursor-agent"
+    cursor_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    cursor_bin.chmod(0o755)
+
+    def which_fn(name):
+        return str(cursor_bin) if name == "cursor-agent" else None
+
+    def fake_run(argv, **_kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(
+                argv, 0, stdout="2026.12.04-3564be9\n", stderr=""
+            )
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    results = {
+        r.name: r
+        for r in mod.check_host_clis_and_installs(
+            REPO, home=home, which_fn=which_fn, run_cmd=fake_run
+        )
+    }
+    assert results["cli.cursor-agent.identity"].ok
+
+
+def test_check_host_clis_rejects_grok_symlink_without_executing_version(tmp_path):
+    """A cursor-agent symlink to Grok must fail closed on realpath before running --version."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    grok_target = home / ".grok" / "bin" / "agent-host"
+    grok_target.parent.mkdir(parents=True)
+    grok_target.write_text("#!/bin/sh\n", encoding="utf-8")
+    grok_target.chmod(0o755)
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    cursor_link = local_bin / "cursor-agent"
+    cursor_link.symlink_to(grok_target)
+
+    def which_fn(name):
+        return str(cursor_link) if name == "cursor-agent" else None
+
+    def fake_run(argv, **_kwargs):
+        if argv[-1] == "--version":
+            raise AssertionError("must not invoke --version on a Grok-shadowed symlink")
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    results = {
+        r.name: r
+        for r in mod.check_host_clis_and_installs(
+            REPO, home=home, which_fn=which_fn, run_cmd=fake_run
+        )
+    }
+    assert results["cli.cursor-agent"].ok
+    assert not results["cli.cursor-agent.identity"].ok
+    assert "Grok-shadowed cursor-agent path" in results["cli.cursor-agent.identity"].detail
+
+
+def test_check_host_clis_rejects_nonzero_empty_whitespace_and_unified_only_version(tmp_path):
+    """Non-zero exit, empty/whitespace output, and stderr-only [UNIFIED] must fail identity."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    cursor_bin = local_bin / "cursor-agent"
+    cursor_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    cursor_bin.chmod(0o755)
+
+    def which_fn(name):
+        return str(cursor_bin) if name == "cursor-agent" else None
+
+    cases = [
+        (1, "", "version boom\n", "version boom"),
+        (0, "", "", "empty output"),
+        (0, "  \t\n", "", "empty output"),
+        (0, "", "agent 2.0 [UNIFIED]\n", "Grok-shadowed"),
+    ]
+    for rc, out, err, expected_detail in cases:
+        def fake_run(argv, _rc=rc, _out=out, _err=err, **_kwargs):
+            if argv[-1] == "--version":
+                return subprocess.CompletedProcess(argv, _rc, stdout=_out, stderr=_err)
+            return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+        results = {
+            r.name: r
+            for r in mod.check_host_clis_and_installs(
+                REPO, home=home, which_fn=which_fn, run_cmd=fake_run
+            )
+        }
+        assert not results["cli.cursor-agent.identity"].ok
+        assert expected_detail in results["cli.cursor-agent.identity"].detail
+
+
+def test_check_repo_configs_requires_cursor_identity_guard_invoked_in_cursor_arm(tmp_path):
+    """repo.acp_hands_cursor_identity must fail if the guard is defined but not called in cursor)."""
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / "scripts").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode": "manual"}\n', encoding="utf-8")
+
+    # Unused definition: cursor) arm still calls _cl_require_binary instead of the identity guard.
+    (repo / "scripts" / "acp-hands.sh").write_text(
+        "_cl_require_standalone_cursor_cli() {\n"
+        "  return 0\n"
+        "}\n"
+        "case \"$target\" in\n"
+        "grok)\n"
+        "  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n"
+        "  ;;\n"
+        "cursor)\n"
+        "  # _cl_require_standalone_cursor_cli\n"
+        "  _cl_require_binary cursor-agent\n"
+        "  child_cmd=(cursor-agent acp)\n"
+        "  ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    bad = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert not bad["repo.acp_hands_cursor_identity"].ok
+
+    # Active invocation inside cursor) arm must pass.
+    (repo / "scripts" / "acp-hands.sh").write_text(
+        "_cl_require_standalone_cursor_cli() {\n"
+        "  return 0\n"
+        "}\n"
+        "case \"$target\" in\n"
+        "grok)\n"
+        "  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n"
+        "  ;;\n"
+        "cursor)\n"
+        "  _cl_require_standalone_cursor_cli\n"
+        "  child_cmd=(cursor-agent acp)\n"
+        "  ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    good = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert good["repo.acp_hands_cursor_identity"].ok
+
+
 def test_check_repo_configs_rejects_automatic_and_grok_agent_flag(tmp_path):
     mod = _load_smoke_module()
     repo = tmp_path / "repo"

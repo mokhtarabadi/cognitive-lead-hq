@@ -12,7 +12,7 @@ Human-readable spec hub for conventions, architecture-adjacent guides, service t
 - `brain-viewer.md` — Brain ACP Chat (`brain-viewer/`) operator guide (auth, `httpx` launch flag, graceful SSE stop, CDN-first fonts, Auto-RTL prose, voice recording + FFmpeg, Focus/Fullscreen, inline commenting).
 - `code-server.md` — Browser IDE (`code-server`) setup, `systemd --user` unit, SSH/Cloudflare tunnel, and side-by-side Hands workflow.
 - `antigravity.md` — Antigravity as a Hands: plugin contents, native replacements for OpenCode plugins, install steps.
-- `cursor.md` — Cursor / Grok Build as a Hands: plugin bundle, `~/.cursor/` global setup, permissions, `grok` migration path.
+- `cursor.md` — Cursor / Grok Build as a Hands: plugin bundle, `~/.cursor/` global setup, permissions, standalone `cursor-agent` identity, `grok` migration path.
 - `grok.md` — Grok Build Terminal UI (`grok`) as a Hands: `~/.grok/` config, `PreToolUse` ZAC hook, plain-Markdown rules, launcher wrapper.
 - `gemini-cli.md` — Gemini CLI (`gemini`) as a Hands: extension manifest, `BeforeTool` ZAC hook, Policy Engine TOML, launcher wrapper.
 - `brain-bridge.md` — Brain Bridge protocol reference for QA/review turns and the environment table.

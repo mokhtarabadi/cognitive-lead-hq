@@ -59,6 +59,56 @@ _cl_require_binary() {
 	fi
 }
 
+# Fail closed when PATH `cursor-agent` is the unified Grok binary.
+# Dry-run still identity-checks a present binary so smoke wrappers cannot hide a Grok shadow.
+# Checks resolved path BEFORE invoking the binary so a Grok symlink is never executed.
+_cl_require_standalone_cursor_cli() {
+	local resolved=""
+	local real=""
+	local real_lower=""
+	local ver=""
+	local ver_lower=""
+	if ! command -v cursor-agent >/dev/null 2>&1; then
+		if [[ "${CL_DRY_RUN:-0}" == "1" ]]; then
+			return 0
+		fi
+		_cl_require_binary "cursor-agent" "install Cursor CLI (cursor-agent) in PATH"
+		return $?
+	fi
+	resolved="$(command -v cursor-agent)"
+	if ! real="$(readlink -f "$resolved")"; then
+		printf 'ERROR: cannot resolve cursor-agent path (%s)\n' "$resolved" >&2
+		return 2
+	fi
+	# Normalize path case portably (Linux Bash + macOS Bash 3.2) before rejecting Grok paths.
+	real_lower="$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')"
+	case "$real_lower" in
+	*agent-host* | */.grok/*)
+		printf 'ERROR: cursor-agent resolves to Grok (%s); restore the standalone Cursor CLI\n' "$real" >&2
+		return 2
+		;;
+	esac
+	# Close stdin and capture stderr with stdout so interactive TUIs cannot hang or hide banners on stderr.
+	if ! ver="$("$resolved" --version </dev/null 2>&1)"; then
+		printf 'ERROR: cursor-agent --version failed; refusing to treat it as the Cursor CLI\n' >&2
+		return 2
+	fi
+	# Reject empty or whitespace-only output to match smoke_test_setup.py strip() semantics.
+	if [[ -z "${ver//[[:space:]]/}" ]]; then
+		printf 'ERROR: cursor-agent --version returned empty output\n' >&2
+		return 2
+	fi
+	# Normalize output case before rejecting Grok or [unified] identity markers.
+	ver_lower="$(printf '%s' "$ver" | tr '[:upper:]' '[:lower:]')"
+	case "$ver_lower" in
+	*grok* | *"[unified]"*)
+		printf 'ERROR: cursor-agent reports Grok identity (%s); restore the standalone Cursor CLI\n' "$ver" >&2
+		return 2
+		;;
+	esac
+	return 0
+}
+
 _cl_serve_target() {
 	local target="${1:-}"
 	local -a child_cmd=()
@@ -82,8 +132,9 @@ _cl_serve_target() {
 		child_cmd=(grok --no-auto-update agent --always-approve stdio)
 		;;
 	cursor)
-		# Require standalone cursor-agent binary because ~/.local/bin/agent is symlinked to grok on unified hosts.
-		_cl_require_binary "cursor-agent" "install Cursor CLI (cursor-agent) in PATH"
+		# Require standalone cursor-agent because ~/.local/bin/agent and a Grok install
+		# can both shadow this name. Presence alone is not enough.
+		_cl_require_standalone_cursor_cli
 		child_cmd=(cursor-agent acp)
 		;;
 	gemini)

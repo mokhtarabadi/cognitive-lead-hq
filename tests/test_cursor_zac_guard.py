@@ -170,3 +170,16 @@ def test_cursor_autonomy_permissions_template_and_opencode_external_dirs():
     frontmatter = executor_md.split("---", 2)[1]
     for d in expected_dirs:
         assert d in frontmatter, f"cognitive-executor.md missing external_directory allow for {d}"
+
+
+def test_cursor_plugin_description_names_current_mcp_and_skill_counts():
+    """Cursor plugin metadata must name 8 MCP servers and 27+1 skills."""
+    plugin = json.loads(
+        (ROOT / "harnesses/cognitive-lead-cursor/.cursor-plugin/plugin.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert "8 MCP servers" in plugin["description"]
+    assert "27+1 skills" in plugin["description"]
+    assert "7 MCP servers" not in plugin["description"]
+    assert "25+1 skills" not in plugin["description"]
