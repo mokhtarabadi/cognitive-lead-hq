@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -802,12 +803,21 @@ def test_check_host_clis_validates_live_grok_config_invariants(tmp_path):
             )
         }["install.grok_config"]
 
-    valid_base = (
+    mcp_deny = (
+        '[[permission.rules]]\naction = "deny"\ntool = "mcp"\n'
+        'pattern = "browser__browser_run_code_unsafe"\n'
+    )
+    mcp_ask = (
+        '[[permission.rules]]\naction = "ask"\ntool = "mcp"\n'
+        'pattern = "memory__delete_memory"\n'
+    )
+    base_no_perm = (
         '[agent]\nname = "cognitive-executor"\n'
         "[compat.cursor]\nhooks = false\n"
         "[features]\ncursor_hook_entries = false\n"
         '[mcp_servers.web]\nurl = "http://127.0.0.1:8107/mcp"\ntool_timeout_sec = 960\n'
     )
+    valid_base = base_no_perm + mcp_deny + mcp_ask
 
     bad_cases = {
         "timeout_60": valid_base.replace("tool_timeout_sec = 960", "tool_timeout_sec = 60"),
@@ -819,11 +829,128 @@ def test_check_host_clis_validates_live_grok_config_invariants(tmp_path):
         "cursor_hooks_true": valid_base.replace("hooks = false", "hooks = true"),
         "cursor_hook_entries_true": valid_base.replace("cursor_hook_entries = false", "cursor_hook_entries = true"),
         "malformed_toml": '[agent\nname = "cognitive-executor"\n',
+        "missing_browser_unsafe_deny": valid_base.replace(mcp_deny, ""),
+        "missing_delete_memory_ask": valid_base.replace(mcp_ask, ""),
+        "wrong_mcp_tool_variant": valid_base.replace(
+            'tool = "mcp"\npattern = "browser__browser_run_code_unsafe"',
+            'tool = "browser__browser_run_code_unsafe"',
+        ),
+        "non_list_permission_rules": base_no_perm + '[permission]\nrules = "invalid"\n',
+        "non_dict_rule_entry": base_no_perm + '[permission]\nrules = ["not-a-dict"]\n',
+        "unhashable_rule_field": (
+            base_no_perm
+            + '[[permission.rules]]\naction = ["deny"]\ntool = "mcp"\n'
+            + 'pattern = "browser__browser_run_code_unsafe"\n'
+        ),
     }
 
+    mcp_policy_labels = {
+        "missing_browser_unsafe_deny",
+        "missing_delete_memory_ask",
+        "wrong_mcp_tool_variant",
+        "non_list_permission_rules",
+        "non_dict_rule_entry",
+        "unhashable_rule_field",
+    }
     for label, toml_text in bad_cases.items():
         res = _run_check(toml_text)
         assert not res.ok, f"expected install.grok_config failure for {label}, got ok ({res.detail})"
+        if label in mcp_policy_labels:
+            assert "mcp_policy=False" in res.detail, f"{label} failed for wrong reason: {res.detail}"
 
     good = _run_check(valid_base)
     assert good.ok, f"expected valid config to pass, got: {good.detail}"
+
+
+def test_check_harness_invariants_requires_grok_mcp_policy(tmp_path):
+    """harness.grok.invariants and _has_grok_mcp_policy must require both tool='mcp' safety rules."""
+    mod = _load_smoke_module()
+    # Live signature is check_harnesses(repo_root), not the planning alias check_harness_bundles.
+    results = {r.name: r for r in mod.check_harnesses(REPO)}
+    assert results["harness.grok.invariants"].ok, results["harness.grok.invariants"].detail
+
+    template = tomllib.loads(
+        (REPO / "harnesses" / "cognitive-lead-grok" / "config.toml.template").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert mod._has_grok_mcp_policy(template) is True
+
+    missing_deny = {
+        "permission": {
+            "rules": [
+                {
+                    "action": "ask",
+                    "tool": "mcp",
+                    "pattern": "memory__delete_memory",
+                }
+            ]
+        }
+    }
+    missing_ask = {
+        "permission": {
+            "rules": [
+                {
+                    "action": "deny",
+                    "tool": "mcp",
+                    "pattern": "browser__browser_run_code_unsafe",
+                }
+            ]
+        }
+    }
+    wrong_tool = {
+        "permission": {
+            "rules": [
+                {
+                    "action": "deny",
+                    "tool": "browser__browser_run_code_unsafe",
+                    "pattern": "browser__browser_run_code_unsafe",
+                },
+                {
+                    "action": "ask",
+                    "tool": "mcp",
+                    "pattern": "memory__delete_memory",
+                },
+            ]
+        }
+    }
+    assert mod._has_grok_mcp_policy(missing_deny) is False
+    assert mod._has_grok_mcp_policy(missing_ask) is False
+    assert mod._has_grok_mcp_policy(wrong_tool) is False
+    assert mod._has_grok_mcp_policy({}) is False
+    assert mod._has_grok_mcp_policy({"permission": {"rules": "invalid"}}) is False
+    assert mod._has_grok_mcp_policy({"permission": "invalid"}) is False
+    assert (
+        mod._has_grok_mcp_policy(
+            {
+                "permission": {
+                    "rules": [
+                        {
+                            "action": ["deny"],
+                            "tool": "mcp",
+                            "pattern": "browser__browser_run_code_unsafe",
+                        }
+                    ]
+                }
+            }
+        )
+        is False
+    )
+
+    # Integration negative test: check_harnesses() must fail harness.grok.invariants
+    # when config.toml.template omits either required tool="mcp" rule.
+    fake_repo = tmp_path / "fake-repo"
+    grok_dir = fake_repo / "harnesses" / "cognitive-lead-grok"
+    grok_dir.mkdir(parents=True)
+    template_text = (
+        REPO / "harnesses" / "cognitive-lead-grok" / "config.toml.template"
+    ).read_text(encoding="utf-8")
+    stripped = template_text.replace(
+        '[[permission.rules]]\naction = "deny"\ntool = "mcp"\npattern = "browser__browser_run_code_unsafe"\n',
+        "",
+    )
+    assert stripped != template_text
+    (grok_dir / "config.toml.template").write_text(stripped, encoding="utf-8")
+    fake_results = {r.name: r for r in mod.check_harnesses(fake_repo)}
+    assert not fake_results["harness.grok.invariants"].ok
+    assert fake_results["harness.grok.invariants"].detail == "cursor_hook_entries/agent/timeout/mcp_policy"

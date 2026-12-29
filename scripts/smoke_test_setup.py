@@ -300,6 +300,32 @@ def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
     return results
 
 
+def _has_grok_mcp_policy(cfg: dict) -> bool:
+    """Return True when Grok permission.rules includes both required tool='mcp' safety rules.
+
+    Enforces `action="deny"` on `browser__browser_run_code_unsafe` and `action="ask"`
+    on `memory__delete_memory`. Fails closed when `permission`, `permission.rules`, or
+    any rule field is missing or has a non-string/unexpected type.
+    """
+    perm = cfg.get("permission")
+    rules = perm.get("rules") if isinstance(perm, dict) else None
+    if not isinstance(rules, list):
+        return False
+    normalized = {
+        (action, tool, pattern)
+        for rule in rules
+        if isinstance(rule, dict)
+        for action, tool, pattern in (
+            (rule.get("action"), rule.get("tool"), rule.get("pattern")),
+        )
+        if isinstance(action, str) and isinstance(tool, str) and isinstance(pattern, str)
+    }
+    return (
+        ("deny", "mcp", "browser__browser_run_code_unsafe") in normalized
+        and ("ask", "mcp", "memory__delete_memory") in normalized
+    )
+
+
 def check_harnesses(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
     """Verify all 8 harness bundles (including codex/muse scaffolds) meet invariants."""
     results: list[CheckResult] = []
@@ -377,9 +403,10 @@ def check_harnesses(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             and grok_cfg.get("features", {}).get("cursor_hook_entries") is False
             and grok_cfg.get("agent", {}).get("name") == "cognitive-executor"
             and grok_cfg.get("mcp_servers", {}).get("web", {}).get("tool_timeout_sec") == 960
+            and _has_grok_mcp_policy(grok_cfg)
         )
         results.append(
-            CheckResult("harness.grok.invariants", grok_ok, "cursor_hook_entries/agent/timeout")
+            CheckResult("harness.grok.invariants", grok_ok, "cursor_hook_entries/agent/timeout/mcp_policy")
         )
     except Exception as exc:
         results.append(CheckResult("harness.grok.invariants", False, str(exc)))
@@ -704,6 +731,7 @@ def check_host_clis_and_installs(
             mcp_servers = grok_cfg.get("mcp_servers", {})
             web_timeout = mcp_servers.get("web", {}).get("tool_timeout_sec")
             has_stale_bv = "brain-viewer" in mcp_servers
+            has_mcp_policy = _has_grok_mcp_policy(grok_cfg)
             grok_cfg_ok = (
                 agent_name == "cognitive-executor"
                 and cursor_hooks is False
@@ -713,6 +741,7 @@ def check_host_clis_and_installs(
                 and math.isfinite(web_timeout)
                 and web_timeout >= 960
                 and not has_stale_bv
+                and has_mcp_policy
             )
             results.append(
                 CheckResult(
@@ -720,7 +749,7 @@ def check_host_clis_and_installs(
                     grok_cfg_ok,
                     f"agent={agent_name!r}, cursor_hooks={cursor_hooks}, "
                     f"cursor_entries={cursor_entries}, web_timeout={web_timeout}, "
-                    f"stale_brain_viewer={has_stale_bv}",
+                    f"stale_brain_viewer={has_stale_bv}, mcp_policy={has_mcp_policy}",
                 )
             )
         except Exception as exc:

@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-037: Document Grok `2.0.31` Brain ACP exclusion and MCP permission parity
+
+- **Context:** Stale docs still claimed `grok` injects `--agent`, cited `1.0.116` / `2.0.15`, and described Brain viewer Grok ACP as launchable. The live identity probe showed no-`--agent` ACP boots Hands identity.
+- **Decision:** Align `docs/web-shell.md`, `docs/grok.md`, `docs/zed-acp.md`, the Grok harness README, and `LLM.txt` with interactive `grok-brain`, fail-closed `brain-viewer` exclusion, the 23-ID deny list, and the two `tool = "mcp"` rules.
+- **Consequences:** Docs no longer advertise a Grok Brain ACP path that cannot select `cognitive-brain`.
+- **Rollback:** Restore the previous doc paragraphs and version strings.
+
 ## [2026-12-29] ADR-036: Grok `2.0.31` launch contract, ZAC shell-tool hardening, and `web.tool_timeout_sec` live sync
 
 - **Context:** The read-only Grok launch-blocker triage found `grok 2.0.31 [unified]` rejects `--agent` across interactive `grok`/`grok-hands`, `grok agent stdio`, `grok-brain`, and `brain-viewer`; `zac_guard_grok.py` and `zac_guard.json` missed `run_terminal_command` and `run_terminal_cmd` (allowing `git push`/`git commit` under those tool names); `harnesses/cognitive-lead-grok/plugin.json` reported `25+1 skills` instead of `27+1 skills`; and live `~/.grok/config.toml` had `mcp_servers.web.tool_timeout_sec = 60` instead of `960`.

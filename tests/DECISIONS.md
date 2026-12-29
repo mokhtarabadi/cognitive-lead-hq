@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-29] ADR-027: Pin Grok Brain ACP exclusion, 23-ID deny list, docs contract, and MCP smoke policy
+
+- **Context:** Brain viewer tests still expected `grok` in `DEFAULT_HARNESSES`, the deny list still named unmatched tool IDs, and smoke checks did not require `tool = "mcp"` safety rules.
+- **Decision:** Update Brain harness assertions so `grok` and `cursor` are excluded, require fail-closed `_grok_brain_args`, pin the 23-ID deny list and live docs contract, and require both MCP policy rules in smoke fixtures.
+- **Consequences:** A regression that re-adds Grok Brain ACP, restores dead deny IDs, or drops the MCP rules fails the suite.
+- **Rollback:** Restore the previous Grok Brain ACP assertions and remove the new docs and smoke tests.
+
 ## [2026-12-29] ADR-026: Pin Grok `2.0.31` no-`--agent` launcher, ZAC tool coverage, manifest/registry, and live config smoke
 
 - **Context:** `grok()` injected `--agent cognitive-executor`, `zac_guard_grok.py` and `zac_guard.json` missed `run_terminal_command`/`run_terminal_cmd`, `plugin.json` reported `25+1 skills`, `HARNESS_REGISTRY["grok"]` still advertised `--agent`, and `smoke_test_setup.py` did not check `grok()` or live `~/.grok/config.toml` `web.tool_timeout_sec`.

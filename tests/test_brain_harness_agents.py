@@ -547,6 +547,65 @@ def test_grok_brain_profile_disables_all_template_mcp_servers():
     assert "CallMcpTool" in entries
     assert "GetMcpTools" in entries
     assert "run_terminal_cmd" in entries
+    dead_ids = (
+        "get_command_or_subagent_output",
+        "wait_commands_or_subagents",
+        "scheduler_create",
+        "scheduler_delete",
+        "scheduler_list",
+        "monitor",
+        "workflow",
+        "enter_plan_mode",
+    )
+    for dead_id in dead_ids:
+        assert dead_id not in entries
+    assert "Shell" in entries
+    assert "Execute" in entries
+    assert len(entries) == 23
+    assert len(entries) == len(set(entries))
+
+
+def test_grok_docs_web_shell_and_zed_acp_match_live_contract():
+    """Stale Grok launch and Brain ACP docs must match the live 2.0.31 contract."""
+    repo_root = Path(__file__).resolve().parent.parent
+    web_shell = (repo_root / "docs" / "web-shell.md").read_text(encoding="utf-8")
+    web_shell_plain = " ".join(web_shell.replace("`", "").split())
+    assert "agy also injects --dangerously-skip-permissions" not in web_shell_plain
+    assert "grok and grok agent inject --agent cognitive-executor" not in web_shell_plain
+    assert "AGY_SKIP_PERMISSIONS=1" in web_shell_plain
+    assert "without --agent" in web_shell_plain
+    assert "agent-host" in web_shell_plain
+    assert "leader" in web_shell_plain
+
+    grok_doc = (repo_root / "docs" / "grok.md").read_text(encoding="utf-8")
+    assert "if [ ! -f ~/.grok/config.toml ]" in grok_doc
+    assert "cognitive-brain.md" in grok_doc
+    assert "browser__browser_run_code_unsafe" in grok_doc
+    assert "memory__delete_memory" in grok_doc
+    assert "2.0.31" in grok_doc
+    assert "grok 1.0.116" not in grok_doc
+
+    zed_doc = (repo_root / "docs" / "zed-acp.md").read_text(encoding="utf-8")
+    grok_rows = [line for line in zed_doc.splitlines() if line.startswith("| Grok Build")]
+    assert grok_rows, "docs/zed-acp.md is missing the Grok Build row"
+    assert all("1.0.116" not in row for row in grok_rows)
+    assert "2.0.31" in zed_doc
+
+    readme = (repo_root / "harnesses" / "cognitive-lead-grok" / "README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "2.0.31" in readme
+    assert "2.0.15" not in readme
+
+    llm = (repo_root / "LLM.txt").read_text(encoding="utf-8")
+    grok_check = [
+        line
+        for line in llm.splitlines()
+        if line.startswith("- Grok must hold")
+    ]
+    assert grok_check, "LLM.txt is missing the Grok U5 checklist line"
+    assert "browser__browser_run_code_unsafe" in grok_check[0]
+    assert "memory__delete_memory" in grok_check[0]
 
 
 def test_grok_brain_launcher_exports_cursor_compat_disables(tmp_path):

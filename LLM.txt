@@ -1243,7 +1243,7 @@ After the copy:
 
 - Antigravity install must show 27 skills, 3 agents, and 8 MCPs. Confirm `~/.gemini/antigravity-cli/settings.json` still denies `browser_run_code_unsafe` and allows `browser/*`.
 - Cursor must hold 28 skill directories. Confirm `~/.cursor/cli-config.json` still allows `Mcp(browser:*)` and denies `Mcp(browser:browser_run_code_unsafe)`.
-- Grok must hold 28 skill directories. Confirm `~/.grok/config.toml` still has `[compat.cursor] hooks = false` and `[features] cursor_hook_entries = false`. Remove a stale `[mcp_servers.brain-viewer]` table if it is present. Do not replace auth or model settings.
+- Grok must hold 28 skill directories. Confirm `~/.grok/config.toml` still has `[compat.cursor] hooks = false` and `[features] cursor_hook_entries = false`, plus `tool = "mcp"` deny on `browser__browser_run_code_unsafe` and ask on `memory__delete_memory`. Remove a stale `[mcp_servers.brain-viewer]` table if it is present. Do not replace auth or model settings.
 - Gemini must keep `~/.gemini/extensions/cognitive-lead-gemini` linked to the permanent repo clone, with 28 skills. Do not link that extension at `/tmp/cognitive-lead-hq`.
 
 ### U6. Global Leftover and Plugin Cache Cleanup

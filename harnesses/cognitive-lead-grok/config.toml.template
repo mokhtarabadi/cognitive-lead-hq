@@ -108,6 +108,18 @@ tool = "read"
 action = "allow"
 tool = "edit"
 
+# Cross-harness MCP safety parity (grok 2.0.31 requires tool = "mcp" with pattern;
+# bare MCP tool names are skipped as unknown variants by `grok inspect`).
+[[permission.rules]]
+action = "deny"
+tool = "mcp"
+pattern = "browser__browser_run_code_unsafe"
+
+[[permission.rules]]
+action = "ask"
+tool = "mcp"
+pattern = "memory__delete_memory"
+
 [mcp_servers.context]
 url = "http://127.0.0.1:8102/mcp"
 tool_timeout_sec = 120

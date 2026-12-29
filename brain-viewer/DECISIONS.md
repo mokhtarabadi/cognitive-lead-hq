@@ -1,5 +1,12 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-29] ADR-029: Fail-closed Grok exclusion from Brain ACP
+
+- **Context:** `grok 2.0.31 [unified]` rejects `--agent` on `agent stdio`, and a live no-`--agent` probe booted Hands identity instead of `cognitive-brain`. Project `[agent]` overrides are not a reliable Brain selector.
+- **Decision:** Remove `grok` from `DEFAULT_HARNESSES` alongside `cursor`. Keep `_grok_brain_args` fail-closed after profile validation, and pop `GROK_AGENT` in `_grok_brain_env`. Interactive `grok-brain` stays supported.
+- **Consequences:** Brain ACP Chat offers `agy`, `opencode`, and `gemini` only. A direct Grok Brain ACP launch raises instead of booting `cognitive-executor`.
+- **Rollback:** Restore the `grok` `HarnessSpec` and the previous `_grok_brain_args` argv builder.
+
 ## [2026-12-29] ADR-028: Fail-closed `_agy_brain_env` guard and explicit `cursor` exclusion
 
 - **Context:** `DEFAULT_HARNESSES` launched `agy acp --agent cognitive-brain --stdio` without checking that the zero-tool agent definition exists and enforces `tools: []` + `excludeDefaultComponents: true`. Meanwhile `cursor` remained absent from `DEFAULT_HARNESSES` without an inline security comment or test.

@@ -328,7 +328,6 @@ def test_happy_async_202_sse_lifecycle_and_config_switch(tmp_path):
                 assert [h["id"] for h in harnesses.json()["harnesses"]] == [
                     "agy",
                     "opencode",
-                    "grok",
                     "gemini",
                 ]
 
@@ -1459,29 +1458,31 @@ def test_grok_brain_env_fail_closed_and_available(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match="empty or malformed"):
             _grok_brain_args(tmp_path)
 
+    monkeypatch.setenv("GROK_AGENT", "1")
     env = _grok_brain_env(ROOT)
     assert isinstance(env, dict)
+    assert "GROK_AGENT" not in env
     assert env["GROK_CURSOR_MCPS_ENABLED"] == "0"
     assert env["GROK_CURSOR_RULES_ENABLED"] == "0"
     assert env["GROK_CURSOR_SKILLS_ENABLED"] == "0"
     assert env["GROK_CURSOR_AGENTS_ENABLED"] == "0"
+
     by_id = {h.id: h for h in DEFAULT_HARNESSES}
-    assert "grok" in by_id
-    assert by_id["grok"].args == ()
-    assert by_id["grok"].args_builder is not None
-    assert by_id["grok"].session_cwd_builder is not None
-    assert by_id["grok"].session_cwd_builder(ROOT) == ROOT / "harnesses" / "cognitive-lead-grok" / "brain-profile"
-    assert by_id["agy"].session_cwd_builder is None
-    grok_args = by_id["grok"].args_builder(ROOT)
-    assert "--no-subagents" in grok_args
-    assert "--disallowed-tools" in grok_args
-    assert "--disable-web-search" in grok_args
-    assert "--cwd" in grok_args
-    assert any(part.endswith("harnesses/cognitive-lead-grok/brain-profile") for part in grok_args)
-    tool_arg = grok_args[grok_args.index("--disallowed-tools") + 1]
-    assert "search_tool" in tool_arg.split(",")
-    assert "use_tool" in tool_arg.split(",")
+    assert "grok" not in by_id
     assert "cursor" not in by_id
+    assert {"agy", "opencode", "gemini"}.issubset(by_id)
+    assert by_id["agy"].session_cwd_builder is None
+
+    with pytest.raises(RuntimeError, match="does not support"):
+        _grok_brain_args(ROOT)
+
+    from acp_bridge import _grok_disallowed_tools
+    tool_entries = _grok_disallowed_tools(ROOT).split(",")
+    assert "search_tool" in tool_entries
+    assert "use_tool" in tool_entries
+    assert "Shell" in tool_entries
+    assert "Execute" in tool_entries
+    assert "workflow" not in tool_entries
 
     # Importing acp_bridge without harnesses/ must still succeed for other harnesses.
     isolated_dir = tmp_path / "isolated" / "brain-viewer"
@@ -9121,12 +9122,13 @@ def test_acp_bridge_references_unified_system_prompt_only(tmp_path, monkeypatch)
 
 
 def test_cursor_excluded_from_brain_default_harnesses():
-    """cursor-agent acp stays excluded until server-side tool disabling exists."""
+    """cursor and grok stay excluded from Brain ACP until tool and agent isolation exist."""
     import acp_bridge
 
     ids = {spec.id for spec in acp_bridge.DEFAULT_HARNESSES}
     assert "cursor" not in ids
-    assert {"agy", "opencode", "grok", "gemini"}.issubset(ids)
+    assert "grok" not in ids
+    assert {"agy", "opencode", "gemini"}.issubset(ids)
 
 
 def test_agy_brain_env_fails_closed_without_zero_tool_agent(tmp_path, monkeypatch):

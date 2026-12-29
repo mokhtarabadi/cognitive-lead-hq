@@ -351,25 +351,20 @@ def _grok_disallowed_tools(repo_root: Path) -> str:
 
 
 def _grok_brain_args(repo_root: Path) -> tuple[str, ...]:
-    """Build Grok ACP argv lazily using the caller's repo_root.
+    """Fail closed for Grok ACP Brain until grok agent stdio supports agent selection.
 
-    Resolving args at launch time keeps `acp_bridge` importable for other
-    harnesses even if the Grok profile directory is missing on disk.
+    Validates the profile and disallowed-tools files first so profile errors surface
+    explicitly, then refuses launch because `grok 2.0.31 [unified]` rejects `--agent`
+    on its background ACP service and ignores project `[agent]` overrides (silently
+    booting `cognitive-executor`, verified live 2026-12-29).
     """
-    profile = _grok_brain_profile(repo_root)
-    disallowed = _grok_disallowed_tools(repo_root)
-    return (
-        "--no-auto-update",
-        "--cwd",
-        str(profile),
-        "--agent",
-        "cognitive-brain",
-        "--no-subagents",
-        "--disable-web-search",
-        "--disallowed-tools",
-        disallowed,
-        "agent",
-        "stdio",
+    _grok_brain_profile(repo_root)
+    _grok_disallowed_tools(repo_root)
+    raise RuntimeError(
+        "Grok 2.0.31 background ACP service (`grok agent stdio`) does not support "
+        "`--agent` and ignores project `[agent]` overrides (silently booting "
+        "`cognitive-executor`). Refusing to launch Grok Brain ACP; use interactive "
+        "`grok-brain` or another zero-tool Brain harness (`agy`, `opencode`, `gemini`)."
     )
 
 
@@ -393,6 +388,8 @@ def _grok_brain_env(repo_root: Path) -> dict[str, str]:
     # Validate both profile files and non-empty disallowed tools before spawning.
     _grok_disallowed_tools(repo_root)
     env = dict(os.environ)
+    # Live Grok Hands sessions export GROK_AGENT=1; that must never leak into a Brain child.
+    env.pop("GROK_AGENT", None)
     # Disable Cursor compat scanners (plural MCPS per Grok docs) so Brain does
     # not inherit ~/.cursor/mcp.json, rules, skills, or agents.
     env["GROK_CURSOR_MCPS_ENABLED"] = "0"
@@ -461,6 +458,10 @@ def _agy_brain_env(repo_root: Path) -> dict[str, str]:
 # Security invariant: cursor-agent acp remains excluded from DEFAULT_HARNESSES
 # because it lacks verified server-side tool and ~/.cursor/mcp.json disabling
 # for prompt-only Brain sessions. Fail closed rather than exposing tools.
+# Grok Build (grok 2.0.31 [unified]) is excluded alongside cursor until its
+# background ACP service supports `--agent` or project `[agent]` overrides.
+# Live probe confirmed `--agent` exits 1 and omitting `--agent` silently boots
+# `cognitive-executor`. Interactive `grok-brain` remains supported.
 DEFAULT_HARNESSES: tuple[HarnessSpec, ...] = (
     HarnessSpec(
         id="agy",
@@ -475,15 +476,6 @@ DEFAULT_HARNESSES: tuple[HarnessSpec, ...] = (
         command="opencode",
         args=("acp",),
         env_builder=_opencode_brain_env,
-    ),
-    HarnessSpec(
-        id="grok",
-        label="Grok Build (cognitive-brain)",
-        command="grok",
-        args=(),
-        env_builder=_grok_brain_env,
-        args_builder=_grok_brain_args,
-        session_cwd_builder=_grok_brain_profile,
     ),
     HarnessSpec(
         id="gemini",

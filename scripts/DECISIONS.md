@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-032: Require Grok `tool = "mcp"` safety rules in smoke checks
+
+- **Context:** `grok 2.0.31` skips bare MCP tool names in `permission.rules`. Cross-harness parity needs `tool = "mcp"` deny on `browser__browser_run_code_unsafe` and ask on `memory__delete_memory`.
+- **Decision:** Add `_has_grok_mcp_policy` and require it in `harness.grok.invariants` and `install.grok_config`.
+- **Consequences:** A template or live config missing either rule fails the smoke suite.
+- **Rollback:** Remove `_has_grok_mcp_policy` and restore the previous invariant checks.
+
 ## [2026-12-29] ADR-031: Drop `--agent` from `grok()` launcher and add live Grok smoke guards
 
 - **Context:** On `grok 2.0.31 [unified]`, `grok()` and `grok-hands` in `scripts/shell-aliases.sh` still injected `--agent cognitive-executor`, causing exit `1` (`Error: Grok's background service does not support --agent yet`). `scripts/smoke_test_setup.py` checked only `acp-hands.sh` (`repo.acp_hands_grok`) and did not catch `--agent` injection in `shell-aliases.sh` or `web.tool_timeout_sec = 60` drift in `~/.grok/config.toml`.
