@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-031: Drop `--agent` from `grok()` launcher and add live Grok smoke guards
+
+- **Context:** On `grok 2.0.31 [unified]`, `grok()` and `grok-hands` in `scripts/shell-aliases.sh` still injected `--agent cognitive-executor`, causing exit `1` (`Error: Grok's background service does not support --agent yet`). `scripts/smoke_test_setup.py` checked only `acp-hands.sh` (`repo.acp_hands_grok`) and did not catch `--agent` injection in `shell-aliases.sh` or `web.tool_timeout_sec = 60` drift in `~/.grok/config.toml`.
+- **Decision:** Remove `--agent` injection from `grok()` (relying on `~/.grok/config.toml` `[agent] name = "cognitive-executor"`), deduplicate `--always-approve`, pass `agent`, `agent-host`, and `leader` subcommands through untouched, align `HARNESS_REGISTRY["grok"]` in `scripts/build_antigravity_plugin.py`, and add `repo.shell_aliases_grok_no_agent` plus `install.grok_config` to `scripts/smoke_test_setup.py`.
+- **Consequences:** `grok` / `grok-hands` no longer hit the `--agent` background-service rejection, and smoke catches launcher or live-config drift immediately. No systemd daemon is restarted.
+- **Rollback:** Restore the prior `grok()` wrapper in `scripts/shell-aliases.sh`, remove the two smoke checks, and revert `HARNESS_REGISTRY["grok"]`.
+
 ## [2026-12-29] ADR-030: Convert `oc-hands` from raw alias to `_cl_run` function
 
 - **Context:** `oc-hands` was a raw `alias oc-hands='opencode'`, so `CL_DRY_RUN=1 oc-hands ...` bypassed `_cl_run` and launched the OpenCode TUI instead of printing the resolved command. Every other `*-hands` launcher is a function using `_cl_run`, so `oc-hands` was the lone inconsistent entry and could not be dry-run or argument-passed uniformly.

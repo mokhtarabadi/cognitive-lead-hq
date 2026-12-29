@@ -198,14 +198,14 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
         "--force" in lines[4] and "--approve-mcps" in lines[4] and "--trust" in lines[4]
     )
     assert lines[5] == "grok update"
-    assert "--always-approve" in lines[6] and "--agent cognitive-executor" in lines[6]
+    assert "--always-approve" in lines[6] and "--agent" not in lines[6]
     assert lines[7] == "gemini extensions list"
     assert "--approval-mode=yolo" in lines[8] and "--skip-trust" in lines[8]
     assert "--approval-mode=plan" in lines[9] and "--approval-mode=yolo" not in lines[9]
     assert lines[10] == "agy acp --agent cognitive-executor"
-    assert lines[11] == "grok --agent cognitive-executor agent stdio"
+    assert lines[11] == "grok agent stdio"
     assert lines[12] == "grok agent --agent custom stdio"
-    assert lines[13] == "grok --agent cognitive-executor --no-auto-update agent stdio"
+    assert lines[13] == "grok --no-auto-update agent stdio"
     assert lines[14] == "agy acp --agent custom"
 
 
@@ -388,3 +388,96 @@ def test_claude_zac_guard_denies_git_writes_allows_mv_and_fails_closed():
     )
     assert proc.returncode == 2
     assert json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_shell_aliases_grok_omits_agent_dedups_always_approve_and_passes_daemon_subcmds():
+    """grok() and grok-hands must omit --agent, avoid duplicate --always-approve, and pass agent-host/leader through."""
+    # Separate lines so bash parses `grok-hands` after `source` defines the alias,
+    # and export CL_DRY_RUN so the alias sits in command-name position.
+    script = (
+        f'set -u; shopt -s expand_aliases\nsource "{ALIASES!s}"\n'
+        "export CL_DRY_RUN=1\n"
+        "grok-hands\n"
+        'grok --always-approve "hi"\n'
+        "grok agent-host status\n"
+        "grok leader list\n"
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    assert lines == [
+        "grok --always-approve",
+        "grok --always-approve hi",
+        "grok agent-host status",
+        "grok leader list",
+    ]
+
+
+def test_grok_zac_guard_blocks_run_terminal_command_and_run_terminal_cmd():
+    """zac_guard_grok.py and zac_guard.json must deny git writes on run_terminal_command and run_terminal_cmd."""
+    hooks_cfg = json.loads(
+        (ROOT / "harnesses" / "cognitive-lead-grok" / "hooks" / "zac_guard.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    matcher = hooks_cfg["hooks"]["PreToolUse"][0]["matcher"]
+    for tool_name in (
+        "Bash",
+        "bash",
+        "shell",
+        "run_command",
+        "run_shell_command",
+        "run_terminal_command",
+        "run_terminal_cmd",
+    ):
+        assert tool_name in matcher.split("|"), f"matcher missing {tool_name}: {matcher!r}"
+
+    guard_script = ROOT / "harnesses" / "cognitive-lead-grok" / "scripts" / "zac_guard_grok.py"
+    for tool_name in ("run_terminal_command", "run_terminal_cmd", "Run_Terminal_Command"):
+        for blocked_cmd in (
+            "git add .",
+            "git commit -m test",
+            "git checkout main",
+            "git push origin main",
+            "git -C /tmp push",
+        ):
+            payload = json.dumps({"tool_name": tool_name, "tool_input": {"command": blocked_cmd}})
+            proc = subprocess.run(
+                [sys.executable, str(guard_script)],
+                input=payload,
+                capture_output=True,
+                text=True,
+            )
+            assert proc.returncode == 2, f"{tool_name} / {blocked_cmd}: rc={proc.returncode} out={proc.stdout}"
+            assert json.loads(proc.stdout)["decision"] == "deny"
+
+        for allowed_cmd in ("git status", "git mv tasks/a.md tasks/b.md"):
+            payload = json.dumps({"tool_name": tool_name, "tool_input": {"command": allowed_cmd}})
+            proc = subprocess.run(
+                [sys.executable, str(guard_script)],
+                input=payload,
+                capture_output=True,
+                text=True,
+            )
+            assert proc.returncode == 0, f"{tool_name} / {allowed_cmd}: rc={proc.returncode}"
+            assert json.loads(proc.stdout)["decision"] == "allow"
+
+
+def test_grok_plugin_manifest_and_registry_match_live_contract():
+    """Grok plugin.json must report 27+1 skills and HARNESS_REGISTRY['grok'] must omit --agent."""
+    plugin = json.loads(
+        (ROOT / "harnesses" / "cognitive-lead-grok" / "plugin.json").read_text(encoding="utf-8")
+    )
+    assert "27+1 skills" in plugin["description"]
+    assert "25+1 skills" not in plugin["description"]
+
+    builder_text = (ROOT / "scripts" / "build_antigravity_plugin.py").read_text(encoding="utf-8")
+    grok_block = builder_text.split('"grok": HarnessSpec(', 1)[1].split('"gemini": HarnessSpec(', 1)[0]
+    assert 'cli_entrypoint="grok --always-approve"' in grok_block
+    assert 'acp_entrypoint="grok --no-auto-update agent --always-approve stdio"' in grok_block
+    assert "--agent" not in grok_block

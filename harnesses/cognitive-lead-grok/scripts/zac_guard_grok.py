@@ -34,7 +34,14 @@ def _load_checker():
 
 
 _check_git_command = _load_checker()
-_SHELL_TOOLS = {"bash", "shell", "run_command", "run_shell_command"}
+_SHELL_TOOLS = {
+    "bash",
+    "shell",
+    "run_command",
+    "run_shell_command",
+    "run_terminal_command",
+    "run_terminal_cmd",
+}
 
 
 def decide(payload: object) -> dict:

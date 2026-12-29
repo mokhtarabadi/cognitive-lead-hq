@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-29] ADR-026: Pin Grok `2.0.31` no-`--agent` launcher, ZAC tool coverage, manifest/registry, and live config smoke
+
+- **Context:** `grok()` injected `--agent cognitive-executor`, `zac_guard_grok.py` and `zac_guard.json` missed `run_terminal_command`/`run_terminal_cmd`, `plugin.json` reported `25+1 skills`, `HARNESS_REGISTRY["grok"]` still advertised `--agent`, and `smoke_test_setup.py` did not check `grok()` or live `~/.grok/config.toml` `web.tool_timeout_sec`.
+- **Decision:** Update `test_shell_aliases_syntax_and_subcommand_passthrough` and add regression tests in `tests/test_grok_gemini_adapters.py` (`test_shell_aliases_grok_omits_agent_dedups_always_approve_and_passes_daemon_subcmds`, `test_grok_zac_guard_blocks_run_terminal_command_and_run_terminal_cmd`, `test_grok_plugin_manifest_and_registry_match_live_contract`) and `tests/test_setup_smoke.py` (`test_check_repo_configs_validates_grok_shell_alias_no_agent_and_passthrough`, `test_check_host_clis_validates_live_grok_config_invariants`).
+- **Consequences:** Regressions in Grok `--agent` injection, `agent-host`/`leader` passthrough, ZAC `run_terminal_command`/`run_terminal_cmd` denies, `plugin.json` skill counts, or live config timeout drift fail the suite.
+- **Rollback:** Remove the added tests and restore the prior assertions in `tests/test_grok_gemini_adapters.py`.
+
 ## [2026-12-29] ADR-025: Pin OpenCode launcher, plugin manifest, config/template, and LLM.txt parity
 
 - **Context:** `oc-hands` was a raw alias so `CL_DRY_RUN=1` launched the TUI; `plugin.json` said "25 HQ skills" despite 27 templates; repo `opencode.json` lacked `planner_*: allow`; the template lacked `external_directory`; and LLM.txt pinned brain execution at 1500000ms. These drifts were silent without regression coverage.

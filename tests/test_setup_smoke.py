@@ -688,3 +688,142 @@ def test_llm_txt_opencode_permissions_and_brain_timeout_parity():
     assert servers["brain"]["timeout"]["execution"] == 1800000
     assert "8105 brain execution 1800000" in llm_text
     assert "8105 brain execution 1500000" not in llm_text
+
+
+def test_check_repo_configs_validates_grok_shell_alias_no_agent_and_passthrough(tmp_path):
+    """repo.shell_aliases_grok_no_agent must fail if grok() injects --agent or misses agent-host/leader."""
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / "scripts").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode": "manual"}\n', encoding="utf-8")
+    (repo / "scripts" / "acp-hands.sh").write_text(
+        "_cl_require_standalone_cursor_cli() {\n  return 0\n}\n"
+        'case "$target" in\n'
+        "grok)\n  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n  ;;\n"
+        "cursor)\n  _cl_require_standalone_cursor_cli\n  child_cmd=(cursor-agent acp)\n  ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+
+    # Case 1: injecting --agent cognitive-executor must fail.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "grok() {\n"
+        '  case "${1:-}" in\n'
+        "  mcp | agent-host | leader)\n"
+        '    _cl_run grok "$@"\n'
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=(--agent cognitive-executor --always-approve)\n"
+        '  _cl_run grok "${extra[@]}" "$@"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert not {r.name: r for r in mod.check_repo_configs(repo)}["repo.shell_aliases_grok_no_agent"].ok
+
+    # Case 1b: injecting --agent with any other agent name via _cl_run must also fail.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "grok() {\n"
+        '  case "${1:-}" in\n'
+        "  mcp | agent-host | leader)\n"
+        '    _cl_run grok "$@"\n'
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        '  _cl_run grok --agent custom-agent "$@"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert not {r.name: r for r in mod.check_repo_configs(repo)}["repo.shell_aliases_grok_no_agent"].ok
+
+    # Case 2: missing agent-host/leader passthrough must fail.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "grok() {\n"
+        '  case "${1:-}" in\n'
+        "  mcp | login | logout)\n"
+        '    _cl_run grok "$@"\n'
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=(--always-approve)\n"
+        '  _cl_run grok "${extra[@]}" "$@"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert not {r.name: r for r in mod.check_repo_configs(repo)}["repo.shell_aliases_grok_no_agent"].ok
+
+    # Case 2b: missing grok() function entirely must fail closed.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "agy() {\n  _cl_run agy \"$@\"\n}\n",
+        encoding="utf-8",
+    )
+    assert not {r.name: r for r in mod.check_repo_configs(repo)}["repo.shell_aliases_grok_no_agent"].ok
+
+    # Case 3: omitting --agent injection (keeping option-skipper) + agent-host/leader passthrough passes.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "grok() {\n"
+        '  case "${1:-}" in\n'
+        "  mcp | login | logout | agent-host | leader)\n"
+        '    _cl_run grok "$@"\n'
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        '  case "${1:-}" in\n'
+        "  --agent | --model)\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=()\n"
+        '  if ! _cl_has_flag "--always-approve" "$@"; then\n'
+        "    extra+=(--always-approve)\n"
+        "  fi\n"
+        '  _cl_run grok "${extra[@]}" "$@"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert {r.name: r for r in mod.check_repo_configs(repo)}["repo.shell_aliases_grok_no_agent"].ok
+
+
+def test_check_host_clis_validates_live_grok_config_invariants(tmp_path):
+    """install.grok_config must enforce agent.name, Cursor hook flags, finite web timeout >= 960, no stale brain-viewer, and valid TOML."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    grok_dir = home / ".grok"
+    grok_dir.mkdir(parents=True)
+    cfg = grok_dir / "config.toml"
+    fake_run = lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    def _run_check(toml_text: str):
+        cfg.write_text(toml_text, encoding="utf-8")
+        return {
+            r.name: r
+            for r in mod.check_host_clis_and_installs(
+                REPO, home=home, which_fn=lambda _: None, run_cmd=fake_run
+            )
+        }["install.grok_config"]
+
+    valid_base = (
+        '[agent]\nname = "cognitive-executor"\n'
+        "[compat.cursor]\nhooks = false\n"
+        "[features]\ncursor_hook_entries = false\n"
+        '[mcp_servers.web]\nurl = "http://127.0.0.1:8107/mcp"\ntool_timeout_sec = 960\n'
+    )
+
+    bad_cases = {
+        "timeout_60": valid_base.replace("tool_timeout_sec = 960", "tool_timeout_sec = 60"),
+        "timeout_959_boundary": valid_base.replace("tool_timeout_sec = 960", "tool_timeout_sec = 959"),
+        "timeout_inf_non_finite": valid_base.replace("tool_timeout_sec = 960", "tool_timeout_sec = inf"),
+        "timeout_bool": valid_base.replace("tool_timeout_sec = 960", "tool_timeout_sec = true"),
+        "stale_brain_viewer": valid_base + '\n[mcp_servers.brain-viewer]\nurl = "http://127.0.0.1:8110/mcp"\n',
+        "wrong_agent_name": valid_base.replace('name = "cognitive-executor"', 'name = "default"'),
+        "cursor_hooks_true": valid_base.replace("hooks = false", "hooks = true"),
+        "cursor_hook_entries_true": valid_base.replace("cursor_hook_entries = false", "cursor_hook_entries = true"),
+        "malformed_toml": '[agent\nname = "cognitive-executor"\n',
+    }
+
+    for label, toml_text in bad_cases.items():
+        res = _run_check(toml_text)
+        assert not res.ok, f"expected install.grok_config failure for {label}, got ok ({res.detail})"
+
+    good = _run_check(valid_base)
+    assert good.ok, f"expected valid config to pass, got: {good.detail}"

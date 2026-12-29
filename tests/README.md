@@ -26,6 +26,7 @@ Offline-only verification suite for the HQ platform: Brain Bridge relay and fail
 - `test_hybrid_graph.py` — Hybrid graph behavior plus unique-module `importlib` loads, so `sys.modules["server"]` never collides with `brain-viewer/server.py` and comment-extractor runs never leak a `MagicMock` `pathspec`.
 
 - `test_setup_smoke.py` (Task 535 additions) — `test_shell_aliases_oc_hands_supports_dry_run_and_passes_args_under_set_u`, `test_opencode_plugin_manifest_and_config_parity`, and `test_llm_txt_opencode_permissions_and_brain_timeout_parity` pin the OpenCode launcher dry-run/argument parity, plugin manifest/config/template parity, and LLM.txt OpenCode permission/timeout parity.
+- `test_grok_gemini_adapters.py` & `test_setup_smoke.py` (Task 536 additions) — `test_shell_aliases_grok_omits_agent_dedups_always_approve_and_passes_daemon_subcmds`, `test_grok_zac_guard_blocks_run_terminal_command_and_run_terminal_cmd`, `test_grok_plugin_manifest_and_registry_match_live_contract`, `test_check_repo_configs_validates_grok_shell_alias_no_agent_and_passthrough`, and `test_check_host_clis_validates_live_grok_config_invariants` pin the Grok `2.0.31` no-`--agent` launcher, ZAC shell-tool deny coverage, manifest/registry counts, and live config smoke invariants.
 
 ## Canonical collecting runner
 

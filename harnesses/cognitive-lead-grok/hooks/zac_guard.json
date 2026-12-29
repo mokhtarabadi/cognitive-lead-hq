@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|bash|shell",
+        "matcher": "Bash|bash|shell|run_command|run_shell_command|run_terminal_command|run_terminal_cmd",
         "hooks": [
           {
             "type": "command",

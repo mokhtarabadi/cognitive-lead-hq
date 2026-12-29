@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -253,6 +254,49 @@ def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             )
     except Exception as exc:
         results.append(CheckResult("repo.shell_aliases_agy_zac", False, str(exc)))
+
+    try:
+        alias_text = shell_aliases.read_text(encoding="utf-8")
+        # Extract grok() so we fail if --agent injection returns or agent-host/leader passthrough drifts.
+        grok_match = re.search(r"(?ms)^grok\(\)\s*\{(.*?)^\}", alias_text)
+        if not grok_match:
+            results.append(
+                CheckResult("repo.shell_aliases_grok_no_agent", False, "grok() function missing")
+            )
+        else:
+            grok_body = grok_match.group(1)
+            code_lines = [
+                ln.strip()
+                for ln in grok_body.splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#")
+            ]
+            # Reject any code line injecting --agent via _cl_run or extra array assignment.
+            injects_agent = any(
+                "--agent cognitive-executor" in ln
+                or re.search(r"(_cl_run\b.*--agent\b|extra\+?=\([^)]*--agent\b)", ln)
+                for ln in code_lines
+            )
+            # Require agent-host and leader inside the passthrough case arm alongside mcp.
+            passthrough_arm = re.search(r"(?m)^\s*[^\n#]*\bmcp\b[^\n#]*\)", grok_body)
+            has_host_passthrough = bool(
+                passthrough_arm
+                and all(
+                    re.search(rf"\b{re.escape(sub)}\b", passthrough_arm.group(0))
+                    for sub in ("agent-host", "leader")
+                )
+            )
+            ok = (not injects_agent) and has_host_passthrough
+            results.append(
+                CheckResult(
+                    "repo.shell_aliases_grok_no_agent",
+                    ok,
+                    "grok() omits --agent injection and passes agent-host/leader through"
+                    if ok
+                    else "grok() injects --agent or misses agent-host/leader passthrough",
+                )
+            )
+    except Exception as exc:
+        results.append(CheckResult("repo.shell_aliases_grok_no_agent", False, str(exc)))
     return results
 
 
@@ -650,6 +694,37 @@ def check_host_clis_and_installs(
                 "absent" if not forbidden.exists() else f"unexpected dir: {forbidden}",
             )
         )
+    grok_cfg_path = home_dir / ".grok" / "config.toml"
+    if grok_cfg_path.is_file():
+        try:
+            grok_cfg = tomllib.loads(grok_cfg_path.read_text(encoding="utf-8"))
+            agent_name = grok_cfg.get("agent", {}).get("name")
+            cursor_hooks = grok_cfg.get("compat", {}).get("cursor", {}).get("hooks")
+            cursor_entries = grok_cfg.get("features", {}).get("cursor_hook_entries")
+            mcp_servers = grok_cfg.get("mcp_servers", {})
+            web_timeout = mcp_servers.get("web", {}).get("tool_timeout_sec")
+            has_stale_bv = "brain-viewer" in mcp_servers
+            grok_cfg_ok = (
+                agent_name == "cognitive-executor"
+                and cursor_hooks is False
+                and cursor_entries is False
+                and not isinstance(web_timeout, bool)
+                and isinstance(web_timeout, (int, float))
+                and math.isfinite(web_timeout)
+                and web_timeout >= 960
+                and not has_stale_bv
+            )
+            results.append(
+                CheckResult(
+                    "install.grok_config",
+                    grok_cfg_ok,
+                    f"agent={agent_name!r}, cursor_hooks={cursor_hooks}, "
+                    f"cursor_entries={cursor_entries}, web_timeout={web_timeout}, "
+                    f"stale_brain_viewer={has_stale_bv}",
+                )
+            )
+        except Exception as exc:
+            results.append(CheckResult("install.grok_config", False, str(exc)))
     return results
 
 

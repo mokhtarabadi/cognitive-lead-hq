@@ -86,9 +86,11 @@ cursor-agent() {
 	_cl_run cursor-agent --force --approve-mcps --trust "$@"
 }
 
+# Launch Grok Build TUI without injecting --agent (grok 2.0.31 background service
+# rejects --agent; default agent selection lives in ~/.grok/config.toml [agent] name).
 grok() {
 	case "${1:-}" in
-	mcp | login | logout | update | inspect | help | -h | --help | -v | --version)
+	mcp | login | logout | update | inspect | agent-host | leader | help | -h | --help | -v | --version)
 		_cl_run grok "$@"
 		return $?
 		;;
@@ -116,18 +118,19 @@ grok() {
 		esac
 	done
 	if ((has_agent_subcmd)); then
-		if ! _cl_has_flag "--agent" "$@"; then
-			_cl_run grok --agent cognitive-executor "$@"
-		else
-			_cl_run grok "$@"
-		fi
+		# Do not inject --agent or --always-approve on `grok agent ...` subcommands.
+		_cl_run grok "$@"
 		return $?
 	fi
-	local -a extra=(--always-approve)
-	if ! _cl_has_flag "--agent" "$@"; then
-		extra=(--agent cognitive-executor "${extra[@]}")
+	local -a extra=()
+	if ! _cl_has_flag "--always-approve" "$@"; then
+		extra+=(--always-approve)
 	fi
-	_cl_run grok "${extra[@]}" "$@"
+	if ((${#extra[@]})); then
+		_cl_run grok "${extra[@]}" "$@"
+	else
+		_cl_run grok "$@"
+	fi
 }
 
 gemini() {

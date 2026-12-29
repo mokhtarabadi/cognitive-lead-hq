@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-036: Grok `2.0.31` launch contract, ZAC shell-tool hardening, and `web.tool_timeout_sec` live sync
+
+- **Context:** The read-only Grok launch-blocker triage found `grok 2.0.31 [unified]` rejects `--agent` across interactive `grok`/`grok-hands`, `grok agent stdio`, `grok-brain`, and `brain-viewer`; `zac_guard_grok.py` and `zac_guard.json` missed `run_terminal_command` and `run_terminal_cmd` (allowing `git push`/`git commit` under those tool names); `harnesses/cognitive-lead-grok/plugin.json` reported `25+1 skills` instead of `27+1 skills`; and live `~/.grok/config.toml` had `mcp_servers.web.tool_timeout_sec = 60` instead of `960`.
+- **Decision:** Fix `grok()`/`grok-hands` (drop `--agent`, deduplicate `--always-approve`, pass `agent`/`agent-host`/`leader` through), add `run_terminal_command` and `run_terminal_cmd` to `zac_guard_grok.py` and `zac_guard.json`, update `plugin.json` to `27+1 skills`, update `docs/grok.md` and `LLM.txt` §7.15/§10 to match, and apply Manager-approved T2 sync of `shell-aliases.sh`, `zac_guard.{json,_grok.py}`, and `web.tool_timeout_sec = 960` in `~/.grok/config.toml` (with `0600` backup `config.toml.bak-task536`). Defer `grok-brain`/`brain-viewer` (`F2`), `[compat.cursor]` isolation (`F4`), `agent-host` startup (`F6`), and `disallowed-tools.txt` (`F7`) to follow-up work.
+- **Consequences:** Grok Hands launch contract and ZAC coverage match `grok 2.0.31 [unified]` with zero daemon restarts and zero secrets printed.
+- **Rollback:** Revert the repo doc/hook/launcher edits and restore `~/.grok/config.toml` from `~/.grok/config.toml.bak-task536`.
+
 ## [2026-12-29] ADR-035: OpenCode config/template/LLM.txt parity for `planner_*`, `external_directory`, and brain 1800000ms timeout
 
 - **Context:** The OpenCode self-audit found `opencode.json` (repo) lacked `planner_*: allow`, `opencode.json.template` lacked the `external_directory` object present in the repo config, `cognitive-lead-opencode/plugin.json` still said "25 HQ skills" despite 27 skill templates, and `LLM.txt` pinned brain execution at 1500000ms while the template used 1800000ms. Global `opencode.json` also had telegram `codemode=None`.
