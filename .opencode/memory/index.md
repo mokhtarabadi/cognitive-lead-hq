@@ -6,7 +6,6 @@
 | :--- | :--- | :--- | :--- |
 | architecture | brain-raw-output-completeness | Brain raw output must be persisted before triage and remain available to Hands in full. | architecture, brain, output-contracts, reliability |
 | architecture | code-search-ast-graph-runtime | # Code Search AST and Knowledge Graph Runtime (`mcp-context-server`, :8102) | architecture, mcp, code-search, ast, graph |
-| architecture | cross-harness-brain-mcp-audit-2026-12-21 | # Cross-harness Brain MCP isolation | architecture, harnesses, mcp, brain, acp |
 | architecture | mcp-browser-server-policy | # Headless Browser MCP Server Policy (`mcp-browser-server`, :8109) | architecture, mcp, browser, playwright, security |
 | architecture | mcp-tool-output-addressing | # MCP tool output and input strings address the calling agent | mcp, tool-output, agent-facing, conventions |
 | architecture | responses_api_provider_diagnostics | # Responses-API servers must surface provider diagnostics |  |
@@ -14,7 +13,6 @@
 | architecture | zen-bridge-ownership | # zen-bridge is owned by this repo (2026-10-23) | zen-bridge, gateway, brain-provider, systemd, global-install |
 | conventions | cdn-first-no-vendoring | All external third-party frontend CSS, fonts, and JS libraries across the repository MUST load from pinned CDNs (jsDe... |  |
 | opencode_config | blowsh_image_policy | # Blowsh image and proxy policy — direct by default, any HTTP proxy by env (supersedes two-backend rule) | blowsh, docker, images, opencode, proxy |
-| opencode_config | brain-model-routing-2026-11-22 | # Brain model routing uses Brain ACP Chat Relay | opencode_config, brain, routing, manual-mode, relay |
 | opencode_config | opencode-v2-policy | # OpenCode V2 plugin, compaction, and install policy | opencode, plugins, smart-compact, install |
 | opencode_config | skill-sources-multiple-roots | # Skills load from ONE writable global root | skills, opencode |
 | project | free-tier-bash-gate | # Free-tier bash gate (upstream OpenCode behavior, recorded 2026-10-17) |  |
@@ -27,7 +25,6 @@
 | telegram-sync | message-formatting-contract | # Telegram Message Formatting Contract (Manager rule, 2026-10-21) | telegram-sync, formatting |
 | telegram-sync | topic-scoped-sync-workflow | # Telegram Sync Workflow Constraints (Cognitive Lead HQ) | telegram-sync, workflows |
 | workflows | approval_gates_use_question_tool | # Approval gates must use the question tool (Manager standing rule 2026-09-27) |  |
-| workflows | brain_turn_mode_line | # Brain calls and the cognitive mode switch | workflows, brain, modes, relay |
 | workflows | codemode-policy | # Code Mode policy (OpenCode v2, 2026-10-29) | workflows, opencode, codemode, mcp |
 | workflows | global-install-upgrade | # Global Install Upgrade Workflow | workflows, global-install, harnesses, opencode, antigravity, cursor, grok, gemini |
 | workflows | no_task_for_global_upgrade | Global install **syncs** run WITHOUT a task file: Manager order 2026-09-14 — execute `workflows/global-install-upgrad... |  |

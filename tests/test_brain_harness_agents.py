@@ -277,7 +277,7 @@ def _executor_copies() -> list[Path]:
 
 
 def test_headless_external_brain_turn_contract_removed_from_executor_and_harnesses():
-    """Hands stays manual by default (or MCP brain_turn in automatic mode) with no headless Brain pipe."""
+    """Hands uses the single direct workflow with no headless Brain pipe."""
     forbidden = (
         "Headless External Brain Turns (Manual Mode CLI Path)",
         "render_output",

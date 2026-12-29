@@ -134,8 +134,9 @@ def test_cursor_autonomy_permissions_template_and_opencode_external_dirs():
     allow = tpl["permissions"]["allow"]
     for entry in ("Read(**)", "Write(**)", "Shell(*)"):
         assert entry in allow
-    for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
+    for srv in ("context", "lint", "web", "telegram", "planner"):
         assert f"Mcp({srv}:*)" in allow
+    assert "Mcp(brain:*)" not in allow
     assert any(entry.startswith("Mcp(memory:") for entry in allow)
 
     deny = tpl["permissions"]["deny"]
@@ -173,13 +174,13 @@ def test_cursor_autonomy_permissions_template_and_opencode_external_dirs():
 
 
 def test_cursor_plugin_description_names_current_mcp_and_skill_counts():
-    """Cursor plugin metadata must name 8 MCP servers and 27+1 skills."""
+    """Cursor plugin metadata must name 7 MCP servers and 27+1 skills."""
     plugin = json.loads(
         (ROOT / "harnesses/cognitive-lead-cursor/.cursor-plugin/plugin.json").read_text(
             encoding="utf-8"
         )
     )
-    assert "8 MCP servers" in plugin["description"]
+    assert "7 MCP servers" in plugin["description"]
     assert "27+1 skills" in plugin["description"]
-    assert "7 MCP servers" not in plugin["description"]
+    assert "8 MCP servers" not in plugin["description"]
     assert "25+1 skills" not in plugin["description"]

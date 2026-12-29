@@ -864,7 +864,7 @@ def test_zed_acp_docs_and_llm_txt_sync():
 
     services_text = (REPO / "docs" / "services.md").read_text(encoding="utf-8")
     assert "acp-opencode.service" in services_text
-    assert "for s in lint context memory brain telegram planner" in services_text
+    assert "for s in lint context memory telegram planner browser" in services_text
 
 
 def test_final_repo_audit_single_source_and_lifecycle_docs():
@@ -880,8 +880,6 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
         "acp-gemini",
         "27",
         "28",
-        "manual",
-        "relay",
         "LLM.txt",
         "project-memory",
         "workflows/global-install-upgrade",
@@ -1159,28 +1157,26 @@ def test_llm_txt_global_upgrade_workflow_shell_safety(tmp_path: Path) -> None:
     assert "rm -f ~/.config/claude-brain/prompts/system-prompt.manual.md" in u5_section
     assert u7_section.index("systemctl --user restart mcp-lint") < u7_section.index("sleep 2")
     assert "sleep 2" in u7_section
-    assert (
-        'for f in jev_adapter.py jev_live.py loop_guard.py session_ledger.py; do test ! -e "$HOME/.config/opencode/mcp-brain-bridge/$f"; done'
-        in u8_section
-    )
-    assert "LITELLM_ABSENT" in u8_section
-    assert "importlib.util.find_spec('litellm') is None" in u8_section
 
     # Path A must not tell users to configure retired Brain API credentials for the bridge.
     path_a = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[0]
     cred_block = path_a.split("# --- credentials:", 1)[1].split(
         "if [ ! -f /tmp/cognitive-lead-hq/.env ]", 1
     )[0]
-    for stale in ("BRAIN_API_BASE", "BRAIN_API_KEY", "BRAIN_MODEL"):
+    for stale in (
+        "BRAIN_API_BASE",
+        "BRAIN_API_KEY",
+        "BRAIN_MODEL",
+        "COGNITIVE_MODE=relay",
+        "BRAIN_VIEWER_URL",
+        "BRAIN_VIEWER_TOKEN_FILE",
+    ):
         assert stale not in cred_block, f"Path A credentials still name {stale}"
-    assert "BRAIN_VIEWER_URL" in cred_block
-    assert "BRAIN_VIEWER_TOKEN_FILE" in cred_block
-    assert "COGNITIVE_MODE=relay" in cred_block
     assert "grep -c BRAIN_API_KEY" not in path_a
 
 
-def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
-    """LLM.txt must cite 10.0.2 and document relay token, mode, and drift checks."""
+def test_llm_txt_synced_for_v10_0_2_single_mode() -> None:
+    """LLM.txt must cite 10.0.2 and exclude retired relay_v2/bridge references."""
     text = (REPO / "LLM.txt").read_text(encoding="utf-8")
     assert "10.0.2" in text
     assert "10.0.1" not in text
@@ -1188,11 +1184,7 @@ def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
     assert "9.106.0" not in text
     assert "9.105.0" not in text
     assert "9.104.2" not in text
-    assert "relay_v2.py" in text
-    assert "brain-viewer-relay.token" in text
-    assert "--create-token" in text
-    assert "COGNITIVE_MODE=relay" in text
-    assert "override.conf" in text
+    assert "relay_v2.py" not in text
 
     upgrade_section = text.split("\n## Global Upgrade Workflow (Existing Installs)\n", 1)[1]
     u3_section = upgrade_section.split("### U3.", 1)[1].split("### U4.", 1)[0]
@@ -1201,5 +1193,4 @@ def test_llm_txt_synced_for_v9_106_0_and_tri_mode_relay_cutover() -> None:
     assert "scripts/web-shell-reconnect.js" in u3_section
     assert 'harnesses/cognitive-lead-cursor/agents/cognitive-brain.md" ~/.cursor/agents/' in u5_section
     assert 'cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/brain.md" ~/.config/claude-brain/prompts/' in u5_section
-    assert "relay_v2.py" in u8_section
     assert "friction_sensor.py" in u8_section

@@ -24,13 +24,6 @@
         "codemode": true,
         "timeout": { "catalog": 30000, "execution": 30000 }
       },
-      "brain": {
-        "type": "remote",
-        "url": "http://127.0.0.1:8105/mcp",
-        "disabled": false,
-        "codemode": true,
-        "timeout": { "catalog": 30000, "execution": 1800000 }
-      },
       "blowsh": {
         "type": "remote",
         "url": "http://127.0.0.1:8107/mcp",
@@ -89,7 +82,6 @@
     "bundle_tasks": "allow",
     "blowsh_*": "allow",
     "telegram_*": "allow",
-    "brain_turn": "allow",
     "planner_*": "allow",
     "external_directory": {
       "*": "ask",

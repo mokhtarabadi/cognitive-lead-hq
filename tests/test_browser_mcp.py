@@ -291,7 +291,7 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
         )
     )
     assert gem_ext["mcpServers"]["browser"]["httpUrl"] == "http://127.0.0.1:8109/mcp"
-    assert "8 MCP servers" in gem_ext["description"]
+    assert "7 MCP servers" in gem_ext["description"]
     assert "27+1 skills" in gem_ext["description"]
     assert "mcp_browser_browser_run_code_unsafe" in gem_ext["excludeTools"]
     gem_zac = (REPO / "harnesses/cognitive-lead-gemini/policies/zac.toml").read_text(
@@ -456,13 +456,13 @@ def test_live_loopback_mcp_handshake_and_skill_tool_parity():
             proc.kill()
 
 
-def test_llm_txt_provisions_browser_server_before_starting_service_and_cursor_doc_lists_8():
-    """LLM.txt must copy/install mcp-browser-server before enabling mcp-browser.service, and docs/cursor.md must list 8 daemons."""
+def test_llm_txt_provisions_browser_server_before_starting_service_and_cursor_doc_lists_7():
+    """LLM.txt must copy/install mcp-browser-server before enabling mcp-browser.service, and docs/cursor.md must list 7 daemons."""
     llm = (REPO / "LLM.txt").read_text(encoding="utf-8")
     copy_idx = llm.find("mcp-browser-server")
     npm_idx = llm.find("npm install --no-package-lock")
     enable_idx = llm.find(
-        "for s in lint context memory brain telegram planner browser; do"
+        "for s in lint context memory telegram planner browser; do"
     )
     assert copy_idx != -1, "LLM.txt missing mcp-browser-server copy step"
     assert npm_idx != -1, "LLM.txt missing npm install --no-package-lock step"
@@ -475,8 +475,8 @@ def test_llm_txt_provisions_browser_server_before_starting_service_and_cursor_do
     )
 
     cursor_doc = (REPO / "docs/cursor.md").read_text(encoding="utf-8")
-    assert "all 8 daemons" in cursor_doc
-    assert "all 7 daemons" not in cursor_doc
+    assert "all 7 daemons" in cursor_doc
+    assert "all 8 daemons" not in cursor_doc
 
 
 def _make_argv_stub(tmp_path: Path) -> tuple[Path, Path]:

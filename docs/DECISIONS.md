@@ -278,3 +278,10 @@
 - **Rollback:** Restore the dual-mode architecture text, remove the relay sentences and `LLM.txt` cutover notes, and return the version citation to the previous release.
 
 <!-- provenance: tasks/in-progress/511-tri-mode-relay-executor-skills-and-llm-txt-sync.md -->
+
+## [2026-12-29] ADR-039: Retire `docs/brain-bridge.md` and Align All Docs to Single-Mode 7-MCP Workflow
+
+- **Context:** Retiring `mcp-brain-bridge`, `mcp-brain.service` (`8105`), `.opencode/cognitive-mode.json`, and `brain_turn` left dual-mode and `8 MCP` prose across root and `docs/` guides.
+- **Decision:** Delete `docs/brain-bridge.md`, drop `--with 'httpx>=0.27'` from `docs/brain-viewer.md`, and update `README.md`, `LLM.txt`, `AGENTS.md`, and `docs/*.md` to describe the single direct supervised workflow and 7 loopback MCP servers (`8101`, `8102`, `8103`, `8106`, `8107`, `8108`, `8109`). Strictly preserve `docs/web-shell.md`, legitimate `web-shell` `tmux` references, and `docs/history/`.
+- **Consequences:** Docs match the shipped 7-MCP runtime and unified `system-prompt.md` with zero retired `brain_turn`/`8105` claims.
+- **Rollback:** Restore `docs/brain-bridge.md` and revert the doc alignment edits.

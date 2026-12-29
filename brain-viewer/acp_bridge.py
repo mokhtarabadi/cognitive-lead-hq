@@ -38,38 +38,6 @@ ACP_CHAT_OPENUI_REMINDER = (
     "+ Markdown/Mermaid/XML for substantive replies.]"
 )
 
-# Option O1: inject relay courier prose at runtime for assisted/auto sessions.
-# Editing system-prompt.md would change every manual courier session and
-# is outside this viewer's prompt-file boundary. Session-scoped injection keeps
-# human approval gates intact while stopping copy-paste ferry instructions.
-ACP_CHAT_RELAY_AUTO_DIRECTIVE = (
-    "[Brain ACP Chat Relay Active: Automated inbox/tmux delivery is enabled for this session. "
-    "Do NOT ask the Manager to manually copy-paste XML blocks, discovery reports, or QA/review prompts. "
-    "Keep all human approval gates intact: stop for explicit Manager 'Approved' before emitting implementation XML, "
-    "and stop for explicit Manager 'Approved for closure' before emitting closure XML.]"
-)
-
-
-def apply_relay_mode_directive(text: str, relay_mode: str | None = None) -> str:
-    """Prepend the relay directive for assisted/auto non-slash prompts.
-
-    Manual sessions, omitted mode, slash commands, and text that already
-    contains the directive are returned unchanged so ACP slash parsing and
-    duplicate injection stay safe.
-    """
-    payload = text if isinstance(text, str) else ""
-    mode = str(relay_mode or "manual")
-    if mode not in ("assisted", "auto"):
-        return payload
-    if payload.lstrip().startswith("/"):
-        return payload
-    if ACP_CHAT_RELAY_AUTO_DIRECTIVE in payload:
-        return payload
-    if not payload:
-        return ACP_CHAT_RELAY_AUTO_DIRECTIVE
-    return ACP_CHAT_RELAY_AUTO_DIRECTIVE + "\n" + payload
-
-
 def _dump_obj(obj: Any) -> dict[str, Any]:
     """Safely convert a Pydantic model or dict into a plain JSON-serializable dict."""
     if obj is None:
@@ -855,7 +823,6 @@ class AcpBridgeManager:
         pastes: list[dict[str, str]] | None = None,
         saved_config: dict[str, str] | None = None,
         attachments: list[dict[str, Any]] | None = None,
-        relay_mode: str = "manual",
     ) -> dict[str, Any]:
         """Send one user turn (splitting >128 KiB pastes across preparatory Strategy C turns, plus optional image/audio blocks)."""
         live = self._live.get(local_session_id)
@@ -934,8 +901,6 @@ class AcpBridgeManager:
                             }
 
                 is_slash_cmd = text.lstrip().startswith("/")
-                # Relay prose rides on the user text block, never ahead of a slash command.
-                prompt_text = apply_relay_mode_directive(text, relay_mode)
                 sent_full_pref = False
                 final_blocks: list[Any] = []
                 # Never prepend display instructions before an ACP slash command so the agent parses `/cmd`.
@@ -945,8 +910,8 @@ class AcpBridgeManager:
                         sent_full_pref = True
                     else:
                         final_blocks.append(acp.text_block(ACP_CHAT_OPENUI_REMINDER))
-                if prompt_text.strip():
-                    final_blocks.append(acp.text_block(prompt_text))
+                if text.strip():
+                    final_blocks.append(acp.text_block(text))
                 if batches:
                     final_blocks.extend(batches[-1])
                 if media_blocks:

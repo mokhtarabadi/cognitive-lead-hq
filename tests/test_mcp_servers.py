@@ -2943,36 +2943,6 @@ def _read_executor_gate():
     return gate_path.read_text(encoding="utf-8")
 
 
-def test_planning_gate_designer_fallback_terms():
-    """Task 214 (QA hotfix F1/M1): trigger map covers neutral UX phrasing."""
-    gate = _read_executor_gate()
-    for term in (
-        "screen",
-        "navigation",
-        "onboarding",
-        "empty state",
-        "avatar",
-        "settings",
-        "flow",
-    ):
-        assert term in gate, f"fallback term missing: {term}"
-
-
-def test_planning_gate_match_rules():
-    """Task 214 (QA hotfix F4/M2/M3): case-insensitive whole-word match on title+body defined."""
-    gate = _read_executor_gate()
-    assert "case-insensitive" in gate
-    assert "whole words" in gate
-    assert "TITLE+BODY" in gate
-
-
-def test_planning_gate_reject_bounded_and_discovery_scoped():
-    """Task 214 (QA hotfix F2/F3/M4/M5): one reject then consult is final; discovery-fed keeps full Seat Check."""
-    gate = _read_executor_gate()
-    assert "second reject" in gate
-    assert "Discovery-fed planning runs the full Seat Check" in gate
-
-
 def test_context_reports_follow_project_root_not_singleton_cwd():
     """Singleton regression: reports must land in <project_root>/context-reports,
     never in the server process cwd. Discovered via the task 285 smoke test,

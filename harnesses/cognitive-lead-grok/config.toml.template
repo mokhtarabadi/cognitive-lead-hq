@@ -132,10 +132,6 @@ tool_timeout_sec = 30
 url = "http://127.0.0.1:8101/mcp"
 tool_timeout_sec = 30
 
-[mcp_servers.brain]
-url = "http://127.0.0.1:8105/mcp"
-tool_timeout_sec = 1800
-
 [mcp_servers.web]
 url = "http://127.0.0.1:8107/mcp"
 tool_timeout_sec = 960

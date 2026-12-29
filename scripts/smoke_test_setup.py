@@ -47,7 +47,6 @@ ACTIVE_CLIS: tuple[tuple[str, str], ...] = (
 )
 SYSTEMD_UNITS: tuple[str, ...] = (
     "brain-viewer",
-    "mcp-brain",
     "mcp-context",
     "mcp-lint",
     "mcp-memory",
@@ -62,7 +61,7 @@ SYSTEMD_UNITS: tuple[str, ...] = (
     "web-shell",
     "zen-bridge",
 )
-LOOPBACK_PORTS: tuple[int, ...] = (8101, 8102, 8103, 8105, 8106, 8107, 8108, 8109, 8110)
+LOOPBACK_PORTS: tuple[int, ...] = (8101, 8102, 8103, 8106, 8107, 8108, 8109, 8110)
 
 RunCmdFn = Callable[..., subprocess.CompletedProcess[str]]
 ProbePortFn = Callable[[str, int, float], bool]
@@ -140,22 +139,9 @@ def _cursor_agent_identity(binary_path: str, version_text: str) -> tuple[bool, s
 
 
 def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
-    """Validate `.opencode/cognitive-mode.json` and `scripts/acp-hands.sh` Grok rule."""
+    """Validate retired relay/bridge absence and `scripts/acp-hands.sh` Grok rule."""
     results: list[CheckResult] = []
-    mode_path = repo_root / ".opencode" / "cognitive-mode.json"
-    try:
-        data = json.loads(mode_path.read_text(encoding="utf-8"))
-        mode = data.get("mode")
-        ok = mode in {"manual", "relay"}
-        results.append(
-            CheckResult(
-                "repo.cognitive_mode",
-                ok,
-                f"mode={mode!r}" if ok else f"invalid mode={mode!r}",
-            )
-        )
-    except Exception as exc:
-        results.append(CheckResult("repo.cognitive_mode", False, str(exc)))
+    results.extend(check_retired_relay_absent(repo_root, include_host=False))
 
     acp_sh = repo_root / "scripts" / "acp-hands.sh"
     try:
@@ -489,12 +475,6 @@ def check_service_units(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
             results.append(
                 CheckResult(f"unit.{unit.name}.loopback", False, f"non-loopback hosts={bad_hosts}")
             )
-        if unit.name == "mcp-brain.service":
-            has_wd = bool(re.search(r"^WorkingDirectory=\S+", text, flags=re.MULTILINE))
-            results.append(
-                CheckResult("unit.mcp-brain.working_dir", has_wd, "present" if has_wd else "missing")
-            )
-
     for plist_path in sorted((services_dir / "launchd").glob("*.plist")):
         try:
             with plist_path.open("rb") as fh:
@@ -596,54 +576,34 @@ def check_loopback_ports(
     return results
 
 
-def check_relay_hygiene(
+def check_retired_relay_absent(
     repo_root: Path = REPO_ROOT,
     home: Optional[Path] = None,
+    *,
+    include_repo: bool = True,
+    include_host: bool = True,
 ) -> list[CheckResult]:
-    """Verify relay token permissions and absence of conflicting manual override."""
+    """Verify retired `mcp-brain-bridge`, mode switch, and relay token artifacts are absent."""
     home_dir = home or Path.home()
     results: list[CheckResult] = []
-    token_path = home_dir / ".config" / "opencode" / "brain-viewer-relay.token"
-    if token_path.is_symlink():
-        results.append(CheckResult("relay.token", False, "token file must not be a symlink"))
-    elif not token_path.exists():
-        results.append(CheckResult("relay.token", False, f"missing: {token_path}"))
-    else:
-        mode = stat.S_IMODE(token_path.lstat().st_mode)
-        results.append(
-            CheckResult("relay.token", mode == 0o600, f"mode={oct(mode)}")
+    if include_repo:
+        repo_targets = (
+            ("repo.absent.cognitive_mode_json", repo_root / ".opencode" / "cognitive-mode.json"),
+            ("repo.absent.mcp_brain_bridge", repo_root / "mcp-brain-bridge"),
+            ("repo.absent.mcp_brain_service", repo_root / "services" / "mcp-brain.service"),
         )
-
-    mode_path = repo_root / ".opencode" / "cognitive-mode.json"
-    override_path = home_dir / ".config" / "systemd" / "user" / "mcp-brain.service.d" / "override.conf"
-    if mode_path.is_file():
-        try:
-            cfg = json.loads(mode_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            results.append(CheckResult("relay.override_conflict", False, f"bad cognitive-mode.json: {exc}"))
-            return results
-        if cfg.get("mode") == "relay" and override_path.is_file():
-            ov_lines = [
-                ln.strip()
-                for ln in override_path.read_text(encoding="utf-8").splitlines()
-                if ln.strip() and not ln.strip().startswith(("#", ";"))
-            ]
-            conflict = next(
-                (ln for ln in ov_lines if re.search(r"COGNITIVE_MODE\s*=\s*(manual|automatic)\b", ln)),
-                None,
-            )
-            if conflict:
-                results.append(
-                    CheckResult(
-                        "relay.override_conflict",
-                        False,
-                        f"override.conf conflicts with relay mode: {conflict}",
-                    )
-                )
-            else:
-                results.append(CheckResult("relay.override_conflict", True, "no conflict"))
-        else:
-            results.append(CheckResult("relay.override_conflict", True, "ok"))
+        for name, path in repo_targets:
+            exists = path.exists() or path.is_symlink()
+            results.append(CheckResult(name, not exists, "absent" if not exists else f"unexpected: {path}"))
+    if include_host:
+        host_targets = (
+            ("host.absent.mcp_brain_bridge", home_dir / ".config" / "opencode" / "mcp-brain-bridge"),
+            ("host.absent.relay_token", home_dir / ".config" / "opencode" / "brain-viewer-relay.token"),
+            ("host.absent.mcp_brain_service", home_dir / ".config" / "systemd" / "user" / "mcp-brain.service"),
+        )
+        for name, path in host_targets:
+            exists = path.exists() or path.is_symlink()
+            results.append(CheckResult(name, not exists, "absent" if not exists else f"unexpected: {path}"))
     return results
 
 
@@ -867,14 +827,21 @@ def run_suite(
     if not offline:
         results.extend(check_systemd_units())
         results.extend(check_loopback_ports())
-        results.extend(check_relay_hygiene(repo_root))
+        results.extend(
+            check_retired_relay_absent(
+                repo_root,
+                include_repo=False,
+                include_host=True,
+            )
+        )
         results.extend(check_brain_viewer_unit_path(repo_root))
         results.extend(check_host_clis_and_installs(repo_root))
 
     if with_pytest:
-        py = repo_root / "mcp-brain-bridge" / ".venv" / "bin" / "python"
+        ctx_py = repo_root / "mcp-context-server" / ".venv" / "bin" / "python"
+        py = str(ctx_py) if ctx_py.is_file() else sys.executable
         proc = _default_run_cmd(
-            [str(py), "-m", "pytest", "tests/", "mcp-lint-server/tests/", "-q"],
+            [py, "-m", "pytest", "tests/", "mcp-lint-server/tests/", "-q"],
             cwd=repo_root,
         )
         tail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else f"exit={proc.returncode}"

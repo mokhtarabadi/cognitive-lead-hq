@@ -92,7 +92,7 @@ When writing or reviewing bash scripts, cron jobs, or container orchestration co
 Every task runs at one tier. The tier sets how many human pauses apply.
 
 - **T0 trivial:** no high-risk surface (no auth/authn/authz, secrets, security-surface, financial ledger or calculation, data-privacy or CLP, PII deletion, migrations, deploys, publishes, pushes, or irreversible deletes), gates green (relevant tests green plus lint clean plus risk greps clean), reversible via git. Minimal scope applies only to implementation. The full workflow and all approval gates remain mandatory, including plan approval, QA, Code Review, and PO closure approval.
-- **T1 standard:** multi-file changes or new behavior. Full supervised autopilot applies with a plan-approval pause plus Relay questions.
+- **T1 standard:** multi-file changes or new behavior. Full supervised workflow applies with a plan-approval pause.
 - **T2 destructive or irreversible:** migrations, deletes, publishes, pushes, or secret handling. Each action needs explicit Manager approval. Autopilot MUST halt and never self-approve.
 
 Max three tries per loop (plan, QA, review), then escalate to the Manager with evidence.
@@ -141,9 +141,9 @@ If any validation step FAILS — particularly the clarity check — the Orchestr
 
 Guessing intent from ambiguous, fragmented, or unclear input is strictly forbidden at every level of the system (Orchestrator, personas, and Hands).
 
-### Context Map Before Brain Calls
+### Context Before Brain Calls
 
-Before any `brain_turn` carrying a planning or verdict request, the Hands MUST produce a verified Context-Map: build the graph, persist a capped directory tree at depth 3 or deeper, extract signatures, and pass the `context_paths` manifest with one `Context-Map:` audit line beside the mode line. Never pass a bare label, directory, or wildcard. (Hands-execution summary; the normative block lives in `agents/cognitive-executor.md`.)
+Before planning or verdict handoffs, the Hands compiles discovery context (graph, capped directory tree, signatures, and narrowed `#Lstart-end` slices) into one saved `context-reports/*.md` report via `custom_context.read_source_files` and returns that single path to the Manager.
 
 ### Non-English Translation
 

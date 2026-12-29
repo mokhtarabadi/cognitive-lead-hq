@@ -46,7 +46,6 @@ def test_skill_covers_participants_seats_stages_gates():
         "Sprint Strategist",
         "QA Engineer",
         "Code Reviewer",
-        "brain_turn",
         "plan",
         "implement",
         "qa",
@@ -57,11 +56,7 @@ def test_skill_covers_participants_seats_stages_gates():
         "brainstorm",
         "Approved for closure",
         "Zero-Autonomous-Commit",
-        "[brain-output]",
-        "output_address",
         "read_omitted_content",
-        "Context-Map",
-        "Seat Check",
     ):
         assert token in text, f"platform contract element missing from skill: {token}"
 
@@ -69,9 +64,8 @@ def test_skill_covers_participants_seats_stages_gates():
 def test_skill_uses_portable_authority_wording():
     text = SKILL.read_text(encoding="utf-8")
     for token in (
-        "deployed Brain Bridge runbook",
         "unified system prompt",
-        "authoritative contract",
+        "authoritative source",
         "On any conflict, the deployed contract wins",
     ):
         assert token in text, f"portable-authority wording missing: {token}"
@@ -87,17 +81,22 @@ def test_skill_hard_codes_no_hq_repository_paths():
         assert banned not in text, f"HQ repository path leaked into template: {banned}"
 
 
-def test_skill_documents_code_backed_dual_mode():
-    """The portable skill describes manual and relay without HQ repository paths."""
+def test_skill_documents_single_supervised_workflow():
+    """The portable skill describes the single supervised workflow without HQ repository paths."""
     text = SKILL.read_text(encoding="utf-8")
     for token in (
-        "manual",
-        "relay",
-        "MODE_LOCKED_MANUAL",
-        "external courier",
-        "fails closed to `manual`",
+        "single supervised workflow",
+        "fenced XML handoffs",
+        "Approved for closure",
+        "Close task",
     ):
-        assert token in text, f"manual|relay contract missing from skill: {token}"
-    assert "one of three code-backed cognitive modes" not in text
-    for banned in ("cognitive-lead-hq", "tasks/qa", "system-prompt.manual.md"):
-        assert banned not in text, f"HQ path leaked into portable skill: {banned}"
+        assert token in text, f"single-workflow contract missing from skill: {token}"
+    for banned in (
+        "brain_turn",
+        "relay_v2",
+        "MODE_LOCKED_MANUAL",
+        "cognitive-lead-hq",
+        "tasks/qa",
+        "system-prompt.manual.md",
+    ):
+        assert banned not in text, f"retired/HQ token leaked into portable skill: {banned}"

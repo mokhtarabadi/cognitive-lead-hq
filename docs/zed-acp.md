@@ -1,6 +1,6 @@
 # Zed Editor + Persistent ACP Daemons (First-Class Hands Workspace)
 
-Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with Brain ACP Chat. Each project selects `manual` or `relay` in its own `.opencode/cognitive-mode.json`; `COGNITIVE_MODE` overrides if set. All five active coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), Grok Build (`grok`), Cursor (`cursor-agent`), and Gemini CLI (`gemini`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 8 loopback MCP singletons (`127.0.0.1:8101–8103, 8105–8109`), and Zero-Autonomous-Commit (ZAC) enforcement. Three additional harnesses (`Claude Code`, `OpenAI Codex`, and `Muse Code`) are scaffolded in `scripts/acp-hands.sh` and `harnesses/`.
+Zed (Desktop and Mobile over SSH Remote) is the primary Hands workspace for this platform, paired with Brain ACP Chat. All five active coding CLIs — OpenCode (`opencode`), Google Antigravity (`agy`), Grok Build (`grok`), Cursor (`cursor-agent`), and Gemini CLI (`gemini`) — run as switchable Agent Client Protocol (ACP v1) servers in Zed's Agent Panel while sharing the same `cognitive-executor` contract, the 7 loopback MCP singletons (`127.0.0.1:8101–8103, 8106–8109`), and Zero-Autonomous-Commit (ZAC) enforcement. Three additional harnesses (`Claude Code`, `OpenAI Codex`, and `Muse Code`) are scaffolded in `scripts/acp-hands.sh` and `harnesses/`.
 
 ## 1. Why Persistent ACP Daemons Are Required (`zed-industries/zed#60213`)
 
@@ -16,7 +16,7 @@ Zed Editor (Desktop/Mobile)
                     └── 0600 Unix Socket ($XDG_RUNTIME_DIR/cognitive-lead-acp/<name>.sock)
                           └── systemd --user (acp-opencode | acp-agy | acp-grok | acp-cursor | acp-gemini)
                                 └── scripts/acp_daemon.py serve <name> -- <cli-cmd>
-                                      └── Long-lived CLI child + 8 Loopback MCP Singletons
+                                      └── Long-lived CLI child + 7 Loopback MCP Singletons
 ```
 
 ### Disconnect-Survival Guarantees
@@ -31,7 +31,7 @@ Zed Editor (Desktop/Mobile)
 
 | Zed Agent Panel Name  | `systemd --user` Unit  | Underlying Persistent Command                                                   | `cognitive-executor` & MCP Binding                                                                                                                                                                                                                   | ZAC Defense Layer                                                                                                                                          |
 | --------------------- | ---------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OpenCode (Hands)`    | `acp-opencode.service` | `opencode acp`                                                                  | `default_agent: "cognitive-executor"` in repo, `harnesses/cognitive-lead-opencode/`, and global `opencode.json`; 8 remote MCP singletons (`127.0.0.1:8101-8103, 8105-8109`)                                                                          | OpenCode V2 `permissions` shell deny (`git add/checkout/commit/push`)                                                                                      |
+| `OpenCode (Hands)`    | `acp-opencode.service` | `opencode acp`                                                                  | `default_agent: "cognitive-executor"` in repo, `harnesses/cognitive-lead-opencode/`, and global `opencode.json`; 7 remote MCP singletons (`127.0.0.1:8101-8103, 8106-8109`)                                                                          | OpenCode V2 `permissions` shell deny (`git add/checkout/commit/push`)                                                                                      |
 | `Antigravity (Hands)` | `acp-agy.service`      | `agy acp --agent cognitive-executor`                                            | Global plugin `~/.gemini/config/plugins/cognitive-lead/`, built from `harnesses/cognitive-lead-agy/`                                                                                                                                                 | `~/.gemini/antigravity-cli/settings.json` `permissions.deny` + plugin `zac_guard.py` `PreToolUse` hook (omits `--dangerously-skip-permissions` by default) |
 | `Grok Build (Hands)`  | `acp-grok.service`     | `grok --no-auto-update agent --always-approve stdio` | `[agent] name = "cognitive-executor"` plus `~/.grok/agents/cognitive-executor.md`. The daemon route ignores `--agent-profile` and a `GROK_AGENT` path. Rules stay `~/.cursor/rules/cursor-hands.mdc`, `~/.grok/rules/grok-hands.md`, and `AGENTS.md` | `PreToolUse` hook `zac_guard_grok.py` (`failClosed: true`) + `[[permission.rules]]` in `~/.grok/config.toml`                                               |
 | `Cursor (Hands)`      | `acp-cursor.service`   | `cursor-agent acp`                                                              | Generated `agents/cognitive-executor.md` + `cognitive-discovery.md` in `harnesses/cognitive-lead-cursor/` (`name: "cognitive-lead-cursor"`) and `~/.cursor/agents/`; `mcp.json`                                                                      | `~/.cursor/cli-config.json` `permissions.deny` + `beforeShellExecution` hook `zac_guard_cursor.py`                                                         |
@@ -113,11 +113,10 @@ Expected output shows `RUNNING` for `opencode`, `agy`, `grok`, `cursor`, and `ge
 
 1. **Open the project in Zed over SSH Remote:** Connect from Zed Desktop or Mobile to the remote server and open `/home/mohammad/cognitive-lead-hq` (or any target project).
 2. **Pick your Hands in Zed's Agent Panel:** Open the Agent Panel selector and choose `OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, or `Gemini CLI (Hands)`.
-3. **Run the live cognitive mode:**
-   - Manual Mode (`manual`): load `system-prompt.md` in Brain ACP Chat or an external courier chat, then paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks into the Zed Agent Panel.
+3. **Run the single Brain/Hands workflow:**
+   - Load `system-prompt.md` in Brain ACP Chat (or any chat), then paste fenced `<hands_discovery_task>` or `<hands_implementation_task>` blocks into the Zed Agent Panel.
    - For discovery turns, the Hands compiles one `context-reports/<file>.md` bundle and replies with its path; open that file in Zed and send it to the Brain.
    - For implementation turns, review the changes in Zed's native Git diff viewer and pass `tasks/qa/<task>.md` back to the Brain for `[QA Engineer]` and `[Code Reviewer]`.
-   - Relay Mode (`relay` or `COGNITIVE_MODE=relay`): the Hands chains `brain_turn` itself. The Manager approves in Brain ACP Chat and never ferries task text.
 4. **Reconnecting after a network drop or closing your laptop:**
    - While you are offline, the `acp-*.service` daemon keeps the CLI child running until the task finishes and stages its diff into `tasks/qa/`.
    - When you reopen Zed and reconnect SSH: if the Agent Panel shows the upstream `#60213` disconnected banner (`Server exited` or `send failed`), run **`workspace: reload`** (`Cmd+Shift+P` / `Ctrl+Shift+P`) or open a new external agent thread and import/load the previous session from Thread History (`session/load` replays any offline updates).

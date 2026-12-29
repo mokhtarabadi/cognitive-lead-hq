@@ -117,7 +117,7 @@ def _load_context_modules():
 
     Appends ``mcp-context-server`` to the tail of ``sys.path`` so internal
     sibling imports (``fsutil``, ``graph``, ``gitops``, lazy ``vector``) resolve
-    without shadowing ``brain-viewer`` or ``mcp-brain-bridge`` at index 0, and
+    without shadowing ``brain-viewer`` at index 0, and
     loads both modules via ``importlib.util.spec_from_file_location`` under
     unique names so ``sys.modules['server']`` never collides across suites.
     """

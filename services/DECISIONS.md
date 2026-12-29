@@ -1,5 +1,12 @@
 # Architectural Decisions: services
 
+## [2026-12-29] ADR-007: Retire `mcp-brain.service` and `ai.cognitivelead.mcp-brain.plist`
+
+- **Context:** Automatic `brain_turn`, `mcp-brain-bridge`, and `relay_v2` are retired in favor of a single clean manual Brain ACP Chat workflow (`O1`).
+- **Decision:** Delete `services/mcp-brain.service` and `services/launchd/ai.cognitivelead.mcp-brain.plist`, drop `brain-viewer.service` `--with 'httpx>=0.27'` if unused after removing `telegram_notifier.py`, and keep historical ADR-006 untouched.
+- **Consequences:** 7 loopback MCP singletons remain (`8101-8103`, `8106-8109`). Port `8105` joins `8104` as retired.
+- **Rollback:** Restore both unit files from git history and re-enable `mcp-brain.service`.
+
 ## [2026-12-29] ADR-006: Pin `WorkingDirectory` on `mcp-brain.service` and drop hardcoded NVM Node path in `brain-viewer.service`
 
 - **Context:** `services/mcp-brain.service` lacked `WorkingDirectory=`, causing `Path.cwd()` lookups to resolve against `%h`. `services/brain-viewer.service` pinned `%h/.nvm/versions/node/v26.13.1/bin`, breaking `node`-wrapped CLIs on NVM Node upgrades.

@@ -116,7 +116,7 @@ BRAIN_API_KEY=<key supplied externally>
 - `POST /v1/chat/completions` (`muse-spark-1.3-contributor`) → 200
 - `POST /v1/responses` (`muse-spark-1.3-contributor`) → 200
 - HTTP CONNECT tunnel via `curl -x http://127.0.0.1:8081` → 200
-- `brain_turn` on `muse-spark-1.3-contributor` → completed
+- Legacy `brain_turn` check (retired) → completed
 - CONNECT allowlist: only `opencode.ai`, `models.opencode.ai` on ports 443/80
 - Request body cap: `ZEN_BRIDGE_MAX_BODY_BYTES` (default 32 MiB), oversized → 413
 

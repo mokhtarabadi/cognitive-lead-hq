@@ -48,44 +48,6 @@ def verify_csrf(expected: str, provided: str | None) -> bool:
     return hmac.compare_digest(expected, provided)
 
 
-TOKEN_PREFIX = "bv_tok_"
-VALID_TOKEN_SCOPES = frozenset({"read", "chat", "relay"})
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
-_FORWARD_HEADERS = (
-    "x-forwarded-for",
-    "x-forwarded-host",
-    "x-forwarded-proto",
-    "cf-connecting-ip",
-    "forwarded",
-    "x-real-ip",
-)
-
-
-def mint_api_token() -> tuple[str, str]:
-    """Return a raw ``bv_tok_`` secret and its SHA-256 hash. Never persist the raw value."""
-    raw = f"{TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
-    return raw, hash_session_token(raw)
-
-
-def extract_bearer_token(auth_header: str | None) -> str | None:
-    """Parse ``Authorization: Bearer <token>``. Reject missing, empty, or multi-part values."""
-    if not auth_header or not isinstance(auth_header, str):
-        return None
-    parts = auth_header.strip().split()
-    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1]:
-        return None
-    return parts[1]
-
-
-def is_loopback_direct_request(client_host: str | None, headers: Mapping[str, str]) -> bool:
-    """Return True only for a direct loopback peer with no proxy-forwarding headers."""
-    host = (client_host or "").strip().lower()
-    if host not in _LOOPBACK_HOSTS:
-        return False
-    lowered = {str(key).lower() for key in headers.keys()}
-    return not any(name in lowered for name in _FORWARD_HEADERS)
-
-
 def _normalize_headers(headers: Mapping[str, str]) -> dict[str, str]:
     """Lowercase header names for case-insensitive CSRF checks."""
     return {str(key).lower(): str(value) for key, value in headers.items()}
@@ -96,14 +58,11 @@ def _default_port(scheme: str) -> int:
     return 443 if scheme == "https" else 80
 
 
-def check_same_origin_request(
-    headers: Mapping[str, str], *, require_explicit_header: bool = False
-) -> tuple[bool, str | None]:
+def check_same_origin_request(headers: Mapping[str, str]) -> tuple[bool, str | None]:
     """Reject cross-origin or cross-site cookie mutations.
 
     When ``Origin`` is present it must match ``Host``. When ``Sec-Fetch-Site``
-    is present it must be ``same-origin`` or ``none``. Token and relay cookie
-    mutations also require ``X-Requested-With: brain-viewer``.
+    is present it must be ``same-origin`` or ``none``.
     """
     normalized = _normalize_headers(headers)
     origin = normalized.get("origin")
@@ -136,10 +95,6 @@ def check_same_origin_request(
     fetch_site = normalized.get("sec-fetch-site")
     if fetch_site is not None and fetch_site.strip().lower() not in ("same-origin", "none"):
         return False, "cross-site request rejected"
-    if require_explicit_header:
-        requested_with = normalized.get("x-requested-with", "").strip().lower()
-        if requested_with != "brain-viewer":
-            return False, "missing X-Requested-With header"
     return True, None
 
 

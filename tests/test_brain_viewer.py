@@ -7032,1793 +7032,6 @@ def _make_bound_project(tmp_path: Path, name: str = "relay-proj") -> Path:
     return root
 
 
-def test_gate_classifier_xml_extraction_and_approval_literals() -> None:
-    """Happy/Boundary/Negative matrix for Hands XML extraction and approval literals."""
-    from gate_classifier import (
-        classify_assistant_message,
-        extract_xml_blocks,
-        is_closure_approval_literal,
-        is_plan_approval_literal,
-    )
-
-    fenced = (
-        "Plan body\n"
-        "```xml\n"
-        "<hands_implementation_task>\n"
-        "<execution_phase>do work</execution_phase>\n"
-        "</hands_implementation_task>\n"
-        "```\n"
-    )
-    blocks, diags = extract_xml_blocks(fenced)
-    assert diags == []
-    assert len(blocks) == 1
-    assert blocks[0]["tag"] == "hands_implementation_task"
-    classified = classify_assistant_message(fenced)
-    assert classified["kind"] == "HANDS_IMPLEMENTATION"
-    assert classified["required_approval"] == "plan"
-    assert classified["xml_count"] == 1
-
-    discovery = (
-        "<hands_discovery_task>\n"
-        "<context_phase>map</context_phase>\n"
-        "</hands_discovery_task>\n"
-    )
-    assert classify_assistant_message(discovery)["kind"] == "HANDS_DISCOVERY"
-
-    closure = (
-        "<hands_implementation_task>\n"
-        "call custom_context_commit_and_clean_task then tasks/completed/ closed\n"
-        "</hands_implementation_task>\n"
-    )
-    assert classify_assistant_message(closure)["kind"] == "HANDS_CLOSURE"
-
-    hotfix = (
-        "VERDICT: QA_REJECTED\n"
-        "```xml\n"
-        "<hands_implementation_task>\n"
-        "<execution_phase>hotfix</execution_phase>\n"
-        "</hands_implementation_task>\n"
-        "```\n"
-    )
-    assert classify_assistant_message(hotfix)["kind"] == "HANDS_HOTFIX"
-
-    python_fence = "```python\n<hands_implementation_task>\n</hands_implementation_task>\n```\n"
-    hidden, _ = extract_xml_blocks(python_fence)
-    assert hidden == []
-
-    truncated = "<hands_implementation_task>\nno closer\n"
-    trunc_blocks, trunc_diags = extract_xml_blocks(truncated)
-    assert trunc_blocks == []
-    assert "truncated_xml" in trunc_diags
-
-    four_tick = (
-        "````xml\n"
-        "<hands_discovery_task>\n"
-        "```python\nprint(1)\n```\n"
-        "</hands_discovery_task>\n"
-        "````\n"
-    )
-    four_blocks, four_diags = extract_xml_blocks(four_tick)
-    assert four_diags == []
-    assert four_blocks[0]["tag"] == "hands_discovery_task"
-
-    early_close = (
-        "```xml\n"
-        "<hands_implementation_task>\n"
-        "```python\n"
-        "print('inner')\n"
-        "```\n"
-        "</hands_implementation_task>\n"
-    )
-    recovered, _ = extract_xml_blocks(early_close)
-    assert recovered and recovered[0]["tag"] == "hands_implementation_task"
-
-    assert is_plan_approval_literal("approved")
-    assert is_plan_approval_literal(" Approved. ")
-    assert not is_plan_approval_literal("please approve")
-    assert not is_plan_approval_literal("approved for closure")
-    assert is_closure_approval_literal("Approved for closure")
-    assert is_closure_approval_literal("Close task!")
-    assert not is_closure_approval_literal("approved")
-
-    assert classify_assistant_message("PO_REVIEW_PENDING technical approval")["kind"] == (
-        "HUMAN_GATE_PO_REVIEW"
-    )
-    assert classify_assistant_message("please clarify the scope?")["kind"] == "HUMAN_GATE_CLARIFY"
-    assert classify_assistant_message("hello there")["kind"] == "CONVERSATION"
-
-
-def test_brain_viewer_api_v2_auth_csrf_and_loopback_bearer(tmp_path: Path) -> None:
-    """Happy/Boundary/Negative matrix for cookie CSRF and loopback Bearer tokens."""
-    from auth import extract_bearer_token, is_loopback_direct_request, mint_api_token
-
-    raw, digest = mint_api_token()
-    assert raw.startswith("bv_tok_")
-    assert digest
-    assert extract_bearer_token("Bearer " + raw) == raw
-    assert extract_bearer_token("bearer " + raw) == raw
-    assert extract_bearer_token("Bearer") is None
-    assert extract_bearer_token("Basic abc") is None
-    assert is_loopback_direct_request("testclient", {})
-    assert not is_loopback_direct_request("testclient", {"X-Forwarded-For": "1.1.1.1"})
-    assert not is_loopback_direct_request("8.8.8.8", {})
-
-    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        missing_header = client.post("/api/tokens", json={"label": "cli"})
-        assert missing_header.status_code == 403
-
-        created = client.post(
-            "/api/tokens",
-            json={"label": "cli", "scopes": ["read"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert created.status_code == 201, created.text
-        token = created.json()["token"]
-        token_id = created.json()["record"]["token_id"]
-        assert "token_hash" not in created.json()["record"]
-
-        listed = client.get("/api/tokens", headers={"X-Requested-With": "brain-viewer"})
-        assert listed.status_code == 200
-        assert all("token_hash" not in row for row in listed.json()["tokens"])
-
-        cross = client.post(
-            "/api/login",
-            json={"username": "admin", "password": "secret-pass"},
-            headers={"Origin": "https://evil.example", "Host": "127.0.0.1:8110"},
-        )
-        assert cross.status_code == 403
-
-        fetch_site = client.post(
-            "/api/sessions",
-            json={"harness": "agy"},
-            headers={"Sec-Fetch-Site": "cross-site"},
-        )
-        assert fetch_site.status_code == 403
-
-        bearer_list = client.get(
-            "/api/sessions", headers={"Authorization": f"Bearer {token}"}
-        )
-        assert bearer_list.status_code == 200
-
-        cookie_tokens = client.get(
-            "/api/tokens",
-            headers={"Authorization": f"Bearer {token}", "X-Requested-With": "brain-viewer"},
-        )
-        assert cookie_tokens.status_code == 403
-
-        sess = client.post("/api/sessions", json={"harness": "agy", "title": "Bearer chat"})
-        sid = sess.json()["session"]["session_id"]
-        scoped = client.post(
-            f"/api/sessions/{sid}/prompt",
-            json={"text": "hello"},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert scoped.status_code == 403
-
-        forwarded = client.get(
-            "/api/sessions",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "X-Forwarded-For": "203.0.113.9",
-            },
-        )
-        assert forwarded.status_code == 403
-
-        # F1: Host without an explicit port uses the Origin scheme default (80/443).
-        port_mismatch = client.post(
-            "/api/login",
-            json={"username": "admin", "password": "secret-pass"},
-            headers={"Origin": "http://127.0.0.1:9999", "Host": "127.0.0.1"},
-        )
-        assert port_mismatch.status_code == 403
-        default_port_ok = client.post(
-            "/api/login",
-            json={"username": "admin", "password": "secret-pass"},
-            headers={"Origin": "http://127.0.0.1", "Host": "127.0.0.1"},
-        )
-        assert default_port_ok.status_code == 200, default_port_ok.text
-
-        chat_created = client.post(
-            "/api/tokens",
-            json={"label": "hands", "scopes": ["read", "chat", "relay"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert chat_created.status_code == 201, chat_created.text
-        chat_token = chat_created.json()["token"]
-        manager_spoof = client.post(
-            f"/api/sessions/{sid}/prompt",
-            json={"text": "Approved", "sender": "manager"},
-            headers={"Authorization": f"Bearer {chat_token}"},
-        )
-        assert manager_spoof.status_code == 403
-        assert manager_spoof.json()["error"] == "bearer tokens cannot send as manager"
-        hands_prompt = client.post(
-            f"/api/sessions/{sid}/prompt",
-            json={"text": "from hands"},
-            headers={"Authorization": f"Bearer {chat_token}"},
-        )
-        assert hands_prompt.status_code == 202, hands_prompt.text
-        persisted = client.get(f"/api/sessions/{sid}")
-        assert persisted.status_code == 200
-        user_msgs = [m for m in persisted.json()["messages"] if m.get("role") == "user"]
-        assert user_msgs
-        assert user_msgs[-1]["sender"] == "hands"
-        assert "active_gate" in persisted.json()
-
-        users_path = tmp_path / "planner-users.json"
-        users_doc = json.loads(users_path.read_text(encoding="utf-8"))
-        users_doc["users"][0]["enabled"] = False
-        users_path.write_text(json.dumps(users_doc), encoding="utf-8")
-        disabled = client.get(
-            "/api/sessions", headers={"Authorization": f"Bearer {chat_token}"}
-        )
-        assert disabled.status_code == 401
-        users_doc["users"][0]["enabled"] = True
-        users_path.write_text(json.dumps(users_doc), encoding="utf-8")
-        restored = client.get(
-            "/api/sessions", headers={"Authorization": f"Bearer {chat_token}"}
-        )
-        assert restored.status_code == 200
-
-        revoked = client.delete(
-            f"/api/tokens/{token_id}",
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert revoked.status_code == 200
-        after = client.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
-        assert after.status_code == 401
-
-        from auth import hash_session_token
-
-        raw_cookie = client.cookies.get("bv_session")
-        assert raw_cookie
-        store = app.state.store
-        with store._lock:
-            store._conn.execute(
-                "UPDATE sessions SET expires_at = 0 WHERE token_hash = ?",
-                (hash_session_token(raw_cookie),),
-            )
-            store._conn.commit()
-        expired_logout = client.post("/api/logout")
-        assert expired_logout.status_code == 200, expired_logout.text
-        set_cookie = expired_logout.headers.get("set-cookie", "")
-        assert "bv_session=" in set_cookie
-        assert "Max-Age=0" in set_cookie or "max-age=0" in set_cookie.lower()
-
-        _login_cookie(client)
-        cross_logout = client.post(
-            "/api/logout",
-            headers={"Origin": "https://evil.example", "Host": "127.0.0.1:8110"},
-        )
-        assert cross_logout.status_code == 403
-
-        db_path = tmp_path / "acp-chat.sqlite"
-        users_path = tmp_path / "planner-users.json"
-        tok_file = tmp_path / "cli-boot.token"
-        cli = subprocess.run(
-            [
-                sys.executable,
-                "brain-viewer/server.py",
-                "--create-token",
-                "cli-boot",
-                "--token-scopes",
-                "read,chat",
-                "--db-path",
-                str(db_path),
-                "--users-path",
-                str(users_path),
-                "--out-file",
-                str(tok_file),
-            ],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-        )
-        assert cli.returncode == 0, cli.stderr + cli.stdout
-        assert oct(tok_file.stat().st_mode & 0o777) == "0o600"
-        minted = tok_file.read_text(encoding="utf-8").strip()
-        assert minted.startswith("bv_tok_")
-        listed = client.get("/api/sessions", headers={"Authorization": f"Bearer {minted}"})
-        assert listed.status_code == 200, listed.text
-
-    db_path = tmp_path / "acp-chat.sqlite"
-    users_path = tmp_path / "planner-users.json"
-    link_target = tmp_path / "cli-boot-real.token"
-    link_target.write_text("placeholder\n", encoding="utf-8")
-    link_path = tmp_path / "cli-boot-link.token"
-    link_path.symlink_to(link_target)
-    refused = subprocess.run(
-        [
-            sys.executable,
-            "brain-viewer/server.py",
-            "--create-token",
-            "cli-boot",
-            "--token-scopes",
-            "read,chat",
-            "--db-path",
-            str(db_path),
-            "--users-path",
-            str(users_path),
-            "--out-file",
-            str(link_path),
-        ],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-    )
-    assert refused.returncode != 0
-    assert link_target.read_text(encoding="utf-8") == "placeholder\n"
-
-
-def test_brain_viewer_project_binding_worktrees_and_turns_api(tmp_path: Path) -> None:
-    """Happy/Boundary/Negative/Concurrency matrix for 1-to-1 project binding and turns."""
-    from relay import validate_project_root
-
-    root_a = _make_bound_project(tmp_path, "proj-a")
-    root_b = _make_bound_project(tmp_path, "proj-b")
-    (root_a / ".git").mkdir()
-    (root_a / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
-    gitdir_b = tmp_path / "proj-b-gitdir"
-    gitdir_b.mkdir()
-    (gitdir_b / "HEAD").write_text("ref: refs/heads/feat-auth\n", encoding="utf-8")
-    (root_b / ".git").write_text(f"gitdir: {gitdir_b}\n", encoding="utf-8")
-    missing_tasks = tmp_path / "no-tasks"
-    missing_tasks.mkdir()
-    assert validate_project_root(str(root_a))[0] == root_a.resolve()
-    assert validate_project_root("relative/path")[0] is None
-    assert validate_project_root(str(missing_tasks))[0] is None
-    assert validate_project_root("/tmp")[0] is None
-    assert validate_project_root("/etc")[0] is None
-
-    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        s1 = client.post("/api/sessions", json={"harness": "agy", "title": "One"})
-        s2 = client.post("/api/sessions", json={"harness": "agy", "title": "Two"})
-        sid1 = s1.json()["session"]["session_id"]
-        sid2 = s2.json()["session"]["session_id"]
-
-        bound = client.patch(
-            f"/api/sessions/{sid1}",
-            json={
-                "project_root": str(root_a),
-                "relay_mode": "assisted",
-                "hands_target": {"driver": "inbox", "hands_cli": "grok-hands"},
-            },
-        )
-        assert bound.status_code == 200, bound.text
-        assert bound.json()["session"]["project_root"] == str(root_a.resolve())
-        assert bound.json()["session"]["relay_mode"] == "assisted"
-        assert bound.json()["session"]["project_slug"] == "proj-a@main"
-
-        bound_b = client.patch(
-            f"/api/sessions/{sid2}", json={"project_root": str(root_b)}
-        )
-        assert bound_b.status_code == 200, bound_b.text
-        assert bound_b.json()["session"]["project_root"] == str(root_b.resolve())
-        assert bound_b.json()["session"]["project_slug"] == "proj-b@feat-auth"
-        still_a = client.get(f"/api/sessions/{sid1}")
-        assert still_a.json()["session"]["project_root"] == str(root_a.resolve())
-        assert still_a.json()["session"]["project_slug"] == "proj-a@main"
-
-        conflict = client.patch(
-            f"/api/sessions/{sid2}", json={"project_root": str(root_a)}
-        )
-        assert conflict.status_code == 409
-        assert conflict.json()["existing_session_id"] == sid1
-
-        rebound = client.patch(
-            f"/api/sessions/{sid2}",
-            json={"project_root": str(root_a), "force_rebind": True},
-        )
-        assert rebound.status_code == 200, rebound.text
-        first = client.get(f"/api/sessions/{sid1}")
-        assert first.json()["session"]["project_root"] == ""
-
-        bad_root = client.patch(
-            f"/api/sessions/{sid2}", json={"project_root": str(missing_tasks)}
-        )
-        assert bad_root.status_code == 400
-
-        unbound = client.patch(f"/api/sessions/{sid2}", json={"project_root": ""})
-        assert unbound.status_code == 200
-        assert unbound.json()["session"]["project_root"] == ""
-        assert unbound.json()["session"]["relay_mode"] == "manual"
-
-        client.patch(f"/api/sessions/{sid1}", json={"project_root": str(root_b)})
-        projects = client.get("/api/projects")
-        assert projects.status_code == 200
-        roots = [row["project_root"] for row in projects.json()["projects"]]
-        assert str(root_b.resolve()) in roots
-
-        resolved = client.get(
-            "/api/projects/resolve", params={"project_root": str(root_b)}
-        )
-        assert resolved.status_code == 200
-        assert resolved.json()["session"]["session_id"] == sid1
-
-        missing = client.get(
-            "/api/projects/resolve", params={"project_root": str(root_a)}
-        )
-        assert missing.status_code == 404
-
-        prompt = client.post(f"/api/sessions/{sid1}/prompt", json={"text": "Hello Brain"})
-        assert prompt.status_code == 202
-        turn_id = prompt.json()["turn_id"]
-        assert turn_id
-        # Allow the fake ACP turn to finish before reading the turn row.
-        deadline = __import__("time").time() + 3
-        turn_payload = None
-        while __import__("time").time() < deadline:
-            got = client.get(f"/api/sessions/{sid1}/turns/{turn_id}")
-            if got.status_code == 200 and got.json()["turn"]["status"] == "done":
-                turn_payload = got.json()
-                break
-            __import__("time").sleep(0.05)
-        assert turn_payload is not None
-        assert turn_payload["assistant_message"]["role"] == "assistant"
-        msg_id = turn_payload["assistant_message"]["message_id"]
-        fetched = client.get(f"/api/sessions/{sid1}/messages/{msg_id}")
-        assert fetched.status_code == 200
-        assert fetched.json()["message"]["message_id"] == msg_id
-
-        bad_slug = client.patch(
-            f"/api/sessions/{sid1}", json={"project_slug": "bad slug!!"}
-        )
-        assert bad_slug.status_code == 400
-
-        # F3: archive sid2 on root_a after sid1 reclaims that root, then rename the archive.
-        client.patch(f"/api/sessions/{sid2}", json={"project_root": str(root_a)})
-        archived = client.patch(f"/api/sessions/{sid2}", json={"archived": True})
-        assert archived.status_code == 200, archived.text
-        reclaim = client.patch(
-            f"/api/sessions/{sid1}", json={"project_root": str(root_a)}
-        )
-        assert reclaim.status_code == 200, reclaim.text
-        renamed = client.patch(
-            f"/api/sessions/{sid2}", json={"title": "Archived rename"}
-        )
-        assert renamed.status_code == 200, renamed.text
-        live = client.get(f"/api/sessions/{sid1}")
-        assert live.json()["session"]["project_root"] == str(root_a.resolve())
-        assert live.json()["session"]["title"] != "Archived rename"
-
-    cancel_root = tmp_path / "cancel-turn"
-    cancel_root.mkdir()
-    cancel_app, _users2, _conns2, _procs2, _mods2 = _make_test_app(
-        cancel_root, stop_reason_sequence=["cancelled"]
-    )
-    with TestClient(cancel_app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        created = client.post("/api/sessions", json={"harness": "agy", "title": "Cancel"})
-        sid = created.json()["session"]["session_id"]
-        prompt = client.post(f"/api/sessions/{sid}/prompt", json={"text": "stop now"})
-        assert prompt.status_code == 202
-        turn_id = prompt.json()["turn_id"]
-        deadline = __import__("time").time() + 3
-        turn_payload = None
-        while __import__("time").time() < deadline:
-            got = client.get(f"/api/sessions/{sid}/turns/{turn_id}")
-            if got.status_code == 200 and got.json()["turn"]["status"] in (
-                "done",
-                "cancelled",
-                "error",
-            ):
-                turn_payload = got.json()
-                break
-            __import__("time").sleep(0.05)
-        assert turn_payload is not None
-        assert turn_payload["turn"]["status"] == "cancelled"
-
-
-def test_brain_viewer_relay_inbox_provenance_gates_and_symlink_safety(tmp_path: Path) -> None:
-    """Happy/Boundary/Negative/Concurrency matrix for provenance-locked inbox export."""
-    from relay import InboxFileDelivery, verify_export_provenance
-    from gate_classifier import classify_assistant_message
-
-    project = _make_bound_project(tmp_path, "inbox-proj")
-    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
-    store = None
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        created = client.post("/api/sessions", json={"harness": "agy", "title": "Relay"})
-        sid = created.json()["session"]["session_id"]
-        store = app.state.store
-
-        unbound = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert unbound.status_code == 400
-
-        bound = client.patch(
-            f"/api/sessions/{sid}", json={"project_root": str(project)}
-        )
-        assert bound.status_code == 200, bound.text
-
-        impl_xml = (
-            "<hands_implementation_task>\n"
-            "<execution_phase>wire</execution_phase>\n"
-            "</hands_implementation_task>"
-        )
-        store.append_message(sid, "user", "please implement", sender="manager")
-        impl_msg = store.append_message(
-            sid,
-            "assistant",
-            impl_xml,
-            sender="system",
-            gate_state="HANDS_IMPLEMENTATION",
-            xml_count=1,
-        )
-        denied = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": impl_msg["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert denied.status_code == 409
-
-        store.append_message(sid, "user", "approved", sender="hands")
-        hands_approved = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": impl_msg["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert hands_approved.status_code == 409
-
-        approval = store.append_message(sid, "user", "Approved.", sender="manager")
-        impl_msg2 = store.append_message(
-            sid,
-            "assistant",
-            impl_xml,
-            sender="system",
-            gate_state="HANDS_IMPLEMENTATION",
-            xml_count=1,
-        )
-        exported = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": impl_msg2["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert exported.status_code == 200, exported.text
-        payload = exported.json()
-        assert payload["ok"] is True
-        inbox = project / payload["inbox_relpath"]
-        assert inbox.is_file()
-        assert oct(inbox.stat().st_mode & 0o777) == "0o600"
-        assert payload["trigger_text"].startswith("Execute relay handoff tasks/.relay/inbox/")
-
-        no_header = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": impl_msg2["message_id"]},
-        )
-        assert no_header.status_code == 403
-
-        discovery = store.append_message(
-            sid,
-            "assistant",
-            "<hands_discovery_task>\n<context_phase>map</context_phase>\n</hands_discovery_task>",
-            sender="system",
-            gate_state="HANDS_DISCOVERY",
-            xml_count=1,
-        )
-        disc = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": discovery["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert disc.status_code == 200, disc.text
-
-        po = store.append_message(
-            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
-        )
-        closure_xml = (
-            "<hands_implementation_task>\n"
-            "custom_context_commit_and_clean_task tasks/completed/ closed\n"
-            "</hands_implementation_task>"
-        )
-        blocked_msg = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        blocked_close = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": blocked_msg["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert blocked_close.status_code == 409
-        # A later closure XML needs PO_REVIEW_PENDING and Manager approval after the last Hands XML.
-        store.append_message(
-            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
-        )
-        store.append_message(sid, "user", "Close task", sender="manager")
-        closure_msg = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        ok_close = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": closure_msg["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert ok_close.status_code == 200, ok_close.text
-        _ = po
-
-        closure_msg_2 = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        replay_close = client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": closure_msg_2["message_id"]},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert replay_close.status_code == 409
-
-        ack = client.post(
-            f"/api/sessions/{sid}/relay/ack",
-            json={"handoff_id": payload["handoff"]["handoff_id"], "status": "acked"},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert ack.status_code == 200
-        bad_ack = client.post(
-            f"/api/sessions/{sid}/relay/ack",
-            json={"handoff_id": payload["handoff"]["handoff_id"], "status": "nope"},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-        assert bad_ack.status_code == 400
-
-        relay_state = client.get(f"/api/sessions/{sid}/relay")
-        assert relay_state.status_code == 200
-        assert relay_state.json()["project_root"] == str(project.resolve())
-
-    # Provenance helper fail-closed cases.
-    classification = classify_assistant_message(impl_xml)
-    ok, reason, _approved = verify_export_provenance(
-        classification,
-        [{"message_id": "a1", "role": "assistant", "content": impl_xml, "sender": "system"}],
-        "a1",
-    )
-    assert ok is False
-    assert "Approved" in (reason or "")
-
-    # Symlink refusal and concurrent inbox writes.
-    link_root = _make_bound_project(tmp_path, "link-proj")
-    relay_dir = link_root / "tasks" / ".relay"
-    relay_dir.mkdir()
-    target = tmp_path / "outside"
-    target.mkdir()
-    (relay_dir / "inbox").symlink_to(target)
-    delivery = InboxFileDelivery()
-    try:
-        delivery.deliver(
-            project_root=link_root,
-            handoff_id="hoff_symlink",
-            xml_text="<hands_discovery_task>\n</hands_discovery_task>",
-            metadata={},
-        )
-        raise AssertionError("symlink inbox must be refused")
-    except PermissionError as exc:
-        assert "Symlink refused" in str(exc)
-
-    safe_root = _make_bound_project(tmp_path, "race-proj")
-    errors: list[str] = []
-
-    def _write(hid: str) -> None:
-        try:
-            delivery.deliver(
-                project_root=safe_root,
-                handoff_id=hid,
-                xml_text="<hands_discovery_task>\n</hands_discovery_task>",
-                metadata={},
-            )
-        except Exception as exc:  # noqa: BLE001
-            errors.append(str(exc))
-
-    import threading
-
-    threads = [
-        threading.Thread(target=_write, args=(f"hoff_race_{i}",)) for i in range(4)
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert errors == []
-    written = list((safe_root / "tasks" / ".relay" / "inbox").glob("hoff_race_*.xml"))
-    assert len(written) == 4
-
-
-def test_node_viewer_js_relay_strip_export_and_gate_notifications() -> None:
-    """Happy/Boundary/Negative/Concurrency Node VM matrix for the relay strip and export UI."""
-    node = shutil.which("node")
-    assert node, "node required"
-    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
-    assert 'id="btn-relay-settings"' in index_html
-    assert 'id="relay-status-bar"' in index_html
-    assert 'id="relay-popover"' in index_html
-    assert 'id="relay-token-output"' in index_html
-    assert "Manual · Unbound" in index_html
-    assert "btn-relay-export" in viewer_js
-    assert "relay_gate" in viewer_js
-    assert "X-Requested-With" in viewer_js
-    assert "textContent" in viewer_js
-    assert "#relay-status-bar" in viewer_css
-    assert ".btn-relay-export" in viewer_css
-
-    script = r"""
-    const fs = require("fs");
-    const vm = require("vm");
-    const assert = require("assert");
-    process.on("unhandledRejection", (e) => { throw e; });
-
-    function makeEl(tag, id) {
-      const listeners = {};
-      const attrs = {};
-      const classes = new Set();
-      const el = {
-        tagName: String(tag || "div").toUpperCase(),
-        id: id || "",
-        hidden: false,
-        disabled: false,
-        checked: false,
-        value: "",
-        textContent: "",
-        innerHTML: "",
-        innerHTMLWrites: 0,
-        children: [],
-        dataset: {},
-        style: {},
-        listeners,
-        classList: {
-          add: c => classes.add(c),
-          remove: c => classes.delete(c),
-          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
-          contains: c => classes.has(c),
-        },
-        setAttribute(k, v) { attrs[k] = String(v); },
-        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
-        removeEventListener() {},
-        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
-        replaceChildren(...nodes) { el.children = nodes; },
-        querySelector(sel) {
-          const want = String(sel || "");
-          const walk = (node) => {
-            if (!node) return null;
-            const cls = String(node.className || "");
-            if (want.charAt(0) === "." && cls.split(/\s+/).indexOf(want.slice(1)) >= 0) return node;
-            const kids = node.children || [];
-            for (let i = 0; i < kids.length; i++) {
-              const hit = walk(kids[i]);
-              if (hit) return hit;
-            }
-            return null;
-          };
-          return walk(el);
-        },
-        querySelectorAll(sel) {
-          const hits = [];
-          const want = String(sel || "");
-          const walk = (node) => {
-            if (!node) return;
-            const cls = String(node.className || "");
-            if (want.indexOf("details.fence-block") >= 0 && String(node.tagName || "") === "DETAILS" && cls.indexOf("fence-block") >= 0) hits.push(node);
-            (node.children || []).forEach(walk);
-          };
-          (el.children || []).forEach(walk);
-          return hits;
-        },
-        closest() { return null; },
-        focus() {},
-        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
-        dispatch(ev, extra) { (listeners[ev] || []).forEach(fn => fn(Object.assign({ preventDefault() {}, stopPropagation() {}, target: el }, extra || {}))); },
-        scrollHeight: 48,
-      };
-      Object.defineProperty(el, "innerHTML", {
-        get() { return ""; },
-        set() { el.innerHTMLWrites += 1; },
-      });
-      return el;
-    }
-
-    const elements = {};
-    [
-      "login-view","viewer-view","login-form","login-username","login-password","login-error",
-      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
-      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
-      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
-      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
-      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
-      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
-      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
-      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
-      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
-      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
-      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
-      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
-      "relay-gate-badge","relay-project-root","relay-mode-select","relay-tmux-session","relay-hands-cli",
-      "relay-auto-spawn","relay-telegram-ping","relay-error","btn-relay-save","btn-relay-unbind",
-      "btn-relay-create-token","relay-token-output","bv-a11y-status","btn-install-app",
-      "btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment","selection-comment-editor",
-      "selection-comment-location","selection-comment-quote","selection-comment-input","selection-comment-error",
-      "btn-selection-comment-save","btn-selection-comment-cancel","review-comments-tray","review-comments-count",
-      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
-      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add","btn-voice-download",
-      "voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete","btn-voice-send"
-    ].forEach(id => { elements[id] = makeEl("div", id); });
-    elements["relay-popover"].hidden = true;
-    elements["relay-gate-badge"].hidden = true;
-    elements["relay-token-output"].hidden = true;
-    elements["relay-project-badge"].textContent = "Manual · Unbound";
-    elements["notify-popover"].hidden = true;
-    elements["jump-latest"].hidden = true;
-    elements["phrases-menu"].hidden = true;
-    elements["slash-menu"].hidden = true;
-
-    const fetches = [];
-    const notes = [];
-    const copied = [];
-    const esInstances = [];
-    const docListeners = {};
-    let exportStatus = 200;
-    let s1Bound = false;
-    const sessions = [
-      { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "", project_slug: "", relay_mode: "manual", hands_target: {} },
-      { session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "", project_slug: "", relay_mode: "manual", hands_target: {} },
-    ];
-    const boundSession = { session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z", config_options: [], meta: {}, pinned: false, archived: false, project_root: "/tmp/proj", project_slug: "proj", relay_mode: "manual", hands_target: {} };
-    const xmlMessage = { message_id: "m-xml", role: "assistant", content: "<hands_implementation_task></hands_implementation_task>", xml_count: 1, sender: "system", seq: 1 };
-    function Notification(title, opts) { notes.push({ title: String(title), body: opts && opts.body }); }
-    Notification.permission = "granted";
-    const sandbox = {
-      console,
-      URL,
-      URLSearchParams,
-      Map,
-      Set,
-      Date,
-      Promise,
-      JSON,
-      encodeURIComponent,
-      TextEncoder,
-      AbortController: class { constructor() { this.signal = {}; } abort() {} },
-      setTimeout,
-      clearTimeout,
-      setInterval: () => 1,
-      clearInterval() {},
-      requestAnimationFrame: fn => { fn(); return 1; },
-      cancelAnimationFrame() {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      addEventListener() {},
-      navigator: {
-        clipboard: { writeText: (t) => { copied.push(String(t)); return Promise.resolve(); } },
-        serviceWorker: { register: () => Promise.resolve({}) },
-      },
-      Notification,
-      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
-      BrainViewerMarkdown: {
-        renderSafeMarkdown: (c) => String(c || ""),
-        sanitizeHtmlAllowlist: (h) => String(h || ""),
-        detectTextDirection: () => "ltr",
-      },
-      document: {
-        title: "Brain ACP Chat",
-        hidden: true,
-        visibilityState: "hidden",
-        hasFocus() { return false; },
-        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
-        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
-        getElementById: id => elements[id] || null,
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        createElement: (tag) => makeEl(tag),
-        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
-        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
-        hidden: true,
-      },
-      window: null,
-      fetch: (url, opts) => {
-        fetches.push({ url: String(url), opts: opts || {} });
-        const path = String(url);
-        if (path === "/api/session") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
-        }
-        if (path === "/api/harnesses") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
-        }
-        if (path === "/api/sessions") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
-        }
-        if (path === "/api/logout") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
-        }
-        if (path === "/api/tokens") {
-          return Promise.resolve({ ok: true, status: 201, text: () => Promise.resolve(JSON.stringify({ ok: true, token: "bv_tok_test" })) });
-        }
-        if (path.indexOf("/relay/export") >= 0) {
-          if (exportStatus === 409) {
-            return Promise.resolve({ ok: false, status: 409, text: () => Promise.resolve(JSON.stringify({ error: "Implementation XML requires explicit Manager 'Approved' turn" })) });
-          }
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ ok: true, trigger_text: "Execute relay handoff tasks/.relay/inbox/hoff_1.xml" })) });
-        }
-        if (path.indexOf("/api/sessions/") >= 0 && opts && opts.method === "PATCH") {
-          s1Bound = true;
-          sessions[0] = boundSession;
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: boundSession })) });
-        }
-        if (path.indexOf("/api/sessions/s2") === 0) {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessions[1], messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
-        }
-        if (path.indexOf("/api/sessions/s1") === 0) {
-          const session = s1Bound ? boundSession : sessions[0];
-          const messages = s1Bound ? [xmlMessage] : [];
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session, messages, commands: [], has_more: false, oldest_seq: null, total_messages: messages.length, in_flight: false, active_gate: s1Bound ? { gate_required: true, gate_label: "Plan ready for approval" } : null })) });
-        }
-        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
-      },
-      EventSource: function EventSource() {
-        this.listeners = {};
-        esInstances.push(this);
-        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
-        this.close = function () {};
-      },
-      matchMedia: () => ({ matches: false, addEventListener() {} }),
-    };
-    sandbox.window = sandbox;
-    sandbox.globalThis = sandbox;
-    sandbox.window.localStorage = sandbox.localStorage;
-    sandbox.window.addEventListener = sandbox.addEventListener;
-    sandbox.window.matchMedia = sandbox.matchMedia;
-    sandbox.window.Notification = Notification;
-    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
-    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
-    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
-
-    const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
-    function findByClass(root, cls) {
-      const hits = [];
-      const walk = (node) => {
-        if (!node) return;
-        const names = String(node.className || "").split(/\s+/);
-        if (names.indexOf(cls) >= 0) hits.push(node);
-        (node.children || []).forEach(walk);
-      };
-      walk(root);
-      return hits;
-    }
-    function emitSse(name, data) {
-      const es = esInstances[esInstances.length - 1];
-      assert(es, "sse missing");
-      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
-    }
-
-    (async () => {
-      await flush();
-      assert.strictEqual(elements["relay-project-badge"].textContent, "Manual · Unbound");
-      elements["btn-relay-settings"].click();
-      assert.strictEqual(elements["relay-popover"].hidden, false);
-      assert.strictEqual(elements["btn-relay-settings"].getAttribute("aria-expanded"), "true");
-
-      elements["relay-project-root"].value = "/tmp/proj";
-      elements["btn-relay-save"].click();
-      await flush();
-      const patch = fetches.find(f => f.opts && f.opts.method === "PATCH");
-      assert.ok(patch, "save binding must PATCH the session");
-      assert.strictEqual(patch.opts.headers["X-Requested-With"], "brain-viewer");
-
-      elements["btn-relay-create-token"].click();
-      await flush();
-      const tokenPost = fetches.find(f => String(f.url) === "/api/tokens" && f.opts && f.opts.method === "POST");
-      assert.ok(tokenPost, "create token must POST /api/tokens");
-      assert.strictEqual(tokenPost.opts.headers["X-Requested-With"], "brain-viewer");
-      assert.strictEqual(elements["relay-token-output"].hidden, false);
-      assert.strictEqual(elements["relay-token-output"].value, "bv_tok_test");
-
-      const exportBtn = findByClass(elements["feed"], "btn-relay-export")[0];
-      assert.ok(exportBtn, ".btn-relay-export must render on a bound XML card");
-      exportBtn.click();
-      await flush();
-      const exportPost = fetches.find(f => String(f.url).indexOf("/api/sessions/s1/relay/export") >= 0);
-      assert.ok(exportPost, "export must POST /api/sessions/s1/relay/export");
-      assert.strictEqual(exportPost.opts.headers["X-Requested-With"], "brain-viewer");
-      assert.ok(copied.indexOf("Execute relay handoff tasks/.relay/inbox/hoff_1.xml") >= 0);
-      const exportIcon = (exportBtn.children || []).find(c => String(c.className || "").indexOf("bi-check2") >= 0);
-      assert.ok(exportIcon, "successful export swaps the icon to bi-check2");
-
-      exportStatus = 409;
-      exportBtn.click();
-      await flush();
-      assert.strictEqual(elements["relay-error"].hidden, false);
-      assert.strictEqual(elements["relay-error"].textContent, "Implementation XML requires explicit Manager 'Approved' turn");
-      assert.strictEqual(exportBtn.classList.contains("is-error"), true);
-      assert.strictEqual(exportBtn.disabled, false);
-
-      elements["toggle-notify-enabled"].checked = true;
-      elements["toggle-notify-enabled"].dispatch("change");
-      const notesBefore = notes.length;
-      emitSse("done", { session_id: "s1", stop_reason: "end_turn", classification: { gate_required: true, gate_label: "Plan ready for approval" }, message: { message_id: "m-gate", role: "assistant", content: "plan", seq: 2 } });
-      emitSse("relay_gate", { session_id: "s1", project_slug: "proj", gate_label: "Plan ready for approval", classification: { gate_required: true, gate_label: "Plan ready for approval" } });
-      await flush();
-      assert.strictEqual(notes.length, notesBefore + 1);
-      assert.strictEqual(notes[notes.length - 1].title, "[proj] Plan ready for approval");
-      assert.strictEqual(elements["relay-gate-badge"].hidden, false);
-
-      const s2Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("Two") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "Two"));
-      assert.ok(s2Btn, "second session tab must render");
-      s2Btn.click();
-      await flush();
-      assert.strictEqual(elements["relay-gate-badge"].hidden, true);
-
-      elements["btn-relay-settings"].click();
-      elements["btn-relay-create-token"].click();
-      await flush();
-      assert.strictEqual(elements["relay-token-output"].value, "bv_tok_test");
-      elements["btn-notify-settings"].click();
-      assert.strictEqual(elements["notify-popover"].hidden, false);
-      assert.strictEqual(elements["relay-popover"].hidden, false);
-      (docListeners.keydown || []).forEach(fn => fn({ key: "Escape", preventDefault() {}, stopPropagation() {} }));
-      assert.strictEqual(elements["relay-popover"].hidden, true);
-      assert.strictEqual(elements["notify-popover"].hidden, false);
-      assert.strictEqual(elements["relay-token-output"].value, "");
-      assert.strictEqual(elements["relay-token-output"].hidden, true);
-
-      elements["btn-logout"].click();
-      await flush();
-      assert.strictEqual(elements["relay-token-output"].value, "");
-      assert.strictEqual(elements["relay-popover"].hidden, true);
-
-      assert.strictEqual(elements["relay-project-badge"].innerHTMLWrites, 0);
-      console.log("BRAIN_RELAY_STRIP_OK");
-    })().catch(err => { console.error(err); process.exit(1); });
-    """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr + res.stdout
-    assert "BRAIN_RELAY_STRIP_OK" in res.stdout, res.stderr + res.stdout
-
-
-def _implementation_xml(body: str) -> str:
-    """Wrap one classifier sample in a line-anchored implementation block."""
-    return (
-        "<hands_implementation_task>\n"
-        f"{body}\n"
-        "</hands_implementation_task>\n"
-    )
-
-
-def test_gate_classifier_closure_negation_and_adversarial_bypasses() -> None:
-    """Happy, boundary, and adversarial closure classification must fail closed."""
-    from gate_classifier import classify_assistant_message
-
-    # Happy: affirmative closure instructions stay closure.
-    happy_closure = (
-        "Call custom_context_commit_and_clean_task with task_file_path='tasks/completed/513.md'",
-        "custom_context_commit_and_clean_task",
-        "git mv tasks/qa/513.md tasks/completed/513.md\nSet **Status:** closed",
-        "Move to tasks/completed/513.md and mark closed",
-    )
-    for body in happy_closure:
-        classified = classify_assistant_message(_implementation_xml(body))
-        assert classified["kind"] == "HANDS_CLOSURE", body
-        assert classified["required_approval"] == "closure", body
-
-    # Boundary: negated tool mentions and fail-closed scans stay implementation.
-    negated = (
-        (
-            "Do NOT call custom_context_qa_transition or custom_context_commit_and_clean_task.",
-            "plan",
-        ),
-        ("Never call custom_context_commit_and_clean_task before approval.", None),
-        ("Without calling custom_context_commit_and_clean_task, update the memory shard.", None),
-        ("Scan tasks/completed/*.md and fail closed on invalid input.", None),
-        ("Do NOT move tasks/qa/513.md to tasks/completed/513.md or mark closed.", None),
-    )
-    for body, approval in negated:
-        classified = classify_assistant_message(_implementation_xml(body))
-        assert classified["kind"] == "HANDS_IMPLEMENTATION", body
-        if approval is not None:
-            assert classified["required_approval"] == approval, body
-
-    # Negative: clause breaks and double negatives must not hide a real closure call.
-    adversarial = (
-        "Do NOT call custom_context_commit_and_clean_task before lint.\n"
-        "Step 3: Call custom_context_commit_and_clean_task.",
-        "Do NOT call custom_context_qa_transition; call custom_context_commit_and_clean_task.",
-        "Do NOT run git commit, instead call custom_context_commit_and_clean_task.",
-        "Do NOT run git commit — call custom_context_commit_and_clean_task.",
-        "Never skip lint, call custom_context_commit_and_clean_task.",
-        "Do not forget to call custom_context_commit_and_clean_task.",
-        "Never run git commit and call custom_context_commit_and_clean_task.",
-        "Do NOT move tasks/qa/513.md. Move tasks/qa/514.md to tasks/completed/514.md and set status: closed.",
-    )
-    for body in adversarial:
-        classified = classify_assistant_message(_implementation_xml(body))
-        assert classified["kind"] == "HANDS_CLOSURE", body
-
-
-def test_node_viewer_js_relay_reason_delivery_badge_auto_and_login_a11y() -> None:
-    """Happy/Boundary/Negative matrix for relay reason, delivery badge, auto loop, and login a11y."""
-    import re
-
-    node = shutil.which("node")
-    assert node, "node required"
-    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    viewer_js = (STATIC / "viewer.js").read_text(encoding="utf-8")
-    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
-
-    # D8 static contract: hidden workspace stays out of the accessibility tree.
-    viewer_tag = index_html.split('id="viewer-view"', 1)[1].split(">", 1)[0]
-    assert "hidden" in viewer_tag
-    assert 'aria-hidden="true"' in viewer_tag
-    assert "inert" in viewer_tag
-    assert 'id="relay-delivery-badge"' in index_html
-    for tag in re.findall(r"<i\b[^>]*>", index_html):
-        if "bi" in tag:
-            assert 'aria-hidden="true"' in tag, tag
-    assert "relay-delivery-badge" in viewer_js
-    assert "data.reason" in viewer_js
-    assert ".relay-delivery-badge" in viewer_css
-    assert ".is-auto" in viewer_css
-
-    script = r"""
-    const fs = require("fs");
-    const vm = require("vm");
-    const assert = require("assert");
-    process.on("unhandledRejection", (e) => { throw e; });
-
-    function makeEl(tag, id) {
-      const listeners = {};
-      const attrs = {};
-      const classes = new Set();
-      const el = {
-        tagName: String(tag || "div").toUpperCase(),
-        id: id || "",
-        hidden: false,
-        disabled: false,
-        checked: false,
-        inert: false,
-        value: "",
-        title: "",
-        textContent: "",
-        innerHTMLWrites: 0,
-        children: [],
-        dataset: {},
-        style: {},
-        className: "",
-        listeners,
-        classList: {
-          add: function () { for (var i = 0; i < arguments.length; i++) classes.add(arguments[i]); },
-          remove: function () { for (var i = 0; i < arguments.length; i++) classes.delete(arguments[i]); },
-          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
-          contains: c => classes.has(c),
-        },
-        setAttribute(k, v) { attrs[k] = String(v); },
-        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-        removeAttribute(k) { delete attrs[k]; },
-        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
-        removeEventListener() {},
-        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
-        replaceChildren(...nodes) { el.children = nodes; },
-        querySelector(sel) {
-          const want = String(sel || "");
-          const walk = (node) => {
-            if (!node) return null;
-            const cls = String(node.className || "");
-            if (want.charAt(0) === "." && cls.split(/\s+/).indexOf(want.slice(1)) >= 0) return node;
-            const kids = node.children || [];
-            for (let i = 0; i < kids.length; i++) {
-              const hit = walk(kids[i]);
-              if (hit) return hit;
-            }
-            return null;
-          };
-          return walk(el);
-        },
-        querySelectorAll() { return []; },
-        closest() { return null; },
-        focus() {},
-        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
-        scrollHeight: 48,
-      };
-      Object.defineProperty(el, "innerHTML", {
-        get() { return ""; },
-        set() { el.innerHTMLWrites += 1; },
-      });
-      return el;
-    }
-
-    const elements = {};
-    [
-      "login-view","viewer-view","login-form","login-username","login-password","login-error",
-      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
-      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
-      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
-      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
-      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
-      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
-      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
-      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
-      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
-      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
-      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
-      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
-      "relay-gate-badge","relay-delivery-badge","relay-paused-badge","btn-relay-pause",
-      "relay-project-root","relay-mode-select","relay-driver-select","relay-tmux-session",
-      "relay-tmux-window","relay-hands-cli","relay-auto-spawn","relay-telegram-ping","relay-error",
-      "btn-relay-save","btn-relay-unbind","btn-relay-create-token","relay-token-output","bv-a11y-status",
-      "btn-install-app","btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment",
-      "selection-comment-editor","selection-comment-location","selection-comment-quote",
-      "selection-comment-input","selection-comment-error","btn-selection-comment-save",
-      "btn-selection-comment-cancel","review-comments-tray","review-comments-count",
-      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
-      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add",
-      "btn-voice-download","voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete",
-      "btn-voice-send"
-    ].forEach(id => { elements[id] = makeEl("div", id); });
-    elements["relay-delivery-badge"].hidden = true;
-    elements["relay-gate-badge"].hidden = true;
-    elements["relay-error"].hidden = true;
-    elements["viewer-view"].hidden = true;
-    elements["viewer-view"].inert = true;
-    elements["viewer-view"].setAttribute("aria-hidden", "true");
-
-    const esInstances = [];
-    const autoSession = {
-      session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z",
-      config_options: [], meta: {}, pinned: false, archived: false,
-      project_root: "/tmp/proj", project_slug: "proj", relay_mode: "auto",
-      relay_paused: false, auto_hotfix_rounds: 2, hands_target: { driver: "tmux", tmux_session: "cogntive" }
-    };
-    const otherSession = {
-      session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z",
-      config_options: [], meta: {}, pinned: false, archived: false,
-      project_root: "", project_slug: "", relay_mode: "manual", hands_target: {}
-    };
-    const sessions = [autoSession, otherSession];
-    const sandbox = {
-      console, URL, URLSearchParams, Map, Set, Date, Promise, JSON, encodeURIComponent, TextEncoder,
-      AbortController: class { constructor() { this.signal = {}; } abort() {} },
-      setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
-      requestAnimationFrame: fn => { fn(); return 1; },
-      cancelAnimationFrame() {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      addEventListener() {},
-      navigator: {
-        clipboard: { writeText: () => Promise.resolve() },
-        serviceWorker: { register: () => Promise.resolve({}) },
-      },
-      Notification: function () {},
-      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
-      BrainViewerMarkdown: {
-        renderSafeMarkdown: (c) => String(c || ""),
-        sanitizeHtmlAllowlist: (h) => String(h || ""),
-        detectTextDirection: () => "ltr",
-      },
-      document: {
-        title: "Brain ACP Chat",
-        hidden: true,
-        visibilityState: "hidden",
-        hasFocus() { return false; },
-        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
-        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
-        getElementById: id => elements[id] || null,
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        createElement: (tag) => makeEl(tag),
-        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
-        addEventListener() {},
-      },
-      window: null,
-      fetch: (url) => {
-        const path = String(url);
-        if (path === "/api/session") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
-        }
-        if (path === "/api/harnesses") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "Agy", available: true }] })) });
-        }
-        if (path === "/api/sessions") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions })) });
-        }
-        if (path === "/api/logout") {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
-        }
-        if (path.indexOf("/api/sessions/s2") === 0) {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: otherSession, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
-        }
-        if (path.indexOf("/api/sessions/s1") === 0) {
-          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: autoSession, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null })) });
-        }
-        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
-      },
-      EventSource: function EventSource() {
-        this.listeners = {};
-        esInstances.push(this);
-        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
-        this.close = function () {};
-      },
-      matchMedia: () => ({ matches: false, addEventListener() {} }),
-    };
-    sandbox.Notification.permission = "denied";
-    sandbox.window = sandbox;
-    sandbox.globalThis = sandbox;
-    sandbox.window.localStorage = sandbox.localStorage;
-    sandbox.window.addEventListener = sandbox.addEventListener;
-    sandbox.window.matchMedia = sandbox.matchMedia;
-    sandbox.window.Notification = sandbox.Notification;
-    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
-    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
-    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
-
-    const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
-    function findByClass(root, cls) {
-      const hits = [];
-      const walk = (node) => {
-        if (!node) return;
-        const names = String(node.className || "").split(/\s+/);
-        if (names.indexOf(cls) >= 0) hits.push(node);
-        (node.children || []).forEach(walk);
-      };
-      walk(root);
-      return hits;
-    }
-    function emitSse(name, data) {
-      const es = esInstances[esInstances.length - 1];
-      assert(es, "sse missing");
-      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
-    }
-
-    (async () => {
-      await flush();
-      // D8 chat state after authenticated boot.
-      assert.strictEqual(elements["login-view"].hidden, true);
-      assert.strictEqual(elements["login-view"].getAttribute("aria-hidden"), "true");
-      assert.strictEqual(elements["login-view"].inert, true);
-      assert.strictEqual(elements["viewer-view"].hidden, false);
-      assert.notStrictEqual(elements["viewer-view"].getAttribute("aria-hidden"), "true");
-      assert.strictEqual(elements["viewer-view"].inert, false);
-
-      // D4 happy: auto session shows is-auto and loop count.
-      assert.strictEqual(elements["relay-project-badge"].classList.contains("is-auto"), true);
-      assert.ok(String(elements["relay-project-badge"].textContent).indexOf("· loop 2/3") >= 0);
-
-      // D4 boundary: pause removes is-auto.
-      emitSse("relay_state", { session_id: "s1", session: Object.assign({}, autoSession, { relay_paused: true, relay_pause_reason: "spin" }) });
-      await flush();
-      assert.strictEqual(elements["relay-project-badge"].classList.contains("is-auto"), false);
-      emitSse("relay_state", { session_id: "s1", session: autoSession });
-      await flush();
-
-      // D2 happy + XSS negative: non-empty gate_label overrides empty classification label.
-      const gateLabel = "Relay delivery failed: <img src=x> tmux pane missing";
-      const reason = "<script>alert(1)</script> tmux pane missing";
-      emitSse("relay_gate", {
-        session_id: "s1",
-        classification: { kind: "HANDS_DISCOVERY", gate_required: false, gate_label: "" },
-        gate_label: gateLabel,
-        reason: reason,
-      });
-      await flush();
-      assert.strictEqual(elements["relay-gate-badge"].hidden, false);
-      assert.strictEqual(elements["relay-gate-badge"].textContent, gateLabel);
-      assert.strictEqual(elements["relay-gate-badge"].innerHTMLWrites, 0);
-      assert.strictEqual(elements["relay-error"].hidden, false);
-      assert.strictEqual(elements["relay-error"].textContent, reason);
-      assert.strictEqual(elements["relay-error"].innerHTMLWrites, 0);
-      const announced = String(elements["bv-a11y-status"].textContent || "");
-      assert.ok(announced.indexOf(gateLabel) >= 0);
-      assert.ok(announced.indexOf(reason) >= 0);
-
-      // D3 happy delivery clears stale gate and error, then shows target and handoff id.
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        tmux_delivered: true,
-        tmux_target: "cogntive:agent",
-        handoff: { handoff_id: "hoff_abc123" },
-        inbox_relpath: "tasks/.relay/inbox/hoff_abc123.xml",
-      });
-      await flush();
-      assert.strictEqual(elements["relay-delivery-badge"].hidden, false);
-      assert.strictEqual(elements["relay-delivery-badge"].textContent, "Delivered · cogntive:agent (hoff_abc123)");
-      assert.strictEqual(elements["relay-delivery-badge"].title, "Delivered · cogntive:agent (hoff_abc123)");
-      assert.strictEqual(elements["relay-error"].hidden, true);
-      assert.strictEqual(elements["relay-gate-badge"].hidden, true);
-
-      // D3 session isolation: switching sessions clears the delivery badge.
-      const s2Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("Two") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "Two"));
-      assert.ok(s2Btn, "second session tab must render");
-      s2Btn.click();
-      await flush();
-      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
-      assert.strictEqual(elements["relay-delivery-badge"].textContent, "");
-
-      // Return to the auto session before the fallback case.
-      const s1Btn = findByClass(elements["session-tabs"], "session-tab-btn").find(btn => String(btn.textContent || "").indexOf("One") >= 0 || findByClass(btn, "session-tab-title").some(t => String(t.textContent || "") === "One"));
-      assert.ok(s1Btn, "first session tab must render");
-      s1Btn.click();
-      await flush();
-
-      // D3 fallback keeps the warning and shows the exported handoff id.
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        tmux_delivered: false,
-        tmux_warning: "pane busy",
-        handoff: { handoff_id: "hoff_abc123" },
-        inbox_relpath: "tasks/.relay/inbox/hoff_abc123.xml",
-      });
-      await flush();
-      assert.strictEqual(elements["relay-delivery-badge"].hidden, false);
-      assert.strictEqual(elements["relay-delivery-badge"].textContent, "Exported · hoff_abc123");
-      assert.strictEqual(elements["relay-error"].textContent, "pane busy");
-
-      // D8 logout restores the login tree and hides the workspace.
-      elements["btn-logout"].click();
-      await flush();
-      assert.strictEqual(elements["login-view"].hidden, false);
-      assert.notStrictEqual(elements["login-view"].getAttribute("aria-hidden"), "true");
-      assert.strictEqual(elements["login-view"].inert, false);
-      assert.strictEqual(elements["viewer-view"].hidden, true);
-      assert.strictEqual(elements["viewer-view"].getAttribute("aria-hidden"), "true");
-      assert.strictEqual(elements["viewer-view"].inert, true);
-
-      console.log("BRAIN_RELAY_FEEDBACK_OK");
-    })().catch(err => { console.error(err); process.exit(1); });
-    """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr + res.stdout
-    assert "BRAIN_RELAY_FEEDBACK_OK" in res.stdout, res.stderr + res.stdout
-
-
-def test_hands_working_lamp_lifecycle_and_show_login_cleanup() -> None:
-    """Hands Working lamp starts, hydrates, ignores foreign sessions, and clears on login."""
-    node = shutil.which("node")
-    assert node, "node required"
-    script = r"""
-    const fs = require("fs");
-    const vm = require("vm");
-    const assert = require("assert");
-
-    function makeEl(tag, id) {
-      const listeners = {};
-      const classes = new Set();
-      const attrs = {};
-      const el = {
-        tagName: String(tag || "div").toUpperCase(),
-        id: id || "",
-        hidden: false,
-        disabled: false,
-        checked: false,
-        inert: false,
-        value: "",
-        title: "",
-        textContent: "",
-        innerHTMLWrites: 0,
-        children: [],
-        dataset: {},
-        style: {},
-        className: "",
-        listeners,
-        classList: {
-          add: function () { for (var i = 0; i < arguments.length; i++) classes.add(arguments[i]); },
-          remove: function () { for (var i = 0; i < arguments.length; i++) classes.delete(arguments[i]); },
-          toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
-          contains: c => classes.has(c),
-        },
-        setAttribute(k, v) { attrs[k] = String(v); },
-        getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-        removeAttribute(k) { delete attrs[k]; },
-        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
-        removeEventListener() {},
-        appendChild(child) { el.children.push(child); child.parentNode = el; return child; },
-        replaceChildren(...nodes) { el.children = nodes; },
-        querySelector() { return null; },
-        querySelectorAll() { return []; },
-        closest() { return null; },
-        focus() {},
-        click() { (listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {} })); },
-        scrollHeight: 48,
-      };
-      Object.defineProperty(el, "innerHTML", {
-        get() { return ""; },
-        set() { el.innerHTMLWrites += 1; },
-      });
-      return el;
-    }
-
-    const elements = {};
-    [
-      "login-view","viewer-view","login-form","login-username","login-password","login-error",
-      "inbox-sidebar","sidebar-backdrop","btn-sidebar-toggle","active-chat-title","session-search",
-      "inbox-filters","session-controls","harness-select","btn-new-chat","btn-empty-new-chat",
-      "config-controls","toggle-thoughts","conn-badge","btn-theme-toggle","btn-logout","acp-meta-bar",
-      "btn-focus-mode","btn-fullscreen-toggle","focus-restore-bar","btn-exit-focus","btn-focus-fullscreen",
-      "session-tabs","feed-viewport","feed-loading","feed-error","feed-error-text","btn-retry-load",
-      "waiting-state","load-older-bar","btn-load-older","load-older-status","feed","jump-latest",
-      "composer-form","paste-chips","media-file-input","slash-menu","phrases-menu","chat-input",
-      "composer-size","btn-attach-media","btn-record-voice","btn-slash-cmds","btn-paste-clipboard",
-      "btn-quick-phrases","btn-send","btn-cancel","selection-comment-popover",
-      "btn-notify-settings","notify-popover","notify-permission-status","btn-notify-permission",
-      "toggle-notify-enabled","toggle-notify-unfocused","toggle-notify-sound","toggle-notify-preview",
-      "btn-notify-test","btn-relay-settings","relay-popover","relay-status-bar","relay-project-badge",
-      "relay-gate-badge","relay-delivery-badge","relay-working-badge","relay-working-text","relay-paused-badge","btn-relay-pause",
-      "relay-project-root","relay-mode-select","relay-driver-select","relay-tmux-session",
-      "relay-tmux-window","relay-hands-cli","relay-auto-spawn","relay-telegram-ping","relay-error",
-      "btn-relay-save","btn-relay-unbind","btn-relay-create-token","relay-token-output","bv-a11y-status",
-      "btn-install-app","btn-font-dec","btn-font-reset","btn-font-inc","btn-selection-comment",
-      "selection-comment-editor","selection-comment-location","selection-comment-quote",
-      "selection-comment-input","selection-comment-error","btn-selection-comment-save",
-      "btn-selection-comment-cancel","review-comments-tray","review-comments-count",
-      "btn-clear-review-comments","review-comments-list","voice-tray","voice-rec-dot","voice-status",
-      "voice-timer","voice-preview-audio","voice-meta","voice-clips-list","btn-voice-add",
-      "btn-voice-download","voice-count-badge","btn-voice-stop","btn-voice-cancel","btn-voice-delete",
-      "btn-voice-send"
-    ].forEach(id => { elements[id] = makeEl("div", id); });
-    elements["relay-delivery-badge"].hidden = true;
-    elements["relay-working-badge"].hidden = true;
-    elements["relay-gate-badge"].hidden = true;
-    elements["relay-error"].hidden = true;
-    elements["viewer-view"].hidden = true;
-
-    const intervals = [];
-    const esInstances = [];
-    const fetchUrls = [];
-    const session = {
-      session_id: "s1", harness: "agy", title: "One", updated_at: "2026-12-26T00:00:02Z",
-      config_options: [], meta: {}, pinned: false, archived: false,
-      project_root: "/tmp/proj", project_slug: "proj", relay_mode: "auto",
-      relay_paused: false, auto_hotfix_rounds: 0, hands_target: { driver: "inbox" }
-    };
-    const other = {
-      session_id: "s2", harness: "agy", title: "Two", updated_at: "2026-12-26T00:00:01Z",
-      config_options: [], meta: {}, pinned: false, archived: false,
-      project_root: "", project_slug: "", relay_mode: "manual", hands_target: {}
-    };
-    const activeHandoff = { handoff_id: "hoff_live01", status: "delivered", created_at: Date.now() - 65000, session_id: "s1" };
-    const sandbox = {
-      console, URL, URLSearchParams, Map, Set, Date, Promise, JSON, encodeURIComponent, TextEncoder,
-      AbortController: class { constructor() { this.signal = {}; } abort() {} },
-      setTimeout, clearTimeout,
-      setInterval: (fn) => { const id = intervals.length + 1; intervals.push({ id, fn, cleared: false }); return id; },
-      clearInterval: (id) => { intervals.forEach(item => { if (item.id === id) item.cleared = true; }); },
-      requestAnimationFrame: fn => { fn(); return 1; },
-      cancelAnimationFrame() {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      addEventListener() {},
-      navigator: { clipboard: { writeText: () => Promise.resolve() }, serviceWorker: { register: () => Promise.resolve({}) } },
-      Notification: function () {},
-      BrainViewerSegmenter: { segmentBrainOutput: (c) => [{ type: "markdown", raw: String(c || "") }] },
-      BrainViewerMarkdown: {
-        renderSafeMarkdown: (c) => String(c || ""),
-        sanitizeHtmlAllowlist: (h) => String(h || ""),
-        detectTextDirection: () => "ltr",
-      },
-      document: {
-        title: "Brain ACP Chat",
-        hidden: true,
-        visibilityState: "hidden",
-        hasFocus() { return false; },
-        documentElement: { style: { setProperty() {} }, classList: { add() {}, remove() {}, contains() { return false; } }, setAttribute() {} },
-        body: { appendChild() {}, classList: { add() {}, remove() {}, contains() { return false; } } },
-        getElementById: id => elements[id] || null,
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        createElement: (tag) => makeEl(tag),
-        createTextNode: (t) => ({ textContent: String(t), appendData() {} }),
-        addEventListener() {},
-      },
-      window: null,
-      fetch: (url) => {
-        const path = String(url);
-        fetchUrls.push(path);
-        const json = (body) => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) });
-        if (path === "/api/session") return json({ authenticated: true, username: "admin" });
-        if (path === "/api/harnesses") return json({ harnesses: [{ id: "agy", label: "Agy", available: true }] });
-        if (path === "/api/sessions") return json({ sessions: [session, other] });
-        if (path === "/api/logout") return json({});
-        if (path.indexOf("/api/sessions/s1/relay") === 0) return json({ session_id: "s1", active_handoff: activeHandoff });
-        if (path.indexOf("/api/sessions/s1") === 0) {
-          return json({ session: session, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null, active_handoff: activeHandoff });
-        }
-        if (path.indexOf("/api/sessions/s2") === 0) {
-          return json({ session: other, messages: [], commands: [], has_more: false, oldest_seq: null, total_messages: 0, in_flight: false, active_gate: null, active_handoff: null });
-        }
-        if (path.indexOf("/prompt") >= 0) return Promise.resolve({ ok: true, status: 202, text: () => Promise.resolve(JSON.stringify({ turn_id: "t1" })) });
-        return json({});
-      },
-      EventSource: function EventSource() {
-        this.listeners = {};
-        esInstances.push(this);
-        this.addEventListener = function (name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); };
-        this.close = function () {};
-      },
-      matchMedia: () => ({ matches: false, addEventListener() {} }),
-    };
-    sandbox.Notification.permission = "denied";
-    sandbox.window = sandbox;
-    sandbox.globalThis = sandbox;
-    sandbox.window.localStorage = sandbox.localStorage;
-    sandbox.window.addEventListener = sandbox.addEventListener;
-    sandbox.window.matchMedia = sandbox.matchMedia;
-    sandbox.window.Notification = sandbox.Notification;
-    sandbox.window.BrainViewerSegmenter = sandbox.BrainViewerSegmenter;
-    sandbox.window.BrainViewerMarkdown = sandbox.BrainViewerMarkdown;
-    vm.runInNewContext(fs.readFileSync("brain-viewer/static/viewer.js", "utf8"), sandbox);
-
-    const flush = async () => { for (let i = 0; i < 24; i++) await new Promise(r => setImmediate(r)); };
-    function emitSse(name, data) {
-      const es = esInstances[esInstances.length - 1];
-      assert(es, "sse missing");
-      (es.listeners[name] || []).forEach(fn => fn({ data: JSON.stringify(data) }));
-    }
-    function findByClass(root, cls) {
-      const hits = [];
-      const walk = (node) => {
-        if (!node) return;
-        const names = String(node.className || "").split(/\s+/);
-        if (names.indexOf(cls) >= 0) hits.push(node);
-        (node.children || []).forEach(walk);
-      };
-      walk(root);
-      return hits;
-    }
-
-    (async () => {
-      await flush();
-      const badge = elements["relay-working-badge"];
-      const text = elements["relay-working-text"];
-      assert.strictEqual(badge.hidden, false);
-      assert.strictEqual(badge.classList.contains("is-working"), true);
-      assert.ok(/\d{2}:\d{2}/.test(String(text.textContent || "")));
-      assert.strictEqual(text.innerHTMLWrites, 0);
-      // M1: session selection hydrates from GET /api/sessions/{id} and must not race a second /relay read.
-      assert.strictEqual(fetchUrls.some(path => path.indexOf("/relay") >= 0), false);
-      assert.match(String(text.textContent || ""), /01:0[4-7]/);
-      assert.strictEqual(String(badge.title || ""), String(text.textContent || ""));
-
-      const beforeForeign = String(text.textContent || "");
-      emitSse("relay_handoff", {
-        session_id: "s2",
-        handoff: { handoff_id: "hoff_foreign", status: "delivered", created_at: Date.now() },
-        tmux_delivered: true,
-      });
-      await flush();
-      assert.strictEqual(String(text.textContent || ""), beforeForeign);
-
-      // M3: foreign or missing ack session_id must not settle the active lamp.
-      emitSse("relay_handoff_acked", {
-        session_id: "s2",
-        handoff_id: "hoff_live01",
-        status: "acked",
-        error: "",
-        handoff: activeHandoff,
-      });
-      emitSse("relay_handoff_acked", {
-        handoff_id: "hoff_live01",
-        status: "acked",
-      });
-      await flush();
-      assert.strictEqual(badge.classList.contains("is-working"), true);
-      assert.strictEqual(String(text.textContent || ""), beforeForeign);
-
-      emitSse("relay_handoff_acked", {
-        session_id: "s1",
-        handoff_id: "hoff_live01",
-        status: "acked",
-        error: "",
-        spin_detected: false,
-        handoff: activeHandoff,
-      });
-      await flush();
-      assert.strictEqual(badge.classList.contains("is-acked"), true);
-      assert.strictEqual(String(text.textContent || ""), "Hands replied · hoff_live01");
-      assert.ok(intervals.some(item => item.cleared));
-
-      elements["chat-input"].value = "next prompt";
-      (elements["composer-form"].listeners.submit || []).forEach(fn => fn({ preventDefault() {} }));
-      await flush();
-      assert.strictEqual(badge.hidden, true);
-
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        handoff: { handoff_id: "hoff_live02", status: "exported", created_at: Date.now() },
-        tmux_delivered: false,
-      });
-      await flush();
-      assert.strictEqual(badge.hidden, false);
-      assert.strictEqual(badge.classList.contains("is-working"), true);
-
-      emitSse("relay_handoff_acked", {
-        session_id: "s1",
-        handoff_id: "hoff_live02",
-        status: "failed",
-        error: "pane refused",
-        spin_detected: false,
-        handoff: { handoff_id: "hoff_live02", status: "failed" },
-      });
-      await flush();
-      assert.strictEqual(badge.classList.contains("is-failed"), true);
-      assert.strictEqual(String(text.textContent || ""), "Hands failed · pane refused");
-
-      // M2: ISO-8601 created_at must keep a real elapsed clock, and invalid stamps stay 00:00.
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        handoff: {
-          handoff_id: "hoff_iso",
-          status: "delivered",
-          created_at: new Date(Date.now() - 65000).toISOString(),
-        },
-        tmux_delivered: true,
-      });
-      await flush();
-      assert.match(String(text.textContent || ""), /01:0[4-7]/);
-      assert.strictEqual(String(text.textContent || "").indexOf("NaN"), -1);
-
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        handoff: { handoff_id: "hoff_bad", status: "delivered", created_at: "not-a-time" },
-        tmux_delivered: true,
-      });
-      await flush();
-      assert.strictEqual(String(text.textContent || ""), "Hands working · 00:00");
-      assert.strictEqual(String(text.textContent || "").indexOf("NaN"), -1);
-
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        handoff: { handoff_id: "hoff_fallback", status: "inbox_fallback", error: "" },
-        tmux_warning: "unsafe pane",
-        tmux_delivered: false,
-      });
-      await flush();
-      assert.strictEqual(badge.classList.contains("is-failed"), true);
-      assert.ok(String(text.textContent || "").indexOf("unsafe pane") >= 0);
-      assert.ok(intervals.some(item => item.cleared));
-
-      const tabs = findByClass(elements["session-tabs"], "session-tab-btn");
-      assert.ok(tabs.length >= 1, "session tabs must render");
-      // Force a delivery badge, then switch sessions and confirm both badges clear.
-      elements["relay-delivery-badge"].hidden = false;
-      elements["relay-delivery-badge"].textContent = "Delivered · hoff_live02";
-      const otherBtn = tabs.find(btn => String(btn.textContent || "").indexOf("Two") >= 0) || tabs[tabs.length - 1];
-      otherBtn.click();
-      await flush();
-      assert.strictEqual(badge.hidden, true);
-      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
-
-      emitSse("relay_handoff", {
-        session_id: "s1",
-        handoff: { handoff_id: "hoff_back", status: "delivered", created_at: Date.now() },
-        tmux_delivered: true,
-        tmux_target: "cog:hands",
-      });
-      await flush();
-      elements["btn-logout"].click();
-      await flush();
-      assert.strictEqual(badge.hidden, true);
-      assert.strictEqual(elements["relay-delivery-badge"].hidden, true);
-      console.log("HANDS_WORKING_LAMP_OK");
-    })().catch(err => { console.error(err); process.exit(1); });
-    """
-    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr + res.stdout
-    assert "HANDS_WORKING_LAMP_OK" in res.stdout, res.stderr + res.stdout
-
-
 def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
     """Static assets use ?v=21 and the hidden login workspace stays out of the layout."""
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -8828,9 +7041,8 @@ def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
     assert "?v=20" not in index_html
     assert "?v=21" in sw_js
     assert "?v=20" not in sw_js
-    badge = index_html.split('id="relay-working-badge"', 1)[1].split(">", 1)[0]
-    assert 'role="status"' in badge
-    assert 'aria-live="polite"' in badge
+    assert 'id="relay-working-badge"' not in index_html
+    assert 'id="relay-status-bar"' not in index_html
     assert "[hidden]" in viewer_css
     assert "#viewer-view[hidden]" in viewer_css
     assert ".chat-workspace[hidden]" in viewer_css
@@ -8844,260 +7056,6 @@ def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
     assert "content: none !important" in icon_guard
     assert "display: none !important" in icon_guard
     assert "prefers-reduced-motion: reduce" in viewer_css
-    reduced = viewer_css.rsplit("prefers-reduced-motion: reduce", 1)[1]
-    assert ".relay-working-dot" in reduced
-    assert "animation: none" in reduced or "animation:none" in reduced
-
-
-def test_closure_provenance_allows_approval_after_blocked_closure_and_blocks_replays(
-    tmp_path: Path,
-) -> None:
-    """A blocked closure must not hide PO review, and authorized closure stays single-use."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from gate_classifier import classify_assistant_message
-    from relay import verify_export_provenance
-
-    closure_xml = (
-        "<hands_implementation_task>\n"
-        "custom_context_commit_and_clean_task tasks/completed/ closed\n"
-        "</hands_implementation_task>"
-    )
-    impl_xml = (
-        "<hands_implementation_task>\n"
-        "<execution_phase>wire</execution_phase>\n"
-        "</hands_implementation_task>"
-    )
-    hotfix_xml = (
-        "VERDICT: QA_REJECTED\n"
-        "<hands_implementation_task>\n"
-        "<execution_phase>hotfix</execution_phase>\n"
-        "</hands_implementation_task>"
-    )
-
-    def _export(client, sid, message_id):
-        return client.post(
-            f"/api/sessions/{sid}/relay/export",
-            json={"message_id": message_id},
-            headers={"X-Requested-With": "brain-viewer"},
-        )
-
-    project = _make_bound_project(tmp_path, "closure-b2")
-    app, _users, _conns, _procs, _mods = _make_test_app(tmp_path)
-    with TestClient(app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        created = client.post("/api/sessions", json={"harness": "agy", "title": "Closure"})
-        sid = created.json()["session"]["session_id"]
-        bound = client.patch(f"/api/sessions/{sid}", json={"project_root": str(project)})
-        assert bound.status_code == 200, bound.text
-        store = app.state.store
-
-        # Happy: Hands approval and a blocked closure do not consume the later Manager approval.
-        store.append_message(
-            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
-        )
-        store.append_message(sid, "user", "Approved for closure", sender="hands")
-        blocked = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        assert _export(client, sid, blocked["message_id"]).status_code == 409
-        store.append_message(sid, "user", "Approved for closure", sender="manager")
-        allowed = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        ok_close = _export(client, sid, allowed["message_id"])
-        assert ok_close.status_code == 200, ok_close.text
-
-        # Negative: replay after an authorized closure stays blocked, even with a second literal.
-        replay = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        assert _export(client, sid, replay["message_id"]).status_code == 409
-        store.append_message(sid, "user", "Approved for closure", sender="manager")
-        replay_after_literal = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        assert _export(client, sid, replay_after_literal["message_id"]).status_code == 409
-
-    # Boundary: repeated blocked closures still allow a later Close task.
-    boundary_root = tmp_path / "boundary"
-    boundary_root.mkdir()
-    boundary_project = _make_bound_project(boundary_root, "closure-boundary")
-    boundary_app, *_rest = _make_test_app(boundary_root)
-    with TestClient(boundary_app, base_url="http://127.0.0.1:8110") as client:
-        _login_cookie(client)
-        created = client.post("/api/sessions", json={"harness": "agy", "title": "Boundary"})
-        sid = created.json()["session"]["session_id"]
-        assert (
-            client.patch(
-                f"/api/sessions/{sid}", json={"project_root": str(boundary_project)}
-            ).status_code
-            == 200
-        )
-        store = boundary_app.state.store
-        store.append_message(
-            sid, "assistant", "PO_REVIEW_PENDING", sender="system", gate_state="HUMAN_GATE_PO_REVIEW"
-        )
-        for _ in range(2):
-            blocked = store.append_message(
-                sid,
-                "assistant",
-                closure_xml,
-                sender="system",
-                gate_state="HANDS_CLOSURE",
-                xml_count=1,
-            )
-            assert _export(client, sid, blocked["message_id"]).status_code == 409
-        store.append_message(sid, "user", "Close task", sender="manager")
-        allowed = store.append_message(
-            sid,
-            "assistant",
-            closure_xml,
-            sender="system",
-            gate_state="HANDS_CLOSURE",
-            xml_count=1,
-        )
-        assert _export(client, sid, allowed["message_id"]).status_code == 200
-
-    # Boundary: synthetic dicts may omit message_id on preceding rows.
-    classification = classify_assistant_message(closure_xml)
-    valid_msgs = [
-        {
-            "role": "assistant",
-            "content": "PO_REVIEW_PENDING",
-            "gate_state": "HUMAN_GATE_PO_REVIEW",
-        },
-        {"role": "user", "sender": "manager", "content": "Approved for closure"},
-        {
-            "message_id": "close-1",
-            "role": "assistant",
-            "content": closure_xml,
-            "gate_state": "HANDS_CLOSURE",
-        },
-    ]
-    ok, reason, approved_by = verify_export_provenance(classification, valid_msgs, "close-1")
-    assert ok is True
-    assert reason is None
-    assert approved_by is None
-    denied_msgs = [
-        {
-            "role": "assistant",
-            "content": "PO_REVIEW_PENDING",
-            "gate_state": "HUMAN_GATE_PO_REVIEW",
-        },
-        {
-            "message_id": "close-2",
-            "role": "assistant",
-            "content": closure_xml,
-            "gate_state": "HANDS_CLOSURE",
-        },
-    ]
-    denied_ok, denied_reason, _denied_by = verify_export_provenance(
-        classification, denied_msgs, "close-2"
-    )
-    assert denied_ok is False
-    assert "PO_REVIEW_PENDING" in (denied_reason or "")
-
-    # Negative: implementation, hotfix, and a self-approving closure each invalidate the old review.
-    negative_cases = (
-        ("impl", impl_xml, "HANDS_IMPLEMENTATION", True, "Approved for closure"),
-        ("hotfix", hotfix_xml, "HANDS_HOTFIX", True, "Approved for closure"),
-        (
-            "self",
-            "PO_REVIEW_PENDING\n" + closure_xml,
-            "HANDS_CLOSURE",
-            False,
-            "Close task",
-        ),
-    )
-    for name, content, gate_state, seed_po, literal in negative_cases:
-        case_root = tmp_path / name
-        case_root.mkdir()
-        case_project = _make_bound_project(case_root, f"closure-{name}")
-        case_app, *_ignored = _make_test_app(case_root)
-        with TestClient(case_app, base_url="http://127.0.0.1:8110") as client:
-            _login_cookie(client)
-            created = client.post("/api/sessions", json={"harness": "agy", "title": name})
-            sid = created.json()["session"]["session_id"]
-            assert (
-                client.patch(
-                    f"/api/sessions/{sid}", json={"project_root": str(case_project)}
-                ).status_code
-                == 200
-            )
-            store = case_app.state.store
-            if seed_po:
-                store.append_message(
-                    sid,
-                    "assistant",
-                    "PO_REVIEW_PENDING",
-                    sender="system",
-                    gate_state="HUMAN_GATE_PO_REVIEW",
-                )
-            store.append_message(
-                sid,
-                "assistant",
-                content,
-                sender="system",
-                gate_state=gate_state,
-                xml_count=1,
-            )
-            store.append_message(sid, "user", literal, sender="manager")
-            nxt = store.append_message(
-                sid,
-                "assistant",
-                closure_xml,
-                sender="system",
-                gate_state="HANDS_CLOSURE",
-                xml_count=1,
-            )
-            assert _export(client, sid, nxt["message_id"]).status_code == 409, name
-
-    # Concurrency: pure provenance checks stay deterministic across threads.
-    valid_classification = classify_assistant_message(closure_xml)
-    replay_msgs = valid_msgs + [
-        {
-            "message_id": "close-replay",
-            "role": "assistant",
-            "content": closure_xml,
-            "gate_state": "HANDS_CLOSURE",
-        }
-    ]
-
-    def _check(kind: str) -> bool:
-        if kind == "valid":
-            ok_flag, _reason, _by = verify_export_provenance(
-                valid_classification, valid_msgs, "close-1"
-            )
-            return ok_flag is True
-        ok_flag, _reason, _by = verify_export_provenance(
-            valid_classification, replay_msgs, "close-replay"
-        )
-        return ok_flag is False
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        outcomes = list(pool.map(_check, ["valid", "replay"] * 8))
-    assert outcomes == [True, True] * 8
 
 
 def test_acp_bridge_references_unified_system_prompt_only(tmp_path, monkeypatch):
@@ -9166,5 +7124,387 @@ def test_agy_brain_env_fails_closed_without_zero_tool_agent(tmp_path, monkeypatc
         encoding="utf-8",
     )
     assert isinstance(acp_bridge._agy_brain_env(empty_repo), dict)
+
+
+def test_brain_viewer_service_unit_and_docs_cover_all_third_party_imports() -> None:
+    """Fail if the user unit or operator docs omit a third-party launch dependency."""
+    import ast
+
+    viewer_files = sorted(VIEWER_DIR.glob("*.py"))
+    local_stems = {path.stem for path in viewer_files}
+    imported_roots: set[str] = set()
+    for path in viewer_files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported_roots.add(alias.name.split(".", 1)[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported_roots.add(node.module.split(".", 1)[0])
+
+    third_party = sorted(
+        name
+        for name in imported_roots
+        if name not in sys.stdlib_module_names and name not in local_stems
+    )
+    dist_map = {
+        "acp": "agent-client-protocol",
+        "httpx": "httpx",
+        "starlette": "starlette",
+        "uvicorn": "uvicorn",
+    }
+    unmapped = [name for name in third_party if name not in dist_map]
+    assert not unmapped, f"unmapped third-party imports: {unmapped}"
+    required = [dist_map[name] for name in third_party]
+
+    unit_text = (ROOT / "services" / "brain-viewer.service").read_text(encoding="utf-8")
+    docs_text = (ROOT / "docs" / "brain-viewer.md").read_text(encoding="utf-8")
+    exec_start = next(
+        line for line in unit_text.splitlines() if line.startswith("ExecStart=")
+    )
+    uv_run = next(line for line in docs_text.splitlines() if line.startswith("uv run "))
+    for pkg in required:
+        needle = f"--with '{pkg}"
+        assert needle in exec_start, f"{pkg} missing from unit ExecStart"
+        assert needle in uv_run, f"{pkg} missing from docs uv run command"
+
+    assert "TimeoutStopSec=10" in unit_text
+    server_text = (VIEWER_DIR / "server.py").read_text(encoding="utf-8")
+    assert "timeout_graceful_shutdown=5" in server_text
+    assert "2>/dev/null" not in docs_text
+
+
+def test_sse_events_exits_promptly_and_unsubscribes_on_shutdown_event(
+    tmp_path: Path,
+) -> None:
+    """Open SSE streams must finish within 1.5s after shutdown_event is set."""
+    _load_viewer_modules()
+    users_path = _write_users(tmp_path)
+    from server import create_app
+
+    app = create_app(db_path=tmp_path / "chat.sqlite", users_path=users_path)
+    assert isinstance(app.state.shutdown_event, asyncio.Event)
+
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8110"
+            ) as client:
+                login = await client.post(
+                    "/api/login",
+                    json={"username": "admin", "password": "secret-pass"},
+                )
+                assert login.status_code == 200, login.text
+
+                async def _consume() -> str:
+                    chunks: list[str] = []
+                    async with client.stream("GET", "/api/events") as response:
+                        assert response.status_code == 200, response.text
+                        async for piece in response.aiter_text():
+                            chunks.append(piece)
+                    return "".join(chunks)
+
+                # httpx ASGITransport buffers the body until the generator ends,
+                # so the initial frames cannot be read before shutdown is armed.
+                consume_task = asyncio.create_task(_consume())
+                deadline = asyncio.get_running_loop().time() + 1.0
+                while app.state.hub.subscriber_count() < 1:
+                    if consume_task.done():
+                        await consume_task
+                        raise AssertionError("SSE stream ended before subscribe")
+                    if asyncio.get_running_loop().time() > deadline:
+                        consume_task.cancel()
+                        raise AssertionError("SSE stream did not subscribe")
+                    await asyncio.sleep(0)
+                app.state.shutdown_event.set()
+                body = await asyncio.wait_for(consume_task, timeout=1.5)
+                assert "retry: 2000" in body
+                assert "event: ping" in body
+                assert app.state.hub.subscriber_count() == 0
+
+    asyncio.run(_run())
+
+
+def test_store_opens_legacy_pre_539_sqlite_db_without_errors(tmp_path: Path) -> None:
+    """Legacy pre-539 acp-chat.sqlite files with relay columns/tables must open and work cleanly."""
+    import sqlite3
+
+    _load_viewer_modules()
+    from store import ViewerStore
+
+    db_path = tmp_path / "legacy.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE chat_sessions (
+            session_id TEXT PRIMARY KEY,
+            harness TEXT NOT NULL,
+            title TEXT NOT NULL,
+            acp_session_id TEXT NOT NULL DEFAULT '',
+            config_options_json TEXT NOT NULL DEFAULT '[]',
+            selected_config_json TEXT NOT NULL DEFAULT '{}',
+            meta_json TEXT NOT NULL DEFAULT '{}',
+            pinned INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0,
+            project_root TEXT NOT NULL DEFAULT '',
+            project_slug TEXT NOT NULL DEFAULT '',
+            relay_mode TEXT NOT NULL DEFAULT 'manual',
+            hands_target_json TEXT NOT NULL DEFAULT '{}',
+            relay_paused INTEGER NOT NULL DEFAULT 0,
+            relay_pause_reason TEXT NOT NULL DEFAULT '',
+            auto_hotfix_rounds INTEGER NOT NULL DEFAULT 0,
+            last_diff_hashes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_chat_sessions_active_project_root
+            ON chat_sessions (project_root)
+            WHERE project_root != '' AND archived = 0;
+        CREATE TABLE chat_messages (
+            message_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            thoughts TEXT NOT NULL DEFAULT '',
+            pastes_json TEXT NOT NULL DEFAULT '[]',
+            sender TEXT NOT NULL DEFAULT 'user',
+            gate_state TEXT NOT NULL DEFAULT '',
+            xml_count INTEGER NOT NULL DEFAULT 0,
+            created_seq INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE sessions (
+            token_hash TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        CREATE TABLE api_tokens (
+            token_id TEXT PRIMARY KEY,
+            token_hash TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            scopes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE relay_turns (
+            turn_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE relay_handoffs (
+            handoff_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        INSERT INTO chat_sessions (
+            session_id, harness, title, project_root, project_slug, relay_mode, created_at, updated_at
+        ) VALUES (
+            'sess-legacy', 'opencode', 'Legacy Chat', '/tmp/proj', 'proj', 'auto',
+            '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
+        );
+        INSERT INTO chat_messages (
+            message_id, session_id, role, content, sender, gate_state, xml_count, created_seq, created_at
+        ) VALUES (
+            'msg-legacy', 'sess-legacy', 'assistant', 'hello legacy', 'brain', 'plan_approval', 1, 1,
+            '2026-12-01T00:00:01Z'
+        );
+        INSERT INTO api_tokens VALUES ('t1', 'h1', 'old', '["relay"]', '2026-12-01T00:00:00Z');
+        INSERT INTO relay_turns VALUES ('turn1', 'sess-legacy', 'done', '2026-12-01T00:00:00Z');
+        INSERT INTO relay_handoffs VALUES ('hnd1', 'sess-legacy', 'acked', '2026-12-01T00:00:00Z');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = ViewerStore(db_path)
+    check = sqlite3.connect(str(db_path))
+    index_names = {row[1] for row in check.execute("PRAGMA index_list(chat_sessions)")}
+    assert "idx_chat_sessions_active_project_root" not in index_names
+    assert check.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM relay_turns").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM relay_handoffs").fetchone()[0] == 1
+    check.close()
+    listed = store.list_chat_sessions()
+    assert len(listed) == 1
+    assert listed[0]["session_id"] == "sess-legacy"
+    for forbidden in ("project_root", "project_slug", "relay_mode", "relay_paused", "hands_target"):
+        assert forbidden not in listed[0], f"leaked legacy key {forbidden}"
+
+    created = store.create_chat_session("agy", title="Post-539 Chat")
+    created_two = store.create_chat_session("opencode", title="Second Post-539 Chat")
+    assert created["session_id"] != created_two["session_id"]
+    updated = store.update_chat_session(created["session_id"], title="Renamed Post-539")
+    assert updated and updated["title"] == "Renamed Post-539"
+
+    msg = store.append_message(created["session_id"], "user", "hi")
+    assert msg["content"] == "hi"
+    for forbidden in ("sender", "gate_state", "xml_count"):
+        assert forbidden not in msg, f"leaked legacy message key {forbidden}"
+
+    page = store.list_messages_page("sess-legacy", limit=20)
+    assert len(page["messages"]) == 1
+    assert page["messages"][0]["content"] == "hello legacy"
+    for forbidden in ("sender", "gate_state", "xml_count"):
+        assert forbidden not in page["messages"][0]
+
+    assert store.delete_chat_session(created["session_id"]) is True
+    store.close()
+
+
+def test_retired_relay_routes_return_404(tmp_path: Path) -> None:
+    """Retired relay, token, and project routes must all return HTTP 404 after authentication."""
+    _load_viewer_modules()
+    users_path = _write_users(tmp_path)
+    from server import create_app
+
+    app = create_app(db_path=tmp_path / "chat.sqlite", users_path=users_path)
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/login",
+            json={"username": "admin", "password": "secret-pass"},
+        )
+        assert login.status_code == 200, login.text
+        created = client.post(
+            "/api/sessions",
+            json={"harness": "opencode", "title": "Core Session"},
+            headers={"X-Requested-With": "brain-viewer"},
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["session"]["session_id"]
+
+        assert client.get("/api/tokens").status_code == 404
+        assert client.get("/api/projects").status_code == 404
+        assert client.get(f"/api/sessions/{sid}/relay").status_code == 404
+        assert (
+            client.post(
+                f"/api/sessions/{sid}/relay/export",
+                json={"message_id": "m1"},
+                headers={"X-Requested-With": "brain-viewer"},
+            ).status_code
+            == 404
+        )
+
+
+def test_store_unarchives_legacy_session_after_dropping_obsolete_unique_index(
+    tmp_path: Path,
+) -> None:
+    """Unarchiving a legacy session sharing project_root must succeed without dropping tables/rows."""
+    import sqlite3
+
+    _load_viewer_modules()
+    from store import ViewerStore
+
+    db_path = tmp_path / "legacy-index.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE chat_sessions (
+            session_id TEXT PRIMARY KEY,
+            harness TEXT NOT NULL,
+            title TEXT NOT NULL,
+            acp_session_id TEXT NOT NULL DEFAULT '',
+            config_options_json TEXT NOT NULL DEFAULT '[]',
+            selected_config_json TEXT NOT NULL DEFAULT '{}',
+            meta_json TEXT NOT NULL DEFAULT '{}',
+            pinned INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0,
+            project_root TEXT NOT NULL DEFAULT '',
+            project_slug TEXT NOT NULL DEFAULT '',
+            relay_mode TEXT NOT NULL DEFAULT 'manual',
+            hands_target_json TEXT NOT NULL DEFAULT '{}',
+            relay_paused INTEGER NOT NULL DEFAULT 0,
+            relay_pause_reason TEXT NOT NULL DEFAULT '',
+            auto_hotfix_rounds INTEGER NOT NULL DEFAULT 0,
+            last_diff_hashes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_chat_sessions_active_project_root
+            ON chat_sessions (project_root)
+            WHERE project_root != '' AND archived = 0;
+        CREATE UNIQUE INDEX idx_chat_sessions_active_project
+            ON chat_sessions (project_root)
+            WHERE project_root != '' AND archived = 0;
+        CREATE TABLE chat_messages (
+            message_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            thoughts TEXT NOT NULL DEFAULT '',
+            pastes_json TEXT NOT NULL DEFAULT '[]',
+            sender TEXT NOT NULL DEFAULT 'user',
+            gate_state TEXT NOT NULL DEFAULT '',
+            xml_count INTEGER NOT NULL DEFAULT 0,
+            created_seq INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE sessions (
+            token_hash TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        CREATE TABLE api_tokens (
+            token_id TEXT PRIMARY KEY,
+            token_hash TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
+            scopes_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE relay_turns (
+            turn_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE relay_handoffs (
+            handoff_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        INSERT INTO chat_sessions (
+            session_id, harness, title, archived, project_root, project_slug, relay_mode, created_at, updated_at
+        ) VALUES (
+            'sess-legacy', 'opencode', 'Active Legacy', 0, '/tmp/proj', 'proj', 'manual',
+            '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
+        );
+        INSERT INTO chat_sessions (
+            session_id, harness, title, archived, project_root, project_slug, relay_mode, created_at, updated_at
+        ) VALUES (
+            'sess-legacy-archived', 'opencode', 'Archived Legacy', 1, '/tmp/proj', 'proj', 'manual',
+            '2026-12-01T00:01:00Z', '2026-12-01T00:01:00Z'
+        );
+        INSERT INTO api_tokens VALUES ('t1', 'h1', 'old', '["relay"]', '2026-12-01T00:00:00Z');
+        INSERT INTO relay_turns VALUES ('turn1', 'sess-legacy', 'done', '2026-12-01T00:00:00Z');
+        INSERT INTO relay_handoffs VALUES ('hnd1', 'sess-legacy', 'acked', '2026-12-01T00:00:00Z');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = ViewerStore(db_path)
+    check = sqlite3.connect(str(db_path))
+    index_names = {row[1] for row in check.execute("PRAGMA index_list(chat_sessions)")}
+    assert "idx_chat_sessions_active_project_root" not in index_names
+    assert "idx_chat_sessions_active_project" not in index_names
+    check.close()
+    updated = store.update_chat_session("sess-legacy-archived", archived=False)
+    assert updated is not None
+    assert updated["archived"] is False
+
+    check = sqlite3.connect(str(db_path))
+    assert check.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0] == 2
+    assert check.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM relay_turns").fetchone()[0] == 1
+    assert check.execute("SELECT COUNT(*) FROM relay_handoffs").fetchone()[0] == 1
+    check.close()
+    store.close()
+
 
 

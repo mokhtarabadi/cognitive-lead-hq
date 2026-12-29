@@ -240,3 +240,10 @@
 - **Decision:** Omit `--dangerously-skip-permissions` from interactive `agy()` by default so `settings.json` allow/ask/deny rules remain enforced; allow explicit per-session opt-in only via `AGY_SKIP_PERMISSIONS=1` (never inherited by `agy acp` or `agy-brain`); add `login`, `logout`, and `usage` to the passthrough case arm; and guard both invariants in `scripts/smoke_test_setup.py` via `repo.shell_aliases_agy_zac`.
 - **Consequences:** Interactive `agy` and `agy-hands` match `scripts/acp-hands.sh` ZAC safety by default, and regressions fail `smoke_test_setup.py` offline. Users who explicitly need bypass mode must set `AGY_SKIP_PERMISSIONS=1`.
 - **Rollback:** Restore the prior `agy()` wrapper in `scripts/shell-aliases.sh`, re-sync `~/.config/opencode/scripts/shell-aliases.sh`, and remove `repo.shell_aliases_agy_zac` from `scripts/smoke_test_setup.py`.
+
+## [2026-12-29] ADR-034: Replace `check_relay_hygiene` with `check_retired_relay_absent` and Repoint Smoke Pytest Runner
+
+- **Context:** With `mcp-brain-bridge`, `.opencode/cognitive-mode.json`, and `services/mcp-brain.service` retired, `scripts/smoke_test_setup.py` could no longer expect port `8105`, relay token files, or `mcp-brain-bridge/.venv/bin/python`.
+- **Decision:** Remove `"mcp-brain"` from `SYSTEMD_UNITS` and `8105` from `LOOPBACK_PORTS`; remove `repo.cognitive_mode`, `unit.mcp-brain.working_dir`, and `check_relay_hygiene`; add `check_retired_relay_absent` to fail closed if retired repo or host relay artifacts reappear; repoint `--with-pytest` runner to `mcp-context-server/.venv/bin/python` (falling back to `sys.executable`); and drop `brain` from all generator banners in `scripts/build_antigravity_plugin.py`.
+- **Consequences:** Offline and live setup smoke checks enforce the 7-MCP single-workflow topology and catch lingering retired host artifacts.
+- **Rollback:** Restore `check_relay_hygiene`, port `8105`, and `mcp-brain-bridge` entries from git history.

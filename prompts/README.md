@@ -149,7 +149,7 @@ true source of truth) and the generated file are in sync.
 
 ## Current Prompt Contract (`v10.0.2`)
 
-Shipped `<system_version>` is `10.0.2`. One `system-prompt.md` serves Manual Courier and Brain ACP Chat Relay. Grounded Phase 1.5 brainstorming emits the winning option's Step 3 Markdown Blueprint in the same turn, then pauses once at Step 4. If codebase context is absent, the Brain still halts for Discovery first. Self-improvement scans may also read `tasks/.sessions/friction-sensors.jsonl` and call `build_retrospective_digest` after an explicit retrospective trigger.
+Shipped `<system_version>` is `10.0.2`. One `system-prompt.md` serves the single Brain ACP Chat / external chat workflow. Grounded Phase 1.5 brainstorming emits the winning option's Step 3 Markdown Blueprint in the same turn, then pauses once at Step 4. If codebase context is absent, the Brain still halts for Discovery first. Self-improvement scans may also read `tasks/.sessions/friction-sensors.jsonl` and call `build_retrospective_digest` after an explicit retrospective trigger.
 
 Step 0.7 voice-to-text normalization strips fillers, hesitations, and false starts, resolves mid-sentence backtracking, and restores canonical English technical tokens in backticks before translation. Non-English, mixed-language, and voice-dictated input stays always-English and loads `prompt-refactor`, except standalone English approval literals.
 

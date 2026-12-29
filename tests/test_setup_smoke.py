@@ -92,74 +92,46 @@ def test_check_harnesses_returns_failures_on_missing_or_corrupt_files(tmp_path):
     assert any(not r.ok and r.name == "harness.opencode.v2_schema" for r in results)
 
 
-def test_check_relay_hygiene_negative_and_boundary_cases(tmp_path):
-    """Cover missing token, symlinks (regular & dangling), bad perms, comments, and conflicts."""
-    import os
-
+def test_check_retired_relay_absent_detects_leftovers(tmp_path):
+    """Verify retired relay artifacts fail closed for repo and host without duplicate check names."""
     mod = _load_smoke_module()
     repo = tmp_path / "repo"
-    (repo / ".opencode").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text(
-        '{"mode":"relay"}', encoding="utf-8"
-    )
     home = tmp_path / "home"
-    tok_dir = home / ".config" / "opencode"
-    tok_dir.mkdir(parents=True)
-    tok = tok_dir / "brain-viewer-relay.token"
+    repo.mkdir()
+    home.mkdir()
+    assert all(r.ok for r in mod.check_retired_relay_absent(repo, home=home))
 
-    # Missing token.
-    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
-    assert not res["relay.token"].ok
+    # Repo targets.
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text("{}", encoding="utf-8")
+    (repo / "mcp-brain-bridge").mkdir()
+    (repo / "services").mkdir()
+    (repo / "services" / "mcp-brain.service").write_text("", encoding="utf-8")
+    res = {r.name: r for r in mod.check_retired_relay_absent(repo, home=home)}
+    assert not res["repo.absent.cognitive_mode_json"].ok
+    assert not res["repo.absent.mcp_brain_bridge"].ok
+    assert not res["repo.absent.mcp_brain_service"].ok
 
-    # Dangling symlink.
-    tok.symlink_to(tmp_path / "does-not-exist")
-    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
-    assert not res["relay.token"].ok and "symlink" in res["relay.token"].detail
-    tok.unlink()
-
-    # Regular symlink.
-    real_tok = tmp_path / "real.token"
-    real_tok.write_text("secret", encoding="utf-8")
-    os.chmod(real_tok, 0o600)
-    tok.symlink_to(real_tok)
-    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
-    assert not res["relay.token"].ok and "symlink" in res["relay.token"].detail
-    tok.unlink()
-
-    # Bad mode 0o644 fails; 0o600 passes.
-    tok.write_text("secret", encoding="utf-8")
-    os.chmod(tok, 0o644)
-    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
-        "relay.token"
-    ].ok
-    os.chmod(tok, 0o600)
-    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
-        "relay.token"
-    ].ok
-
-    # Override conflict checks: commented passes, active manual/automatic fail.
-    ov_dir = home / ".config" / "systemd" / "user" / "mcp-brain.service.d"
-    ov_dir.mkdir(parents=True)
-    ov = ov_dir / "override.conf"
-    ov.write_text(
-        '[Service]\n# Environment="COGNITIVE_MODE=manual"\n', encoding="utf-8"
+    # Host-only mode must detect host leftovers and emit zero repo.absent.* entries.
+    (home / ".config" / "opencode" / "mcp-brain-bridge").mkdir(parents=True)
+    (home / ".config" / "opencode" / "brain-viewer-relay.token").write_text("x", encoding="utf-8")
+    (home / ".config" / "systemd" / "user").mkdir(parents=True)
+    (home / ".config" / "systemd" / "user" / "mcp-brain.service").write_text("", encoding="utf-8")
+    host_only = mod.check_retired_relay_absent(
+        repo, home=home, include_repo=False, include_host=True
     )
-    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
-        "relay.override_conflict"
-    ].ok
-    for val in ("manual", "automatic"):
-        ov.write_text(
-            f'[Service]\nEnvironment="COGNITIVE_MODE={val}"\n', encoding="utf-8"
-        )
-        assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
-            "relay.override_conflict"
-        ].ok
+    host_map = {r.name: r for r in host_only}
+    assert not any(name.startswith("repo.absent.") for name in host_map)
+    assert not host_map["host.absent.mcp_brain_bridge"].ok
+    assert not host_map["host.absent.relay_token"].ok
+    assert not host_map["host.absent.mcp_brain_service"].ok
 
-    # Corrupt cognitive-mode.json fails cleanly.
-    (repo / ".opencode" / "cognitive-mode.json").write_text("{bad", encoding="utf-8")
-    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
-        "relay.override_conflict"
-    ].ok
+    combined = mod.check_repo_configs(repo) + mod.check_retired_relay_absent(
+        repo, home=home, include_repo=False, include_host=True
+    )
+    names = [r.name for r in combined]
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    assert not dupes, f"duplicate smoke check names: {dupes}"
 
 
 def test_check_loopback_ports_reachable_and_unreachable():
@@ -390,36 +362,30 @@ def test_check_repo_configs_requires_cursor_identity_guard_invoked_in_cursor_arm
     assert good["repo.acp_hands_cursor_identity"].ok
 
 
-def test_check_repo_configs_rejects_automatic_and_grok_agent_flag(tmp_path):
+def test_check_repo_configs_rejects_grok_agent_flag(tmp_path):
     mod = _load_smoke_module()
     repo = tmp_path / "repo"
-    (repo / ".opencode").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text(
-        '{"mode":"automatic"}', encoding="utf-8"
-    )
     (repo / "scripts").mkdir(parents=True)
     (repo / "scripts" / "acp-hands.sh").write_text(
         "grok)\n\tchild_cmd=(grok --agent cognitive-executor agent stdio)\n\t;;\n",
         encoding="utf-8",
     )
     results = {r.name: r for r in mod.check_repo_configs(repo)}
-    assert not results["repo.cognitive_mode"].ok
     assert not results["repo.acp_hands_grok"].ok
 
 
-def test_check_service_units_rejects_nvm_pin_non_loopback_and_missing_wd(tmp_path):
+def test_check_service_units_rejects_nvm_pin_and_non_loopback(tmp_path):
     mod = _load_smoke_module()
     sdir = tmp_path / "services"
     (sdir / "launchd").mkdir(parents=True)
     (sdir / "windows").mkdir(parents=True)
-    (sdir / "mcp-brain.service").write_text(
+    (sdir / "mcp-lint.service").write_text(
         "[Service]\nEnvironment=PATH=%h/.nvm/versions/node/v26.0.0/bin\nExecStart=srv --host 0.0.0.0\n",
         encoding="utf-8",
     )
     results = {r.name: r for r in mod.check_service_units(tmp_path)}
-    assert not results["unit.mcp-brain.service.no_nvm_pin"].ok
-    assert not results["unit.mcp-brain.service.loopback"].ok
-    assert not results["unit.mcp-brain.working_dir"].ok
+    assert not results["unit.mcp-lint.service.no_nvm_pin"].ok
+    assert not results["unit.mcp-lint.service.loopback"].ok
 
 
 def test_check_brain_viewer_unit_path_pass_and_missing():
@@ -660,13 +626,13 @@ def test_opencode_plugin_manifest_and_config_parity():
         == repo_cfg["permission"]["external_directory"]
     )
     servers = tpl_cfg["mcp"]["servers"]
-    assert len(servers) == 8
+    assert len(servers) == 7
+    assert "brain" not in servers
     assert all(srv.get("codemode") is True for srv in servers.values())
-    assert servers["brain"]["timeout"]["execution"] == 1800000
 
 
-def test_llm_txt_opencode_permissions_and_brain_timeout_parity():
-    """LLM.txt section 7 opencode.json block and section 10 checklist must match template permissions and timeouts."""
+def test_llm_txt_opencode_permissions_parity():
+    """LLM.txt section 7 opencode.json block must match template permissions and 7 MCP servers."""
     llm_text = (REPO / "LLM.txt").read_text(encoding="utf-8")
     block_match = re.search(
         r"(?ms)^## 7\. Configure Global opencode\.json.*?```json\s*(\{.*?\})\s*```",
@@ -684,11 +650,9 @@ def test_llm_txt_opencode_permissions_and_brain_timeout_parity():
         == repo_cfg["permission"]["external_directory"]
     )
     servers = llm_cfg["mcp"]["servers"]
-    assert len(servers) == 8
+    assert len(servers) == 7
+    assert "brain" not in servers
     assert all(srv.get("codemode") is True for srv in servers.values())
-    assert servers["brain"]["timeout"]["execution"] == 1800000
-    assert "8105 brain execution 1800000" in llm_text
-    assert "8105 brain execution 1500000" not in llm_text
 
 
 def test_check_repo_configs_validates_grok_shell_alias_no_agent_and_passthrough(tmp_path):

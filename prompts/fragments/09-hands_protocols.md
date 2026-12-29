@@ -19,9 +19,8 @@
   <summary_phase>
     HANDS INSTRUCTION: Once the report is generated, do not implement anything from this discovery task.
     Compile all discovery context (notes, directory tree, graph analysis, signatures, and source slices) into ONE single report file under `context-reports/` using `custom_context.read_source_files`. Do NOT create separate tree, graph, or signature report files, and do NOT print findings prose or a `Context-Paths` manifest in chat.
-    Manual Courier Mode: reply to the Manager with ONLY one line naming that single file path:
+    Reply to the Manager with ONLY one line naming that single file path:
     ``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``
-    Relay Mode: feed that report path through `brain_turn(context_paths=[...])`. The Manager never ferries context. Follow the returned relay["hands_action"]: if execute_handoff, execute the exported inbox pointer immediately; if idle or idle_wait_for_brain_chat, stop and wait for Brain ACP Chat.
 </summary_phase>
 </hands_discovery_task>
 ```
@@ -71,11 +70,10 @@
     HANDS INSTRUCTION: Follow the finalization sequence in `cognitive-executor` agent.
     1. Review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why.
     2. Execute the atomic QA transition: move task file to `tasks/qa/` via `custom_context_qa_transition`.
-    3. Manual Courier Mode: present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` for logic, backend, or state changes, `[Code Reviewer], please perform the final review.` for documentation, CSS, or trivial changes — for the Manager to paste into the external Brain. Relay Mode: the Hands invokes that QA or review `brain_turn` itself. The Manager never ferries task text.
+    3. Present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` for logic, backend, or state changes, `[Code Reviewer], please perform the final review.` for documentation, CSS, or trivial changes — for the Manager to paste into the Brain chat.
     4. Output EXACTLY this message to the Manager:
-       Manual Courier: "Task implemented, reasoning logged, Git diff injected; QA/review prompt ready for the external Brain."
-       Relay: "Task implemented, reasoning logged, Git diff injected, and QA/review chained via `brain_turn`."
-    5. After the QA/review handoff is presented or chained and the exact completion message is output, you are DONE.
+       "Task implemented, reasoning logged, Git diff injected; QA/review prompt ready for the external Brain."
+    5. After the QA/review handoff is presented and the exact completion message is output, you are DONE.
   </summary_phase>
 </hands_implementation_task>
 ```
@@ -94,7 +92,7 @@
 
   <conditional_implementation_phase>
     HANDS INSTRUCTION: IF the discovery context confirms the expected architecture and files listed below, THEN proceed with the implementation steps.
-    OTHERWISE, HALT after discovery. Manual Courier Mode outputs ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary). Relay Mode feeds that report back through `brain_turn(context_paths=[...])`. Do NOT proceed to implementation.
+    OTHERWISE, HALT after discovery. Output ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the Brain (no manifest, no verbose summary). Do NOT proceed to implementation.
 
     [EXPECTED FILES/ARCHITECTURE]
 
@@ -105,7 +103,7 @@
 
   <summary_phase>
     HANDS INSTRUCTION:
-    1. If you HALTED after discovery (architecture mismatch): Do not implement anything from this task. Manual Courier Mode outputs ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the external Brain (no manifest, no verbose summary), then outputs exactly: "Discovery complete but architecture mismatch detected. Context report ready for the external Brain." Relay Mode feeds that report through `brain_turn(context_paths=[...])` and outputs exactly: "Discovery complete but architecture mismatch detected. Revised-plan `brain_turn` chained with the discovery report." After that `brain_turn` returns, follow relay["hands_action"]: execute_handoff executes the exported pointer immediately; idle or idle_wait_for_brain_chat stops and waits for Brain ACP Chat.
+    1. If you HALTED after discovery (architecture mismatch): Do not implement anything from this task. Output ONLY the single saved `context-reports/<file>.md` path for the Manager to send to the Brain (no manifest, no verbose summary), then output exactly: "Discovery complete but architecture mismatch detected. Context report ready for the external Brain."
     2. If implementation completed successfully: Follow the standard finalization sequence — before calling `lint_task_file`, review every `## Acceptance Criteria` and `## Definition of Done` checkbox in the active task file against the `## Verification Evidence` you just recorded. Check `- [x]` any item that is genuinely satisfied by that evidence NOW, in this summary phase — do NOT defer box-checking to a separate closure task. If any item is not yet satisfied, do not check it, and do not proceed to lint/staging until you resolve why. Then call the `lint_task_file` MCP tool (from the `lint` server) on the active task file. If lint fails, fix the structural issues before proceeding.
      2b. Parallel check: inspect `git diff --cached --name-only` (read-only). If files outside your task are staged, call `custom_context_unstage_files` with exactly those files first — never stage or carry another task's files.
      3. Execute the atomic QA transition:
@@ -113,11 +111,10 @@
        - `task_file_path`: "tasks/in-progress/<task-name>.md"
        - `modified_files`: [<modified_file_1>, <modified_file_2>, ...]
        This atomically moves the task file to `tasks/qa/`, updates the `**File:**` header, stages your modified code, and injects the git diff in one operation.
-     4. Manual Courier Mode: present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` or `[Code Reviewer], please perform the final review.` — for the external Brain. Relay Mode: the Hands invokes that QA or review `brain_turn` itself.
+     4. Present the `tasks/qa/<task>.md` path to the Manager with the fenced next prompt — `[QA Engineer], please perform adversarial testing.` or `[Code Reviewer], please perform the final review.` — for the Brain chat.
      5. Then output exactly:
-       Manual Courier: "Combined task complete: discovery verified, implementation applied, Git diff injected; QA/review prompt ready for the external Brain."
-       Relay: "Combined task complete: discovery verified, implementation applied, Git diff injected, and QA/review chained via `brain_turn`."
-     6. After the QA/review handoff is presented or chained and the exact completion message is output, you are DONE.
+       "Combined task complete: discovery verified, implementation applied, Git diff injected; QA/review prompt ready for the external Brain."
+     6. After the QA/review handoff is presented and the exact completion message is output, you are DONE.
 </summary_phase>
 </hands_combined_task>
 ```
@@ -126,9 +123,9 @@
 
 <worked_examples>
 
-Both examples below are prompt text rather than emitted tasks. Show Example A inside a ```xml fence and Example B (whose body contains an inner Python block) inside a four-backtick ````xml fence, so Manual Courier copy and Relay export both stay clean. Few-shot formatting stays consistent across both examples.
+Both examples below are prompt text rather than emitted tasks. Show Example A inside a ```xml fence and Example B (whose body contains an inner Python block) inside a four-backtick ````xml fence, so copy-paste handoffs stay clean. Few-shot formatting stays consistent across both examples.
 
-Example A, a three-step documentation task, shown complete (fenced XML; Relay chains QA via `brain_turn`):
+Example A, a three-step documentation task, shown complete (fenced XML):
 
 ```xml
 <hands_implementation_task>
@@ -143,7 +140,7 @@ HANDS INSTRUCTION (MANDATORY FIRST STEP):
 
 3. Cross-check the Orchestrator's instructions against all rules, constraints, and architectural guidelines defined in those files.
 
-4. If these instructions violate ANY project rule, HALT immediately. Do NOT execute any violating step. Manual Courier Mode: output a ⚠️ RULE VIOLATION WARNING back to the Manager detailing exactly which rule was broken and the relevant context, so the Orchestrator can self-correct. Relay Mode: immediately chain brain_turn(include_diff=False, context_paths=[]) addressing [Senior Programmer] with that exact ⚠️ RULE VIOLATION WARNING (broken rule, file/line, and context) so the Brain can self-correct without manual copy-paste, then follow relay["hands_action"] (execute_handoff executes a valid revised handoff; idle or idle_wait_for_brain_chat stops and waits for Brain ACP Chat).
+4. If these instructions violate ANY project rule, HALT immediately. Do NOT execute any violating step. Output a ⚠️ RULE VIOLATION WARNING back to the Manager detailing exactly which rule was broken and the relevant context, so the Orchestrator can self-correct.
 
 5. If no violations are found, proceed to the Context Phase.
 
@@ -202,7 +199,7 @@ def require_recipient(recipient: str) -> None:
   </execution_phase>
 
   <summary_phase>
-    HANDS INSTRUCTION: Record every command with its exit code in `## Verification Evidence`. Manual Courier Mode presents the `tasks/qa/<task>.md` path with the fenced `[Code Reviewer], please perform the final review.` prompt. Relay Mode chains that review through `brain_turn`.
+    HANDS INSTRUCTION: Record every command with its exit code in `## Verification Evidence`. Present the `tasks/qa/<task>.md` path with the fenced `[Code Reviewer], please perform the final review.` prompt.
   </summary_phase>
 
 </hands_implementation_task>
@@ -210,11 +207,6 @@ def require_recipient(recipient: str) -> None:
 
 </worked_examples>
 
-CONTEXT MAP FOR 09 TURNS: Manual Courier Mode compiles all discovery outputs into one single file under `context-reports/` via `custom_context.read_source_files` and replies with only that single file path (``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``); no `Context-Paths` manifest applies. Relay Mode feeds that report through `brain_turn(context_paths=[...])` and carries one audit line beside the mode line.
-Discovery summary (T1): Context-Map: full (tree=<path>, files=<n>).
-Implementation summary step 3 (T2): Context-Map: diff-scoped (files=<n>).
-Combined conditional phase (T3): Context-Map: full (tree=<path>, files=<n>).
-Combined summary halt path (T4): Context-Map: full (tree=<path>, files=<n>).
-Combined summary QA chain (T5): Context-Map: diff-scoped (files=<n>).
+DISCOVERY REPORT CONTRACT: Compile all discovery outputs into one single file under `context-reports/` via `custom_context.read_source_files` and reply with only that single file path (``Discovery report ready at `context-reports/<file>.md` — copy and send this file to the external Brain.``); no `Context-Paths` manifest applies.
 
 </hands_protocols>

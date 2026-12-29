@@ -435,3 +435,12 @@ Consequences: Generated harness executor copies inherit the chaining rule after 
 Rollback: Revert the inbox-pointer sentences and the chaining rule, then rebuild harness bundles.
 
 <!-- provenance: tasks/in-progress/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md -->
+
+## Retire Relay Mode and dual-mode prose in favor of one direct workflow
+
+Date: 2026-12-29
+Status: accepted
+Context: Maintaining both Relay Mode (`brain_turn`, `relay_v2`, `.opencode/cognitive-mode.json`, `inbox` pointers) and Manual Courier Mode added redundant prose and conflicting instructions across `agents/cognitive-executor.md`, `agents/cognitive-discovery.md`, `AGENTS.md`, and all generated harness copies.
+Decision: Remove all Relay Mode, `brain_turn`, `COGNITIVE_MODE`, `cognitive-mode.json`, `relay["hands_action"]`, and `Manual Courier Mode` branching. Document one direct workflow: Brain produces fenced XML in Brain ACP Chat (or any chat), Manager approves plans (`Approved`) and closures (`Approved for closure` / `Close task`, pasted above closure XML in the Hands chat) and relays saved `context-reports/*.md` / `tasks/qa/*.md` paths. Update MCP server count from `8` to `7`.
+Consequences: Regenerated `system-prompt.md` and all 8 harness bundles carry one unambiguous contract with zero dead relay tooling references.
+Rollback: Revert the single-mode simplification commit and rebuild prompt and harnesses.

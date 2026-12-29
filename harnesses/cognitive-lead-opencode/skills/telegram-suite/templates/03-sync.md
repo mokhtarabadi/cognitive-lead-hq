@@ -250,7 +250,7 @@ Once all approved tasks are generated, edit `telegram-sync.json` with native fil
 
 ### Phase 5: Return Control
 
-For each generated task, invoke `brain_turn` directly under the active session thread with that task ID and task-file context. Do not ask the Manager to copy, paste, or relay task contents. Keep each task under the normal plan and approval gates. After the Brain turns return, report that the task files are ready for Orchestrator review.
+For each generated task, report the saved `tasks/backlog/<file>.md` path to the Manager for Brain review and planning. Keep each task under the normal plan and approval gates.
 
 ## Data Integrity Guarantees
 

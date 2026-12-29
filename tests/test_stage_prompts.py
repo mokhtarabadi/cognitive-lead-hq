@@ -1,11 +1,9 @@
 # Sibling Docs: tests/README.md | Decisions: tests/DECISIONS.md
-"""Unified-prompt freshness and preflight stage-gate tests.
+"""Unified-prompt freshness and stage-literal tests.
 
-The bridge no longer loads stage artifacts. This file keeps the contracts
+The bridge and preflight gate are retired. This file keeps the contracts
 that the unified prompt still depends on:
 
-* the preflight stage gate (``brainstorm``, ``sprint``, and ``planner``
-  admitted, typos still loud);
 * prompt-surface stage literals;
 * assembler ``--check`` freshness for the single ``system-prompt.md``.
 """
@@ -18,14 +16,11 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-BRIDGE_DIR = REPO / "mcp-brain-bridge"
-sys.path.insert(0, str(BRIDGE_DIR))
 sys.path.insert(0, str(REPO / "scripts" / "prompt-build"))
 
 import assemble_system_prompt
-import preflight
 
-#: Contract stage set admitted by preflight. Stage artifacts are retired.
+#: Contract stage set permitted in stage="..." literals.
 CONTRACT_STAGES = (
     "plan",
     "implement",
@@ -73,37 +68,6 @@ def _run_assembler(args, cwd=REPO):
     )
 
 
-def test_preflight_stage_gate_admits_brainstorm_and_rejects_unknown(tmp_path):
-    """``brainstorm`` joins the gate; an unknown stage string is still a
-    loud rejection.
-    """
-    assert "brainstorm" in preflight.ALLOWED_STAGES
-    assert set(preflight.ALLOWED_STAGES) == set(CONTRACT_STAGES)
-    proj = tmp_path / "proj"
-    (proj / "tasks").mkdir(parents=True)
-    req = preflight.validate_request(
-        task_id="1", project_root=str(proj), stage="brainstorm"
-    )
-    assert req.stage == "brainstorm"
-    with pytest.raises(preflight.PreflightError, match="stage"):
-        preflight.validate_request(task_id="1", project_root=str(proj), stage="bogus")
-
-
-def test_preflight_stage_gate_admits_sprint_and_planner(tmp_path):
-    """sprint and planner pass the request preflight like other real stages."""
-    assert "sprint" in preflight.ALLOWED_STAGES
-    assert "planner" in preflight.ALLOWED_STAGES
-    for stage in ("sprint", "planner"):
-        proj = tmp_path / "proj"
-        (proj / "tasks").mkdir(parents=True, exist_ok=True)
-        req = preflight.validate_request(
-            task_id="1", project_root=str(proj), stage=stage
-        )
-        assert req.stage == stage
-    with pytest.raises(preflight.PreflightError, match="stage"):
-        preflight.validate_request(task_id="1", project_root=str(proj), stage="bogus")
-
-
 def test_no_invalid_stage_literals_in_prompt_surfaces():
     """Every stage="..." literal in prompt-facing Markdown names an admitted stage."""
     offenders = []
@@ -111,7 +75,7 @@ def test_no_invalid_stage_literals_in_prompt_surfaces():
         for path in (REPO / root).rglob("*.md"):
             text = path.read_text(encoding="utf-8", errors="replace")
             for literal in re.findall(r'stage="([^"]+)"', text):
-                if literal not in preflight.ALLOWED_STAGES:
+                if literal not in CONTRACT_STAGES:
                     offenders.append(path.as_posix() + ' -> stage="' + literal + '"')
     assert not offenders, "invalid stage literals: " + ", ".join(offenders)
 

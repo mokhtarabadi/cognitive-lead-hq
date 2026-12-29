@@ -1,8 +1,8 @@
 # Cognitive Lead AI HQ — Multi-Agent Software Agency & ACP Orchestration Platform
 
-> **Zero-Autonomous-Commit (ZAC) · Dual-Mode Brain/Hands Orchestration · 8 Loopback MCP Singletons · Brain ACP Chat · Multi-Harness CLI Bundles**
+> **Zero-Autonomous-Commit (ZAC) · Single-Mode Brain/Hands Orchestration · 7 Loopback MCP Singletons · Brain ACP Chat · Multi-Harness CLI Bundles**
 
-Cognitive Lead AI HQ is the single source of truth for a multi-agent AI software engineering platform. It pairs a zero-tool **Brain** (architect, designer, planner, QA, and code reviewer) with a local **Hands** executor across **OpenCode**, **Google Antigravity (`agy`)**, **Cursor (`agent`)**, **Grok Build (`grok`)**, **Gemini CLI (`gemini`)**, **Claude**, **Codex**, and **Muse**, backed by eight supervised loopback MCP singletons and a dedicated web chat workbench (`brain-viewer/`).
+Cognitive Lead AI HQ is the single source of truth for a multi-agent AI software engineering platform. It pairs a zero-tool **Brain** (architect, designer, planner, QA, and code reviewer) with a local **Hands** executor across **OpenCode**, **Google Antigravity (`agy`)**, **Cursor (`agent`)**, **Grok Build (`grok`)**, **Gemini CLI (`gemini`)**, **Claude**, **Codex**, and **Muse**, backed by seven supervised loopback MCP singletons and a dedicated web chat workbench (`brain-viewer/`).
 
 ---
 
@@ -27,19 +27,17 @@ Please read LLM.txt in this repository and follow its Global Upgrade Workflow st
 
 ---
 
-## Architecture & Dual-Mode Topology
+## Architecture & Topology
 
 ```mermaid
 flowchart LR
   M["Manager (Product Owner)"] <-->|Voice, Focus Mode & Inline Review| BV["Brain ACP Chat :8110\n(brain-viewer/)"]
   M <-->|Code & Terminal Side-by-Side| IDE["code-server :8080 / Zed ACP"]
   IDE --> H["Hands CLI\n(agy-hands, oc-hands, grok-hands, cursor, gemini)"]
-  H <-->|Code Mode MCP| MCP["8 Loopback MCP Singletons\n(:8101–:8109)"]
-  H <-->|relay mode only| BB["mcp-brain-bridge (:8105)\n-> Brain ACP Chat"]
+  H <-->|Code Mode MCP| MCP["7 Loopback MCP Singletons\n(:8101–:8103, :8106–:8109)"]
 ```
 
-- **`manual` mode (default):** `.opencode/cognitive-mode.json` (`mode: "manual"`). The Brain runs in Brain ACP Chat (`system-prompt.md`) or interactive `*-brain` launchers with zero tools; the Hands compiles discovery into one `context-reports/*.md` file and hands fenced QA/review prompts to the Manager.
-- **`relay` mode (opt-in):** Set `mode: "relay"` or `COGNITIVE_MODE=relay`. The Hands calls `brain_turn` via `mcp-brain-bridge` (`system-prompt.md`), chaining discovery, planning, QA, and Code Review through Brain ACP Chat while keeping approvals and closure Manager-gated. Legacy `automatic` fails closed to `manual`.
+- **Single supervised workflow:** The Brain runs in Brain ACP Chat (`system-prompt.md`) or interactive `*-brain` launchers with zero tools. The Hands compiles discovery into one `context-reports/*.md` file and hands fenced QA/review prompts to the Manager. Automated `brain_turn`, `mcp-brain-bridge/` (`:8105`), `relay_v2`, `.opencode/cognitive-mode.json`, and `tmux` relay delivery are retired.
 
 ### 9-Step Production Line
 
@@ -76,7 +74,6 @@ cognitive-lead-hq/
 ├── brain-viewer/           # Loopback ACP Brain Chat bridge + responsive web UI
 ├── docs/                   # Architecture, conventions, harness guides, and runbooks
 ├── harnesses/              # Generated multi-harness bundles (8 targets, 248 files, never hand-edited)
-├── mcp-brain-bridge/       # Brain turn MCP server (:8105)
 ├── mcp-browser-server/     # Local headless Chromium UI/a11y QA MCP (:8109)
 ├── mcp-common/             # Shared stdlib .env & configuration utilities
 ├── mcp-context-server/     # AST/tree-sitter graph, hybrid fastembed+RRF, 19 tools (:8102)
@@ -110,7 +107,7 @@ All **27** canonical skills live in `skill-templates/` and sync into **28** glob
 
 ## Multi-Harness Generation & Shell Launchers
 
-`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies 248 generated files across 8 harnesses). The platform runs 8 loopback MCP singletons on `127.0.0.1:8101`–`:8103` and `:8105`–`:8109`, and ships 16 systemd units under `services/`. Cursor, Grok, and Gemini CLI install 28 skills (27 canonical skills plus `cognitive-executor`).
+`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies 248 generated files across 8 harnesses). The platform runs 7 loopback MCP singletons on `127.0.0.1:8101`–`:8103` and `:8106`–`:8109`, and ships 15 systemd units under `services/`. Cursor, Grok, and Gemini CLI install 28 skills (27 canonical skills plus `cognitive-executor`).
 
 Source `scripts/shell-aliases.sh` in `~/.bash_aliases` for role-locked launchers:
 
@@ -123,7 +120,7 @@ Source `scripts/shell-aliases.sh` in `~/.bash_aliases` for role-locked launchers
 
 - [`AGENTS.md`](AGENTS.md) — Mandatory entry point, ZAC guardrails, and task lifecycle rules
 - [`DESIGN.md`](DESIGN.md) — Dark/Light `--gd-*` design tokens and WCAG 2.2 AA UI baseline
-- [`docs/architecture.md`](docs/architecture.md) — Dual-mode topology, MCP ports, and prompt assembly
+- [`docs/architecture.md`](docs/architecture.md) — Single-mode topology, MCP ports, and prompt assembly
 - [`docs/conventions.md`](docs/conventions.md) — SOLID, DateTime, DSP, and multi-harness sync rules
 - [`docs/brain-viewer.md`](docs/brain-viewer.md) — Brain ACP Chat setup, voice transcoding, Focus mode, and inline comments
 - [`docs/web-shell.md`](docs/web-shell.md) — Loopback web shell, session close, file links, and notifications

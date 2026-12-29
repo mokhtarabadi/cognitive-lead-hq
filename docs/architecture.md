@@ -6,23 +6,12 @@ The Cognitive Lead AI HQ is the headquarters repository for a multi-agent AI orc
 
 ## Topology
 
-Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` default, `COGNITIVE_MODE` environment override): **Manual Mode (External Brain Courier, Default)** and **Relay Mode (Brain ACP Chat API v2, Opt-In)**. Legacy `automatic` fails closed to `manual`.
+The platform runs a single supervised workflow:
 
-### Manual Mode (External Brain Courier, Default)
-
-- `system-prompt.md` is the shipped prompt; XML blocks are fenced for a clean copy-paste handoff.
-- The Manager is the human courier between the external Brain and the Hands.
+- `system-prompt.md` is the shipped prompt loaded in Brain ACP Chat (`brain-viewer/`) or any external chat; XML blocks are fenced for clean copy-paste handoffs.
+- The Manager approves plans (`Approved`) and closures (`Approved for closure` / `Close task`, pasted directly above closure XML in the Hands chat) and relays discovery reports (`context-reports/*.md`) and task files (`tasks/qa/*.md`) between Brain and Hands.
 - The Hands compiles all discovery context into ONE self-contained `context-reports/*.md` file via `custom_context.read_source_files` and returns only that single path line; no Context-Paths manifest.
-- `brain_turn` is locked: the bridge returns `MODE_LOCKED_MANUAL` without a provider call.
-
-### Relay Mode (Brain ACP Chat API v2, Opt-In)
-
-- Set `mode` to `relay` in `.opencode/cognitive-mode.json`, or set `COGNITIVE_MODE=relay`.
-- `relay_v2.py` calls the loopback brain-viewer API v2.
-- Executable Hands XML is exported only as provenance-locked `tasks/.relay/inbox/<handoff_id>.xml` pointers.
-- A follow-up `Handoff-ID:` line makes the relay client post `/relay/ack` with the staged `diff_hash` spin guard.
-- Paused or capped sessions fail closed as `RELAY_PAUSED`; unapproved exports fail closed as `RELAY_APPROVAL_REQUIRED`.
-- Cognitive mode is distinct from chat session delivery mode (`manual | assisted | auto`).
+- Automated `brain_turn`, `mcp-brain-bridge/` (`127.0.0.1:8105`), `relay_v2`, `.opencode/cognitive-mode.json`, and `tmux` relay delivery are retired.
 
 ## System Architecture
 
@@ -34,7 +23,7 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 | 8102 | mcp-context-server  | Context gathering, graph building, signature extraction |
 | 8103 | mcp-memory-server   | Persistent project memory                               |
 | 8104 | retired             | No listener, kept for numbering continuity              |
-| 8105 | mcp-brain-bridge    | Brain turn orchestration (the ONLY automation path)     |
+| 8105 | retired             | No listener (former `mcp-brain-bridge`, retired)        |
 | 8106 | mcp-telegram-server | Telegram integration                                    |
 | 8107 | blowsh-singleton    | Public web search, fetch, crawl (SSRF-guarded)          |
 | 8108 | mcp-planner-server  | Daily workload and queue circuit-breaking               |
@@ -42,7 +31,7 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 
 ### Agent Architecture
 
-- **Brain (Cognitive Lead AI):** Receives the unified `system-prompt.md` in external chat (Manual Mode) and in Brain ACP Chat (Relay Mode). Produces XML task blocks in both topologies, fenced for the human courier in Manual Mode and exported as provenance-locked inbox pointers in Relay Mode.
+- **Brain (Cognitive Lead AI):** Receives the unified `system-prompt.md` in Brain ACP Chat or external chat. Produces fenced XML task blocks for clean copy-paste handoffs.
 - **Hands (Cognitive Executor):** Local execution agent. Reads task files, executes XML instructions, runs tests, stages diffs, manages Kanban state.
 - **Cognitive Discovery:** Read-only subagent for context gathering.
 
@@ -64,11 +53,10 @@ Two operating modes are selected by `.opencode/cognitive-mode.json` (`manual` de
 
 ### Key Data Flows
 
-- Brain → Hands: fenced XML task blocks pasted by the Manager in Manual Mode; provenance-locked inbox pointers via `brain_turn` in Relay Mode
-- Hands → Brain: context reports, execution logs, verification evidence
-- Hands → Brain: every planning or verdict `brain_turn` carries a verified Context-Map (graph, capped directory tree, `context_paths` manifest) with one `Context-Map:` audit line beside the mode line
-- Hands → Manager: approval requests, QA/review verdicts, closure requests
-- Manager → Hands: approval words, relay answers
+- Brain → Hands: fenced XML task blocks relayed by the Manager
+- Hands → Brain: saved context reports (`context-reports/*.md`), task files (`tasks/qa/*.md`), execution logs, verification evidence
+- Hands → Manager: approval requests, QA/review handoffs, closure prompts
+- Manager → Hands: approval words (`Approved`, `Approved for closure`, `Close task`)
 
 ## Layer Boundaries
 

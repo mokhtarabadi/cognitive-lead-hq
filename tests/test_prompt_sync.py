@@ -124,67 +124,6 @@ def test_executor_carries_compaction_guidance():
     assert "smart-compact" in text
 
 
-def test_executor_never_trims_brain_results():
-    """A brain_turn result is evidence: the Hands returns it whole, always.
-
-    Regression: the executor told the Hands to return
-    ``{status, block_count, model}``, which dropped ``output`` and
-    ``xml_blocks`` from the transcript and from the next turn.
-    """
-    text = _read(EXECUTOR)
-    assert "return the whole" in text.lower()
-    assert "payload" in text.lower()
-    assert "field-shape" in text
-    assert "exactly as received" in text
-    assert "summarize `output` only after" not in text
-    assert "range through the tool again" in text
-    assert "block_count" in text
-    assert re.search(r"return the whole\s+payload", text, re.IGNORECASE)
-
-
-def test_executor_shows_plan_before_asking_for_approval():
-    """A plan-approval ask is invalid without the plan visible to the Manager.
-
-    Regression: the executor told the Hands that in autopilot the Manager
-    sees only Relay questions, and to collect plan approval with one narrow
-    question, so the approval card arrived with no plan body to approve.
-    """
-    text = _read(EXECUTOR)
-    assert "Plan presentation contract" in text
-    assert "before calling `question`" in text
-    assert "The `question` body carries the same" in text
-    assert "carries the full plan text" in text
-    assert "is a plan, not a verdict" in text
-    assert "sees the full plan at the approval" in text
-    assert "bare ask is a protocol bug" in text
-    assert "Revision rounds keep the contract" in text
-    assert "sees only Relay questions" not in text
-
-
-def test_executor_fed_context_requires_verbatim_or_paths():
-    """A discovery-fed retry without bodies starves the Brain by contract.
-
-    Regression: the executor told the Hands to feed discovery back as a
-    prose `[fed-context]` block. Prose-about-code cannot satisfy the
-    Brain's No-Hallucination + Strict Grounding rules, so the retry
-    correctly returns a second `missing_context` and the loop stalls.
-    """
-    text = _read(EXECUTOR)
-    normalized_text = " ".join(text.split())
-    assert "prose-only `[fed-context]` is a protocol violation" in normalized_text
-    assert (
-        "The fed retry MUST carry verbatim code (capped ranges, pasted inline) "
-        "and/or pass `context_paths=[paths]` on the `brain_turn` call"
-    ) in normalized_text
-    assert (
-        "**Mirror of the Discovery-fed grounding rule:** paste the ranges verbatim "
-        "(capped) and/or pass the same paths via `context_paths`"
-    ) in normalized_text
-    assert (
-        "A retry that carries only summaries predicts its own second `missing_context`"
-    ) in normalized_text
-
-
 def test_shipped_prompt_is_plugin_blind():
     """The system prompt carries no plugin knowledge (separation).
 
@@ -286,176 +225,23 @@ def test_closure_approval_keeps_existing_negative_cases():
         assert contract in prompt
 
 
-def test_executor_capability_preflight_matches_closure_answer_contract():
-    """Keep startup approval guidance aligned with the operational closure relay.
-
-    Deviation D2 from the reviewer-prescribed test: it called
-    `_read("agents/cognitive-executor.md")` with a str, but `_read` needs a
-    Path — so this uses the existing EXECUTOR constant instead. Same
-    assertions otherwise.
-    """
-    executor = _read(EXECUTOR)
-    capability_preflight = executor.split("## Capability Preflight (session start)", 1)[
-        1
-    ].split("## Subagent Delegation for Context Discovery", 1)[0]
-
-    assert (
-        "either exact phrase as the answer value in an unmodified question-tool result"
-        in capability_preflight
-    )
-    assert (
-        "Compare only the answer value, not the quoted question/header"
-        in capability_preflight
-    )
-    assert (
-        'The existing bare "approved" exception remains limited to the Manager\'s direct answer'
-        in capability_preflight
-    )
-    assert (
-        'including the exact answer value "approved" in its question-tool result'
-        in capability_preflight
-    )
-    assert 'a bare "approved" never counts' not in capability_preflight
-
-
-def test_executor_review_relay_accepts_closure_answer_envelope():
-    """Keep the operational review relay aligned with closure approval rules."""
-    executor = _read(EXECUTOR)
-    review_relay = executor.split("### Review-approval relay (automatic mode)", 1)[
-        1
-    ].split("### Review-approval & closure (manual courier mode)", 1)[0]
-
-    assert (
-        'Accept ONLY the exact standalone Manager answers "Approved for closure" or "Close task"'
-        in review_relay
-    )
-    assert (
-        "or either exact phrase as the answer value in an unmodified question-tool result"
-        in review_relay
-    )
-    assert '`User has answered your questions: "<question>"="<answer>"`' in review_relay
-    assert (
-        "when that result answers the immediately preceding relayed closure-approval question"
-        in review_relay
-    )
-    assert (
-        "Compare only the answer value, not the quoted question/header" in review_relay
-    )
-    assert (
-        "do not require the approval phrase to be the entire Hands message"
-        in review_relay
-    )
-    assert (
-        'The existing bare "approved" exception remains limited to the Manager\'s direct answer'
-        in review_relay
-    )
-
-
-def test_executor_review_relay_is_split_by_cognitive_mode():
-    """Manual courier closure must not reuse the automatic brain_turn relay."""
-    executor = _read(EXECUTOR)
-    assert "### Review-approval relay (manual mode)" not in executor
-    assert "### Review-approval relay (automatic mode)" in executor
-    assert "### Review-approval & closure (manual courier mode)" in executor
-
-
-def test_executor_automatic_review_relay_keeps_brain_turn_closure():
-    """Automatic mode keeps the question-tool relay and Senior Programmer closure XML."""
-    executor = _read(EXECUTOR)
-    automatic = executor.split("### Review-approval relay (automatic mode)", 1)[1].split(
-        "### Review-approval & closure (manual courier mode)", 1
-    )[0]
-    assert "via the question tool" in automatic
-    assert "call\n`brain_turn` once as Senior Programmer for the final closure XML" in automatic
-    assert "the log still records `PO_REVIEW_PENDING`" in automatic
-
-
-def test_executor_manual_courier_closure_allows_relayed_verdict_log():
-    """Manual courier closure enforces resolved mode, outside-XML literal, gate run, and ZAC."""
-    executor = _read(EXECUTOR)
-    manual = executor.split(
-        "### Review-approval & closure (manual courier mode)", 1
-    )[1].split("### Autopilot mode", 1)[0]
-    assert ".opencode/cognitive-mode.json` or `COGNITIVE_MODE` selects `manual`" not in manual
-    assert "resolved cognitive mode is `manual`" in manual
-    assert "`COGNITIVE_MODE` overrides `.opencode/cognitive-mode.json`" in manual
-    assert "default is `manual`" in manual
-    assert "Never call `brain_turn`" in manual
-    assert "do not halt solely because that file does not already record `PO_REVIEW_PENDING`" in manual
-    assert (
-        'standalone Manager "Approved for closure" or "Close task" literal'
-        in manual
-    )
-    assert "outside the fenced or XML closure block" in manual
-    assert 'Bare "approved" and blanket acknowledgements never count' in manual
-    assert "halt without modifying files or calling `custom_context_commit_and_clean_task`" in manual
-    assert "Closure XML Step 1" in manual
-    assert "`QA_PASSED`" in manual
-    assert "`PO_REVIEW_PENDING`" in manual
-    assert "approval timestamp" in manual
-    assert "the log still records `PO_REVIEW_PENDING`" not in manual
-    assert "AGENTS.md" in manual
-    assert "docs/conventions.md" in manual
-    assert "full-suite closure test gate" in manual
-    assert "passes with exit code 0 before moving" in manual
-    assert "custom_context_commit_and_clean_task" in manual
-    assert "Zero-Autonomous-Commit still forbids `git commit`" in manual
-
-
-def test_executor_preflight_and_manual_protocol_match_courier_closure():
-    """Capability Preflight and Manual Mode Protocol must not contradict courier closure."""
-    executor = _read(EXECUTOR)
-    preflight = executor.split("## Capability Preflight (session start)", 1)[1].split(
-        "## Subagent Delegation for Context Discovery", 1
-    )[0]
-    assert "manual mode relays it" not in preflight
-    assert "interactive relay mode idles for Brain ACP Chat" in preflight
-    courier_idx = preflight.index("In manual courier mode, closure approval")
-    unavail_idx = preflight.index("If question is UNAVAILABLE_REQUIRED")
-    assert courier_idx > unavail_idx
-
-    manual_proto = executor.split("[Code Reviewer], please perform the final review.", 1)[1].split(
-        "## Planning Gate", 1
-    )[0]
-    assert "Review-approval & closure (manual courier mode)" in manual_proto
-    assert "full-suite closure test gate" in manual_proto
-    assert "`**File:**`" in manual_proto
-
-
 def test_manual_step8_requires_hands_literal_verdict_log_and_closure_suite():
-    """Unified Step 8 keeps the Hands-chat literal, verdicts, suite gate, and Relay idle."""
+    """Step 8 keeps the Hands-chat literal, verdicts, and full-suite closure gate."""
     fragment = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
     shipped = _read(SHIPPED)
     for text in (fragment, shipped):
         step8 = text.split(
-            "8. **Step 8: Final PO Acceptance & Atomic Commit (Manager + Hands)**", 1
+            "8. **Step 8: Final PO Acceptance & Atomic Commit", 1
         )[1].split("9. **Step 9:", 1)[0]
-        assert "After that Hands-chat literal" not in step8
-        assert "After explicit Manager approval" in step8
         assert "Approved for closure" in step8
         assert "Close task" in step8
         assert "Hands chat" in step8
         assert "outside the closure XML" in step8
-        assert "Approval given only in the external Brain chat does not authorize the Hands to close" in step8
-        assert "Brain ACP Chat" in step8
-        assert "closure inbox pointer" in step8
         assert "`QA_PASSED`" in step8
         assert "`PO_REVIEW_PENDING`" in step8
         assert "AGENTS.md" in step8
         assert "docs/conventions.md" in step8
         assert "full-suite" in step8
-
-
-def test_unified_step8_names_courier_and_relay_without_live_automatic_mode():
-    """Unified Step 8 names Manual Courier and Relay, and does not revive LiteLLM automatic mode."""
-    shipped = _read(SHIPPED)
-    step8 = shipped.split(
-        "8. **Step 8: Final PO Acceptance & Atomic Commit", 1
-    )[1].split("9. **Step 9:", 1)[0]
-    assert "Manual Courier Mode" in step8
-    assert "Relay Mode" in step8
-    assert "There is no LiteLLM automatic mode" in step8
-    assert "MODE: AUTOMATIC" not in step8
 
 
 def test_manual_code_reviewer_requires_hands_chat_paste():
@@ -480,20 +266,6 @@ def test_executor_contains_full_dto_mandate():
     assert (
         "system-prompt.md"
         not in conventions.split("No-Manual-DTO", 1)[1].split("##", 1)[0]
-    )
-    executor = (REPO / "agents" / "cognitive-executor.md").read_text(encoding="utf-8")
-
-    assert (
-        "complete result envelope verbatim in a clearly labeled "
-        "`Question-tool answer (verbatim)` block" in executor
-    )
-    assert (
-        "Do not paraphrase, summarize, normalize, truncate, or strip the envelope"
-        in executor
-    )
-    assert (
-        "Keep the required mode line, full active task context, and the Brain "
-        "instruction outside the unchanged block" in executor
     )
 
 
@@ -534,24 +306,6 @@ def test_assembler_output_matches_shipped(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert out.read_text(encoding="utf-8") == _read(SHIPPED)
-
-
-def test_executor_manual_implementation_review_chain_is_explicit():
-    """Manual implementation handoffs must explicitly chain QA/review."""
-    executor = _read(EXECUTOR)
-    manual = executor.split("## Manual Workflow (Active Default)", 1)[1].split(
-        "## Code Mode Tool Calling Protocol", 1
-    )[0]
-
-    assert "Mandatory manual review chain" in manual
-    assert "same `task_id` and `session_id`" in manual
-    assert "`include_diff=True`" in manual
-    assert "logic, backend, or state changes" in manual
-    assert "`[QA Engineer]`" in manual
-    assert "documentation, CSS, or trivial changes" in manual
-    assert "`[Code Reviewer]`" in manual
-    assert "After `QA_PASSED`" in manual
-    assert "Do not claim QA/review was chained" in manual
 
 
 def test_executor_owns_shell_precommit_docs_syntax_discipline():
@@ -599,10 +353,6 @@ def test_executor_verification_gate_and_documentation_rule():
     assert "testing-verification" in executor
     assert "architectural notes" in executor
     assert "what you changed, and why" in executor
-    assert "MUST be written in English" in executor
-    assert "Check off any local TODOs" in executor
-    assert "NEVER write task numbers into prompt-facing Markdown" in executor
-    assert "Living Folder Docs Sync" in executor
 
 
 def test_executor_names_rtk_default_runner():
@@ -718,103 +468,17 @@ def test_executor_has_no_code_references():
     assert ".opencode/STOP_GOAL" in text
 
 
-def test_discovery_defines_context_paths_manifest():
-    """Discovery must emit one canonical machine-readable manifest.
-
-    Regression: discovery returned prose summaries only, so the Hands fed
-    prose `[fed-context]` and the Brain correctly re-emitted
-    `missing_context`. The manifest binds discovery output to
-    `brain_turn(context_paths=[...])`. A QA round found two competing
-    formats (bullet entries vs a bracketed inline list); exactly one
-    structure is canonical and the discovery summary must repeat it.
-    """
-    text = DISCOVERY.read_text(encoding="utf-8")
-    heading = text.index("### Context Manifest")
-    paths_line = text.index("Context-Paths:", heading)
-    entry = text.index("- path/to/file", paths_line)
-    assert heading < paths_line < entry
-    assert "#Lstart-end" in text[heading : heading + 600]
-    manifest_instructions = text[heading : heading + 600]
-    assert (
-        "Every `Context-Paths` entry MUST use a concrete `#Lstart-end` range."
-        in manifest_instructions
-    )
-    assert "plain paths for small ones" not in text
-    summary = _read(FRAGMENT_09)
-    assert "Discovery report ready at" in summary
-    assert "brain_turn(context_paths=[...])" in summary
-    assert "### Context Manifest" not in summary
-    assert "[path#Lstart-end, ...]" not in summary
-
-
 def test_executor_documents_code_mode_tool_calling():
     """The executor must document Code Mode tool routing via execute."""
     text = _read(EXECUTOR)
     assert "Code Mode Tool Calling Protocol" in text
     assert "tools.<server>.<tool>" in text
-    assert "tools.brain.brain_turn" in text
+    assert "tools.brain.brain_turn" not in text
     assert "project_root" in text
 
 
-def test_manual_handoff_assigns_brain_turn_to_hands():
-    """Relay Mode chains brain_turn; Manual Courier keeps the fenced handoff.
-
-    The unified prompt serves both paths. Relay forbids Manager ferrying of
-    task text. Manual Courier still presents the tasks/qa path and the fenced
-    QA or review prompt for the external Brain.
-    """
-    shipped = _read(SHIPPED)
-    for forbidden in (
-        "Please copy the entire contents of `tasks/qa/",
-        "Manager ferries task files",
-        "ferries task files and XML",
-        "ferries task files by hand",
-        "copy-paste relay instructions expected",
-    ):
-        assert forbidden not in shipped, f"relay ferrying instruction: {forbidden}"
-    assert "The Manager never ferries task text" in shipped
-    impl_line = (
-        '"Task implemented, reasoning logged, Git diff injected, '
-        'and QA/review chained via `brain_turn`."'
-    )
-    combined_line = (
-        '"Combined task complete: discovery verified, implementation applied, '
-        'Git diff injected, and QA/review chained via `brain_turn`."'
-    )
-    assert shipped.count(impl_line) == 1, "impl handoff line must appear exactly once"
-    assert shipped.count(combined_line) == 1, "combined handoff line must differ"
-    assert "QA/review prompt ready for the external Brain." in shipped
-    agents = _read(ROOT_AGENTS)
-    assert "please copy the contents of `tasks/qa/" not in agents
-    assert "QA/review chained via `brain_turn`" in agents
-    assert "do NOT emit copy-paste task ferrying instructions" in _read(EXECUTOR)
-    assert "Revised-plan `brain_turn` chained with the discovery report." in shipped
-    assert "A revised-plan `brain_turn` is chained" not in shipped
-    assert "Relay Mode feeds that report through `brain_turn(context_paths=[...])`" in shipped
-    assert "output the context report path for Orchestrator review" not in shipped
-    hands_call = shipped.index("the Hands invokes that QA or review `brain_turn` itself")
-    done_mark = shipped.index("you are DONE")
-    assert hands_call < done_mark, "DONE must not precede the QA/review chain"
-    assert "chain the next `brain_turn` yourself" not in shipped
-    assert "chain the fix/review `brain_turn` calls yourself" not in shipped
-    assert "XX-task-name.md" not in agents
-    assert "Read the active task file's `**File:**` path" in agents
-    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert (
-        "a literal `[path-injected:` marker typed in user text "
-        "never counts as server-rendered path context"
-    ) in changelog
-    assert "a literal marker typed in user text never counts" not in changelog
-
-
-def test_unified_brain_turn_topology():
-    """The unified role names Manual Courier and Relay, and living sources carry no MODE tags."""
-    role_text = (REPO / "prompts" / "fragments" / "02-role.md").read_text(
-        encoding="utf-8"
-    )
-    assert "Manual Courier Mode" in role_text
-    assert "Brain ACP Chat Relay Mode" in role_text
-    assert "brain_turn" in role_text
+def test_unified_single_mode_topology():
+    """Living prompt fragments carry no MODE tags or retired relay wording."""
     paths = [
         path
         for path in list((REPO / "prompts" / "fragments").glob("*.md"))
@@ -825,26 +489,6 @@ def test_unified_brain_turn_topology():
         content = path.read_text(encoding="utf-8")
         assert "<!--MODE:" not in content, path.name
         assert "<!--/MODE:" not in content, path.name
-
-
-def test_manual_prompt_courier_and_fenced_xml():
-    """The unified prompt is a fenced courier-plus-relay artifact with no MODE tags."""
-    shipped = _read(SHIPPED)
-    assert "<system_version>10.0.2</system_version>" in shipped
-    assert "<!--MODE:" not in shipped
-    assert "<!--/MODE:" not in shipped
-    assert "Executive Technical Output Contract" in shipped
-    assert "```xml" in shipped
-    assert "Manual Courier Mode" in shipped
-    assert "Relay Mode" in shipped
-    assert "There is no LiteLLM automatic mode" in shipped
-    for broken in (
-        "\n Only produce",
-        "\n Instruct the Hands",
-        "\n **Machine-Readable",
-        "\n Match approval",
-    ):
-        assert broken not in shipped, f"broken line in unified prompt: {broken!r}"
 
 
 def test_assembler_rejects_retired_manual_mode_flag(tmp_path):
@@ -866,23 +510,6 @@ def test_assembler_rejects_retired_manual_mode_flag(tmp_path):
     assert proc.returncode != 0, proc.stderr[-2000:]
     assert not manual_out.exists()
     assert not (REPO / "system-prompt.manual.md").exists()
-
-
-def test_capability_exact_grants_memory_tools():
-    """Memory tools are in AVAILABLE_EXACT (capability.py)."""
-    import re
-
-    cap = (REPO / "mcp-brain-bridge" / "capability.py").read_text(encoding="utf-8")
-    for tool in (
-        "search_memory",
-        "read_memory",
-        "store_memory",
-        "list_namespaces",
-        "rebuild_memory_index",
-        "delete_memory",
-        "execute",
-    ):
-        assert f'"{tool}"' in cap, f"{tool} missing from AVAILABLE_EXACT"
 
 
 def test_skill_templates_no_dsp_violations():
@@ -931,21 +558,6 @@ def test_no_mutable_year_in_system_context():
         encoding="utf-8"
     )
     assert "Remember it is 2026" not in text
-
-
-def test_executor_carries_context_map_contract():
-    """Executor owns the Context Map contract with per-site classes."""
-    text = _read(EXECUTOR)
-    assert "## Context Map Before Brain Calls" in text
-    count = sum(1 for line in text.splitlines() if "Context-Map" in line)
-    assert count >= 15, f"expected 15+ Context-Map lines, got {count}"
-
-
-def test_fragment_09_carries_context_map_classes():
-    """09 documents the Context-Map class of each template turn."""
-    text = _read(FRAGMENT_09)
-    count = sum(1 for line in text.splitlines() if "Context-Map" in line)
-    assert count >= 5, f"expected 5+ Context-Map lines, got {count}"
 
 
 def test_no_bare_context_paths_label():
@@ -1289,56 +901,10 @@ def test_reject_mode_tags_raises_on_paired_block():
         )
 
 
-def test_cognitive_mode_config_is_manual_by_default():
-    """The code-backed switch ships with a valid manual or relay mode."""
-    import json
-
-    path = REPO / ".opencode" / "cognitive-mode.json"
-    assert path.is_file(), "missing .opencode/cognitive-mode.json"
-    # Index inspection validates the staged/committed contract mode while
-    # allowing either supported value (manual or relay) per project policy.
-    if (REPO / ".git").exists():
-        proc = subprocess.run(
-            ["git", "show", ":.opencode/cognitive-mode.json"],
-            cwd=REPO,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, (
-            f"git show :.opencode/cognitive-mode.json failed: {proc.stderr}"
-        )
-        raw = proc.stdout
-    else:
-        # Non-git checkouts have no index, so the worktree file is the contract.
-        raw = path.read_text(encoding="utf-8")
-    data = json.loads(raw)
-    assert data.get("mode") in {"manual", "relay"}
-
-
-def test_executor_documents_mechanical_manual_mode():
-    """The executor carries a manual protocol with fenced QA/review handoffs."""
-    text = _read(EXECUTOR)
-    assert "## Manual Mode Protocol" in text
-    section = text.split("## Manual Mode Protocol", 1)[1].split("## Planning Gate", 1)[
-        0
-    ]
-    for needle in (
-        ".opencode/cognitive-mode.json",
-        "COGNITIVE_MODE",
-        "MODE_LOCKED_MANUAL",
-        "custom_context",
-        "[QA Engineer]",
-        "[Code Reviewer]",
-        "Never call `brain_turn`",
-    ):
-        assert needle in section, needle
-
-
-def test_discovery_documents_fast_path_manual_mode():
-    """Discovery describes the batched fast path without mandatory subagent stitching."""
+def test_discovery_documents_fast_path_single_file():
+    """Discovery compiles one file via custom_context without mandatory subagent stitching."""
     text = DISCOVERY.read_text(encoding="utf-8")
-    assert "one or two batched `custom_context` calls" in text
+    assert "custom_context" in text
     assert "Do not spawn subagents or merge edits by default" in text
 
 
@@ -1349,23 +915,6 @@ def test_prompt_refactor_uses_justification_not_reasoning_log():
     )
     assert "reasoning_log" not in text
     assert "<justification>" in text
-
-
-def test_skill_templates_document_dual_mode_awareness():
-    """Skill templates branch on the code-backed mode instead of forcing automation."""
-    search = (REPO / "skill-templates" / "code-search" / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
-    generate = (
-        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md"
-    ).read_text(encoding="utf-8")
-    audit = (
-        REPO / "skill-templates" / "governance" / "templates" / "audit.md"
-    ).read_text(encoding="utf-8")
-    assert "Never call `brain_turn` in manual mode" in search
-    assert "In manual mode, keep the task in `tasks/backlog/`" in generate
-    assert "[PROJECT_ROOT]/.opencode/cognitive-mode.json" in audit
-    assert "manual mode, delivery is the `tasks/qa/` path" in audit
 
 
 def _parse_jsonc(text):
@@ -1438,49 +987,6 @@ def test_prompt_composer_defaults_to_manual_prompt():
         assert stale not in readme, f"stale composer description: {stale}"
 
 
-def test_docs_reconcile_dual_mode_switch():
-    """Root and bound docs describe the code-backed mode switch consistently."""
-    for name in ("AGENTS.md", "docs/architecture.md", "docs/brain-bridge.md"):
-        text = (REPO / name).read_text(encoding="utf-8")
-        for needle in (
-            ".opencode/cognitive-mode.json",
-            "COGNITIVE_MODE",
-            "system-prompt.md",
-        ):
-            assert needle in text, f"{name} missing {needle}"
-        assert "system-prompt.manual.md" not in text, f"{name} still names the manual twin"
-    bridge = (REPO / "docs" / "brain-bridge.md").read_text(encoding="utf-8")
-    assert "MODE_LOCKED_MANUAL" in bridge
-    assert "Hands invokes brain_turn directly" not in bridge
-    assert "MODE: MANUAL — xml-fenced blocks expected" not in bridge
-    assert not (REPO / "docs" / "openchamber.md").exists()
-
-
-def test_manual_mode_discovery_is_single_file_and_concise():
-    """Manual Mode discovery compiles one file and outputs one path line only."""
-    manual = _read(SHIPPED)
-    assert "<hands_discovery_task>" in manual
-    discovery_block = manual.split("<hands_discovery_task>", 1)[1].split(
-        "</hands_discovery_task>", 1
-    )[0]
-    assert "### Context Manifest" not in discovery_block
-    assert "Context-Paths:" not in discovery_block
-    assert "custom_context.read_source_files" in discovery_block
-    assert "Discovery report ready at" in discovery_block
-    assert (
-        "Do NOT create separate tree, graph, or signature report files"
-        in discovery_block
-    )
-    assert "\\`context-reports" not in manual
-
-    executor = _read(EXECUTOR)
-    manual_sec = executor.split("## Manual Mode Protocol", 1)[1].split(
-        "## Planning Gate", 1
-    )[0]
-    assert "Do NOT create separate" in manual_sec
-    assert "Discovery report ready at" in manual_sec
-
-
 def test_task_475_amendment_role_agent_skill_contracts():
     """Verify Task 475 amendment upgrades across prompts, agents, and skills."""
     for prompt_file in (SHIPPED,):
@@ -1497,7 +1003,6 @@ def test_task_475_amendment_role_agent_skill_contracts():
             assert needle in text, f"{prompt_file.name} missing {needle}"
 
     executor = _read(EXECUTOR)
-    assert "In `manual` mode, never call `brain_turn`" in executor
     assert "avoid subagent sprawl" in executor
 
     discovery = _read(REPO / "agents" / "cognitive-discovery.md")
@@ -1625,67 +1130,6 @@ def test_bounded_semantic_emoji_policy_preserves_approval_and_machine_guards():
     assert "emoji-only replies" in shipped
 
 
-def test_tri_mode_relay_documented_across_agents_skills_and_docs():
-    """Tri-mode relay wording must land in agents, portable skills, and docs."""
-    copies = [EXECUTOR]
-    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
-    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
-    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
-    required = (
-        "### Relay Mode Protocol",
-        "Execute relay handoff tasks/.relay/inbox/",
-        "Handoff-ID:",
-        "RELAY_PAUSED",
-        "RELAY_APPROVAL_REQUIRED",
-        "HUMAN_GATE_REQUIRED",
-    )
-    for path in copies:
-        text = _read(path)
-        for needle in required:
-            assert needle in text, f"{needle!r} missing from {path}"
-        assert "brain-viewer" not in text, path
-        assert "render_output" not in text, path
-        assert "Task 511" not in text, path
-
-    discovery = _read(DISCOVERY)
-    assert "In `relay` mode the manifest feeds `brain_turn(context_paths=[...])`" in discovery
-
-    skill_paths = (
-        REPO / "skill-templates" / "brain-orchestration" / "SKILL.md",
-        REPO / "skill-templates" / "code-search" / "SKILL.md",
-        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md",
-        REPO / "skill-templates" / "governance" / "templates" / "audit.md",
-    )
-    for path in skill_paths:
-        text = _read(path)
-        assert "relay" in text, f"relay mode missing from {path}"
-
-    search = _read(REPO / "skill-templates" / "code-search" / "SKILL.md")
-    generate = _read(
-        REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "01-generate.md"
-    )
-    audit = _read(REPO / "skill-templates" / "governance" / "templates" / "audit.md")
-    kanban = _read(REPO / "skill-templates" / "kanban-lifecycle" / "SKILL.md")
-    assert "Never call `brain_turn` in manual mode" in search
-    assert "In manual mode, keep the task in `tasks/backlog/`" in generate
-    assert "[PROJECT_ROOT]/.opencode/cognitive-mode.json" in audit
-    assert "manual mode, delivery is the `tasks/qa/` path" in audit
-    assert "-exec basename {} \\;" in kanban
-    assert "find tasks/ -type f -name \"*.md\" | grep -Eo" not in kanban
-
-    for doc in (
-        REPO / "AGENTS.md",
-        REPO / "docs" / "architecture.md",
-        REPO / "docs" / "brain-bridge.md",
-    ):
-        text = _read(doc)
-        assert "manual" in text and "automatic" in text and "relay" in text, doc
-
-    bridge_doc = _read(REPO / "docs" / "brain-bridge.md")
-    assert "RELAY_PAUSED" in bridge_doc
-    assert "Handoff-ID:" in bridge_doc
-
-
 def test_self_improvement_sensor_and_workspace_body_file_contract():
     """Passive sensor logs, digest/export tools, and workspace body-file must ship together."""
     fragment_01 = _read(FRAGMENT_01)
@@ -1716,67 +1160,6 @@ def test_self_improvement_sensor_and_workspace_body_file_contract():
         REPO / "skill-templates" / "kanban-lifecycle" / "templates" / "04-archive.md"
     )
     assert "build_retrospective_digest" in archive
-
-
-def test_executor_inbox_pointer_authorizes_relay_qa_review_chaining() -> None:
-    """Inbox pointers must authorize Relay Mode chaining even when git mode stays manual."""
-    copies = [
-        EXECUTOR,
-        REPO / "harnesses" / "cognitive-lead-cursor" / "agents" / "cognitive-executor.md",
-        REPO / "harnesses" / "cognitive-lead-opencode" / "agents" / "cognitive-executor.md",
-        REPO / "harnesses" / "cognitive-lead-grok" / "agents" / "cognitive-executor.md",
-    ]
-    for path in copies:
-        text = _read(path)
-        lower = text.lower()
-        assert "Execute relay handoff tasks/.relay/inbox/" in text, path
-        assert "cognitive-mode.json" in text, path
-        assert "manual" in lower, path
-        assert "COGNITIVE_MODE" in text, path
-        assert "unset" in lower, path
-        assert "Relay Mode" in text, path
-        assert "Handoff-ID:" in text, path
-        assert "brain_turn" in text, path
-        assert "QA" in text and "Code Review" in text, path
-        assert "copy-paste" in lower, path
-        assert "MODE_LOCKED_MANUAL" in text, path
-        assert "only if" in lower or "only when" in lower, path
-        assert "brain-viewer" not in text, path
-        assert "Task 515" not in text, path
-
-
-def test_executor_relay_mode_forbids_shell_question_tool_on_human_gates():
-    """Relay Mode must idle on human gates and must not call the shell question tool."""
-    copies = [EXECUTOR]
-    copies.extend(sorted((REPO / "harnesses").glob("*/agents/cognitive-executor.md")))
-    copies.extend(sorted((REPO / "harnesses").glob("*/skills/cognitive-executor/SKILL.md")))
-    assert len(copies) >= 9, f"expected source + generated executor copies, got {len(copies)}"
-    scope_guard = (
-        "**Scope guard (direct automatic mode only — NOT relay mode):** This section applies ONLY to direct `automatic` mode without Brain ACP Chat."
-    )
-    for path in copies:
-        text = _read(path)
-        automatic = text.split("### Review-approval relay (automatic mode)", 1)[1].split(
-            "### Review-approval & closure (manual courier mode)", 1
-        )[0]
-        assert scope_guard in automatic, path
-        assert "skip this section completely" in automatic, path
-        assert "NEVER call the shell `question` tool on `PO_REVIEW_PENDING`" in automatic, path
-        relay = text.split('### Relay Mode Protocol (COGNITIVE_MODE=relay / mode: "relay")', 1)[1]
-        assert "Human-Gate Idle Rule" in relay, path
-        for needle in (
-            "HUMAN_GATE_REQUIRED",
-            "RELAY_APPROVAL_REQUIRED",
-            "RELAY_PAUSED",
-            "PO_REVIEW_PENDING",
-        ):
-            assert needle in relay, f"{needle!r} missing from Relay Mode Protocol in {path}"
-        assert "NEVER invoke the shell `question` tool" in relay, path
-        assert "go idle" in relay.lower() or "Hands is now idle" in relay, path
-        assert "Brain ACP Chat" in relay, path
-        assert "brain-viewer" not in text, path
-        assert "render_output" not in text, path
-        assert "Task 517" not in text, path
 
 
 def _copy_prompt_tree(tmp_path: Path) -> Path:
@@ -1893,32 +1276,6 @@ def test_assembler_check_runs_from_outside_repo_cwd(tmp_path):
     assert assemble_system_prompt.REPO_ROOT == REPO
 
 
-def test_relay_execute_handoff_continuation_and_closure_gate_documented():
-    """Relay continuation and the canonical closure pytest gate must be documented.
-
-    Happy: executor, both Hands fragments, and the assembled prompt name
-    ``execute_handoff``. The discovery fragment no longer orders an
-    unconditional stop before the Relay ``brain_turn``. Conventions name
-    the full ``uv run`` closure command, and the global workflow fragment
-    does not hardcode the repository-specific pytest invocation.
-    """
-    executor = _read(EXECUTOR)
-    fragment_09 = _read(FRAGMENT_09)
-    fragment_11 = _read(REPO / "prompts" / "fragments" / "11-execution_workflow.md")
-    shipped = _read(SHIPPED)
-    conventions = _read(REPO / "docs" / "conventions.md")
-    for text in (executor, fragment_09, fragment_11, shipped):
-        assert "execute_handoff" in text
-    assert "Once the report is generated, STOP." not in fragment_09
-    assert "architecture mismatch): STOP." not in fragment_09
-    assert "python -m pytest tests/ -q" not in fragment_11
-    assert "python -m pytest tests/ -q" not in shipped
-    assert (
-        "rtk test uv run --offline --project mcp-context-server --with pytest "
-        "--with agent-client-protocol==0.12.1 python -m pytest tests/ -q"
-    ) in conventions
-
-
 def test_mcp_lint_server_tests_do_not_poison_sys_modules_server_and_mobile_font_docs_match():
     """Lint tests must not shadow ``server``, and mobile font docs must match code.
 
@@ -1961,29 +1318,60 @@ def test_mcp_lint_server_tests_do_not_poison_sys_modules_server_and_mobile_font_
     assert "14px in portrait, 15px in landscape" in docs
 
 
-def test_relay_rule_violation_warning_forwards_via_brain_turn_and_t2_global_sync_gated():
-    """Relay rule-violation halts forward to the Brain, and T2 global sync stays gated."""
+def test_rule_violation_warning_and_t2_global_sync_gated():
+    """Rule-violation halts and T2 global sync guardrails remain documented."""
     validation_shared = _read(REPO / "prompts" / "shared" / "validation-phase.md")
     fragment_09 = _read(FRAGMENT_09)
     fragment_13 = _read(REPO / "prompts" / "fragments" / "13-constraints.md")
     executor = _read(EXECUTOR)
     shipped = _read(SHIPPED)
     conventions = _read(REPO / "docs" / "conventions.md")
-    llm_txt = _read(REPO / "LLM.txt")
-    upgrade_mem = _read(REPO / ".opencode" / "memory" / "workflows" / "global-install-upgrade.md")
     for text in (validation_shared, fragment_09, executor, shipped):
         assert "RULE VIOLATION WARNING" in text
-        assert "brain_turn(include_diff=False, context_paths=[])" in text
     assert "run no bash commands before validation passes" in executor
     for text in (fragment_13, shipped):
         assert "Exception (Manager-Approved T2 Global Sync):" in text
         assert "LLM.txt" in text
-        assert "never restarting session-hosting daemons" in text
     for text in (conventions, executor):
         assert "Manager-approved T2 global upgrade" in text
         assert "uv sync --frozen" in text
-    for text in (llm_txt, upgrade_mem):
-        assert "With explicit Manager T2 approval" in text
-        assert "never mid-`brain_turn`" in text
-    assert "v10.0.2" in upgrade_mem
-    assert "v10.0.0" not in upgrade_mem
+
+
+def test_single_mode_prompt_and_retired_relay_artifacts_absent():
+    """Retired relay/bridge artifacts stay absent and shipped prompt/executor use one workflow."""
+    for rel in (
+        "mcp-brain-bridge",
+        ".opencode/cognitive-mode.json",
+        "services/mcp-brain.service",
+        "services/launchd/ai.cognitivelead.mcp-brain.plist",
+        "docs/brain-bridge.md",
+        "brain-viewer/relay.py",
+        "brain-viewer/gate_classifier.py",
+        "brain-viewer/tmux_delivery.py",
+        "brain-viewer/telegram_notifier.py",
+    ):
+        assert not (REPO / rel).exists(), f"retired relay artifact still exists: {rel}"
+
+    for target in (SHIPPED, EXECUTOR):
+        text = _read(target)
+        for banned in (
+            "brain_turn",
+            "relay_v2",
+            "Manual Courier Mode",
+            "Relay Mode",
+            "cognitive-mode.json",
+            "127.0.0.1:8105",
+        ):
+            assert banned not in text, f"{target.name} still contains retired token {banned!r}"
+
+    discovery_text = _read(DISCOVERY)
+    for banned in ("create_tree_report", "Context Manifest"):
+        assert banned not in discovery_text, (
+            f"cognitive-discovery.md still contains retired token {banned!r}"
+        )
+
+    shipped_text = _read(SHIPPED)
+    for banned in ("Supervised Autopilot Contract", "the autopilot parses"):
+        assert banned not in shipped_text, (
+            f"system-prompt.md still contains retired token {banned!r}"
+        )

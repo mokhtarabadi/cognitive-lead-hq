@@ -3,8 +3,8 @@
 Why this file exists
 --------------------
 `zen-bridge/README.md` and ADR-005 state one invariant: every failure answers
-with a parseable JSON error, never with a dropped socket. The Brain Bridge
-reads that body to decide whether to retry or give up.
+with a parseable JSON error, never with a dropped socket. Upstream callers
+read that body to decide whether to retry or give up.
 
 An upstream peer close (`http.client.RemoteDisconnected`) or a truncated HTTP
 response (`http.client.IncompleteRead`) is not a `urllib.error.URLError`. Both

@@ -223,3 +223,10 @@
 - **Decision:** Add `agy()` dry-run regression tests (default ZAC-safe, explicit `--agent` under `set -u`, `AGY_SKIP_PERMISSIONS=1` opt-in without duplication, ACP/Brain non-inheritance, `login|logout|usage` passthrough), `LLM.txt` §7.11 JSON equality against `settings.json.template`, and `harnesses/cognitive-lead-agy/README.md` 3-agent/27-skill checks in `tests/test_antigravity_zac_guard.py`; add `repo.shell_aliases_agy_zac` unit tests in `tests/test_setup_smoke.py`; and update outdated default-bypass assertions in `tests/test_grok_gemini_adapters.py` and `tests/test_brain_harness_agents.py`.
 - **Consequences:** All 7 assertions failed RED before production edits and pass GREEN afterward, preventing silent regression of interactive Antigravity ZAC enforcement or install-doc parity.
 - **Rollback:** Revert the new/updated test assertions and drop this ADR.
+
+## [2026-12-29] ADR-029: Retire Relay/Bridge Test Files and Add Legacy SQLite, 404, and Single-Mode Absence Guards
+
+- **Context:** Retiring `mcp-brain-bridge`, `relay_v2`, `brain_turn`, and `brain-viewer` relay modules invalidated 6 standalone test files and relay/dual-mode assertions across 11 mixed test files.
+- **Decision:** Rescue `test_brain_viewer_service_unit_and_docs_cover_all_third_party_imports` and cookie-authenticated `test_sse_events_exits_promptly_and_unsubscribes_on_shutdown_event` into `tests/test_brain_viewer.py`; delete the 6 retired test files (`test_brain_capability.py`, `test_brain_diff_attach.py`, `test_brain_preflight.py`, `test_brain_relay_v2.py`, `test_raw_output_recovery.py`, `test_brain_viewer_relay_delivery.py`); update the 11 mixed files to assert 7 MCPs and single-mode contracts; and add `test_store_opens_legacy_pre_539_sqlite_db_without_errors`, `test_retired_relay_routes_return_404`, and `test_single_mode_prompt_and_retired_relay_artifacts_absent`.
+- **Consequences:** The suite verifies backward-compatibility on existing `acp-chat.sqlite` files, `404` on retired routes, and absence of retired relay files and prompt tokens.
+- **Rollback:** Restore deleted test files and previous assertions from git history.

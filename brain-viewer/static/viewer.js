@@ -81,31 +81,6 @@
   var btnThemeToggleEl = document.getElementById("btn-theme-toggle");
   var btnNotifySettingsEl = document.getElementById("btn-notify-settings");
   var notifyPopoverEl = document.getElementById("notify-popover");
-  var btnRelaySettingsEl = document.getElementById("btn-relay-settings");
-  var relayPopoverEl = document.getElementById("relay-popover");
-  var relayStatusBarEl = document.getElementById("relay-status-bar");
-  var relayProjectBadgeEl = document.getElementById("relay-project-badge");
-  var relayGateBadgeEl = document.getElementById("relay-gate-badge");
-  var relayDeliveryBadgeEl = document.getElementById("relay-delivery-badge");
-  var relayWorkingBadgeEl = document.getElementById("relay-working-badge");
-  var relayWorkingTextEl = document.getElementById("relay-working-text");
-  var relayWorkingTimer = null;
-  var relayWorkingCreatedAt = 0;
-  var relayPausedBadgeEl = document.getElementById("relay-paused-badge");
-  var btnRelayPauseEl = document.getElementById("btn-relay-pause");
-  var relayProjectRootEl = document.getElementById("relay-project-root");
-  var relayModeSelectEl = document.getElementById("relay-mode-select");
-  var relayDriverSelectEl = document.getElementById("relay-driver-select");
-  var relayTmuxSessionEl = document.getElementById("relay-tmux-session");
-  var relayTmuxWindowEl = document.getElementById("relay-tmux-window");
-  var relayHandsCliEl = document.getElementById("relay-hands-cli");
-  var relayAutoSpawnEl = document.getElementById("relay-auto-spawn");
-  var relayTelegramPingEl = document.getElementById("relay-telegram-ping");
-  var relayErrorEl = document.getElementById("relay-error");
-  var btnRelaySaveEl = document.getElementById("btn-relay-save");
-  var btnRelayUnbindEl = document.getElementById("btn-relay-unbind");
-  var btnRelayCreateTokenEl = document.getElementById("btn-relay-create-token");
-  var relayTokenOutputEl = document.getElementById("relay-token-output");
   var notifyPermissionStatusEl = document.getElementById("notify-permission-status");
   var btnNotifyPermissionEl = document.getElementById("btn-notify-permission");
   var toggleNotifyEnabledEl = document.getElementById("toggle-notify-enabled");
@@ -775,469 +750,6 @@
     if (btnNotifySettingsEl) btnNotifySettingsEl.setAttribute("aria-expanded", "false");
   }
 
-  var activeRelaySession = null;
-  var activeRelayGate = null;
-  var relayExportBusy = false;
-  var relayPauseBusy = false;
-
-  /** Close the Project & Relay popover and wipe a one-time minted token. */
-  function closeRelayPopover() {
-    if (relayPopoverEl) relayPopoverEl.hidden = true;
-    if (btnRelaySettingsEl) btnRelaySettingsEl.setAttribute("aria-expanded", "false");
-    if (relayTokenOutputEl) {
-      relayTokenOutputEl.value = "";
-      relayTokenOutputEl.hidden = true;
-    }
-  }
-
-  /** Toggle the Project & Relay popover from the header bind trigger. */
-  function toggleRelayPopover() {
-    if (!relayPopoverEl) return;
-    var opening = relayPopoverEl.hidden !== false;
-    if (!opening) {
-      closeRelayPopover();
-      return;
-    }
-    closeNotifyPopover();
-    relayPopoverEl.hidden = false;
-    if (btnRelaySettingsEl) btnRelaySettingsEl.setAttribute("aria-expanded", "true");
-    fillRelayForm(activeRelaySession);
-  }
-
-  /** Copy the active session binding into the popover fields using text-safe values. */
-  function fillRelayForm(session) {
-    var sess = session || {};
-    var target = sess.hands_target || {};
-    if (relayProjectRootEl) relayProjectRootEl.value = sess.project_root || "";
-    if (relayModeSelectEl) relayModeSelectEl.value = sess.relay_mode || "manual";
-    // Driver and window stay operator-controlled; missing values fall back to inbox/hands.
-    if (relayDriverSelectEl) relayDriverSelectEl.value = target.driver === "tmux" ? "tmux" : "inbox";
-    if (relayTmuxSessionEl) relayTmuxSessionEl.value = target.tmux_session || "";
-    if (relayTmuxWindowEl) relayTmuxWindowEl.value = target.tmux_window || "hands";
-    if (relayHandsCliEl) relayHandsCliEl.value = target.hands_cli || "";
-    if (relayAutoSpawnEl) relayAutoSpawnEl.checked = Boolean(target.auto_spawn);
-    if (relayTelegramPingEl) relayTelegramPingEl.checked = Boolean(target.telegram_ping);
-    if (relayErrorEl) {
-      relayErrorEl.hidden = true;
-      relayErrorEl.textContent = "";
-    }
-  }
-
-  /**
-   * Show or clear the last Hands delivery badge.
-   * Uses textContent and title only so handoff ids cannot inject HTML.
-   */
-  function setRelayDeliveryBadge(text, title) {
-    if (!relayDeliveryBadgeEl) return;
-    var value = String(text || "");
-    relayDeliveryBadgeEl.textContent = value;
-    relayDeliveryBadgeEl.title = String(title || "");
-    relayDeliveryBadgeEl.hidden = !value;
-  }
-
-  /** Parse epoch-millisecond numbers, numeric strings, or ISO-8601 UTC timestamps. */
-  function parseTimestampMs(val) {
-    if (typeof val === "number" && isFinite(val) && val > 0) return val;
-    if (typeof val === "string") {
-      var trimmed = val.trim();
-      if (!trimmed) return 0;
-      var numeric = Number(trimmed);
-      if (isFinite(numeric) && numeric > 0) return numeric;
-      var parsed = Date.parse(trimmed);
-      if (isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return 0;
-  }
-
-  /** Format elapsed lamp time as mm:ss from epoch milliseconds or ISO-8601 UTC strings. */
-  function formatElapsedMmSs(createdAtMs, nowMs) {
-    var now = parseTimestampMs(nowMs);
-    if (!now) now = Date.now();
-    var start = parseTimestampMs(createdAtMs);
-    if (!start) start = now;
-    var elapsed = Math.max(0, Math.floor((now - start) / 1000));
-    var minutes = Math.floor(elapsed / 60);
-    var seconds = elapsed % 60;
-    return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
-  }
-
-  /** Stop the Hands Working elapsed timer without changing the badge text. */
-  function stopRelayWorkingTimer() {
-    if (relayWorkingTimer !== null) {
-      clearInterval(relayWorkingTimer);
-      relayWorkingTimer = null;
-    }
-  }
-
-  /** Hide the Hands Working lamp and clear its timer and text. */
-  function clearRelayWorkingBadge() {
-    stopRelayWorkingTimer();
-    relayWorkingCreatedAt = 0;
-    if (relayWorkingBadgeEl) {
-      relayWorkingBadgeEl.hidden = true;
-      if (relayWorkingBadgeEl.classList) {
-        relayWorkingBadgeEl.classList.remove("is-working", "is-acked", "is-failed");
-      }
-    }
-    if (relayWorkingTextEl) relayWorkingTextEl.textContent = "";
-    if (relayWorkingBadgeEl) relayWorkingBadgeEl.title = "";
-  }
-
-  /**
-   * Render the harness-agnostic Hands Working lamp.
-   * Text uses textContent only so a handoff id or error cannot inject HTML.
-   */
-  function renderRelayWorkingBadge(handoff, state, extraText) {
-    if (!relayWorkingBadgeEl || !relayWorkingTextEl) return;
-    var row = handoff || {};
-    var handoffId = String(row.handoff_id || "");
-    relayWorkingBadgeEl.hidden = false;
-    if (relayWorkingBadgeEl.classList) {
-      relayWorkingBadgeEl.classList.remove("is-working", "is-acked", "is-failed");
-    }
-    if (state === "working") {
-      if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-working");
-      relayWorkingCreatedAt = parseTimestampMs(row.created_at) || Date.now();
-      var paint = function () {
-        relayWorkingTextEl.textContent =
-          "Hands working · " + formatElapsedMmSs(relayWorkingCreatedAt, Date.now());
-        relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
-      };
-      stopRelayWorkingTimer();
-      paint();
-      relayWorkingTimer = setInterval(paint, 1000);
-      return;
-    }
-    stopRelayWorkingTimer();
-    if (state === "acked") {
-      if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-acked");
-      relayWorkingTextEl.textContent = "Hands replied · " + handoffId;
-      relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
-      return;
-    }
-    if (relayWorkingBadgeEl.classList) relayWorkingBadgeEl.classList.add("is-failed");
-    var reason = String(extraText || row.error || "delivery failed");
-    relayWorkingTextEl.textContent = "Hands failed · " + reason;
-    relayWorkingBadgeEl.title = relayWorkingTextEl.textContent;
-  }
-
-  /** Hydrate the lamp from a session or relay payload, or clear it when idle. */
-  function hydrateRelayWorkingBadge(activeHandoff) {
-    if (activeHandoff && activeHandoff.handoff_id) {
-      renderRelayWorkingBadge(activeHandoff, "working");
-      return;
-    }
-    clearRelayWorkingBadge();
-  }
-
-  /** Show an inline relay error without destroying XML copy actions. */
-  function setRelayError(message) {
-    if (!relayErrorEl) return;
-    var text = String(message || "");
-    relayErrorEl.textContent = text;
-    relayErrorEl.hidden = !text;
-    if (relayProjectBadgeEl && text) {
-      relayProjectBadgeEl.classList.add("is-error");
-      relayProjectBadgeEl.classList.remove("is-active");
-    }
-  }
-
-  /**
-   * Render the Project & Relay strip from session and gate state.
-   * Uses textContent only so Brain labels cannot inject HTML.
-   */
-  function renderRelayStrip(session, classification, inFlight) {
-    if (session) activeRelaySession = session;
-    var sess = activeRelaySession || {};
-    var bound = Boolean(sess.project_root);
-    var mode = sess.relay_mode || "manual";
-    var slug = sess.project_slug || "";
-    if (classification !== undefined) activeRelayGate = classification || null;
-    var gate = activeRelayGate;
-    var paused = Boolean(sess.relay_paused);
-    var autoRounds = Number(sess.auto_hotfix_rounds || 0);
-    if (relayProjectBadgeEl) {
-      var label = bound ? ((slug || "project") + " · " + mode) : "Manual · Unbound";
-      // Auto loops stay visible on the project badge until the session pauses.
-      if (bound && mode === "auto" && autoRounds > 0) {
-        label += " · loop " + autoRounds + "/3";
-      }
-      relayProjectBadgeEl.textContent = label;
-      relayProjectBadgeEl.classList.remove("is-active", "is-error", "is-auto");
-      if (inFlight || relayExportBusy) relayProjectBadgeEl.classList.add("is-active");
-      if (bound && mode === "auto" && !paused) relayProjectBadgeEl.classList.add("is-auto");
-    }
-    if (relayGateBadgeEl) {
-      var gateLabel = gate && gate.gate_required ? String(gate.gate_label || "Action required") : "";
-      relayGateBadgeEl.textContent = gateLabel;
-      relayGateBadgeEl.hidden = !gateLabel;
-    }
-    // Pause badge and toggle use textContent / aria only so Brain labels cannot inject HTML.
-    if (relayPausedBadgeEl) {
-      var pauseReason = String(sess.relay_pause_reason || "");
-      relayPausedBadgeEl.textContent = pauseReason ? "Paused · " + pauseReason : "Paused";
-      relayPausedBadgeEl.hidden = !paused;
-    }
-    if (btnRelayPauseEl) {
-      btnRelayPauseEl.hidden = !bound;
-      btnRelayPauseEl.setAttribute("aria-pressed", paused ? "true" : "false");
-      setButtonIcon(
-        btnRelayPauseEl,
-        paused ? "bi-play-circle" : "bi-pause-circle",
-        paused ? "Resume relay" : "Pause relay",
-        {
-          title: paused ? "Resume relay" : "Pause relay",
-          ariaLabel: paused ? "Resume relay" : "Pause relay",
-        }
-      );
-    }
-    if (relayStatusBarEl) relayStatusBarEl.hidden = false;
-  }
-
-  /**
-   * Toggle the operator pause kill switch for the active bound session.
-   * Resume sends reset_loop so a halted auto-loop can continue after review.
-   */
-  function toggleRelayPause() {
-    if (!activeSessionId || relayPauseBusy) return;
-    var paused = Boolean(activeRelaySession && activeRelaySession.relay_paused);
-    var path = paused ? "/relay/resume" : "/relay/pause";
-    var payload = paused ? { reset_loop: true } : {};
-    // Bind the response to the session that started the request.
-    var targetSessionId = activeSessionId;
-    relayPauseBusy = true;
-    if (btnRelayPauseEl) {
-      btnRelayPauseEl.disabled = true;
-      btnRelayPauseEl.setAttribute("aria-busy", "true");
-    }
-    function clearRelayPauseBusy() {
-      relayPauseBusy = false;
-      if (btnRelayPauseEl) {
-        btnRelayPauseEl.disabled = false;
-        btnRelayPauseEl.setAttribute("aria-busy", "false");
-      }
-    }
-    fetchWithTimeout("/api/sessions/" + encodeURIComponent(targetSessionId) + path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
-      body: JSON.stringify(payload),
-    })
-      .then(parseJsonResponse)
-      .then(function (res) {
-        clearRelayPauseBusy();
-        if (!res) return;
-        if (!res.ok || !res.data.session) {
-          if (activeSessionId === targetSessionId) {
-            var reason = (res.data && res.data.error) || "Failed to update relay pause";
-            setRelayError(reason);
-            announceA11y(reason);
-          }
-          return;
-        }
-        // Keep the in-memory session list current even if the operator switched chats.
-        sessions = sessions.map(function (s) {
-          return s.session_id === res.data.session.session_id ? res.data.session : s;
-        });
-        if (activeSessionId !== targetSessionId) return;
-        activeRelaySession = res.data.session;
-        setRelayError("");
-        renderRelayStrip(res.data.session, activeRelayGate, false);
-        announceA11y(res.data.session.relay_paused ? "Relay paused" : "Relay resumed");
-      })
-      .catch(function () {
-        clearRelayPauseBusy();
-        if (activeSessionId !== targetSessionId) return;
-        setRelayError("Failed to update relay pause");
-        announceA11y("Failed to update relay pause");
-      });
-  }
-
-  /**
-   * Export one assistant Hands XML card into the bound project inbox.
-   * Success copies the one-line trigger pointer. Failures stay inline.
-   */
-  function exportRelayXml(msg, exportBtn) {
-    if (!msg || !activeSessionId) return;
-    if (relayExportBusy) return;
-    var messageId = msg.message_id || "";
-    if (!messageId) return;
-    // Capture the session that started the export so a later switch cannot paint a stale error.
-    var targetSessionId = activeSessionId;
-    relayExportBusy = true;
-    renderRelayStrip(activeRelaySession, activeRelayGate, true);
-    if (exportBtn) {
-      exportBtn.disabled = true;
-      if (typeof exportBtn.setAttribute === "function") {
-        exportBtn.setAttribute("aria-busy", "true");
-      }
-    }
-    fetchWithTimeout("/api/sessions/" + encodeURIComponent(targetSessionId) + "/relay/export", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
-      body: JSON.stringify({ message_id: messageId }),
-    })
-      .then(parseJsonResponse)
-      .then(function (res) {
-        relayExportBusy = false;
-        // Ignore UI mutations when the operator already switched away from the exporting session.
-        if (activeSessionId !== targetSessionId) return;
-        renderRelayStrip(activeRelaySession, activeRelayGate, false);
-        if (!res) return;
-        if (!res.ok) {
-          var reason = (res.data && res.data.error) || ("HTTP " + res.status);
-          setRelayError(reason);
-          announceA11y(reason);
-          if (exportBtn) {
-            exportBtn.disabled = false;
-            exportBtn.setAttribute("aria-busy", "false");
-            if (exportBtn.classList) exportBtn.classList.add("is-error");
-          }
-          return;
-        }
-        var trigger = String((res.data && res.data.trigger_text) || "");
-        var warning = String((res.data && res.data.tmux_warning) || "");
-        if (exportBtn) {
-          setButtonIcon(exportBtn, "bi-check2", "Exported", {
-            title: "Exported",
-            ariaLabel: "Exported",
-          });
-          exportBtn.disabled = false;
-          exportBtn.setAttribute("aria-busy", "false");
-          if (exportBtn.classList) exportBtn.classList.remove("is-error");
-        }
-        if (trigger) {
-          copyTextToClipboard(trigger).catch(function () {});
-        }
-        announceA11y(warning ? "Exported with tmux fallback" : "Exported");
-        // Inbox fallback still copies the trigger, then surfaces the tmux warning inline.
-        setRelayError(warning);
-      })
-      .catch(function () {
-        relayExportBusy = false;
-        if (activeSessionId !== targetSessionId) return;
-        renderRelayStrip(activeRelaySession, activeRelayGate, false);
-        setRelayError("Export failed");
-        announceA11y("Export failed");
-        if (exportBtn) {
-          exportBtn.disabled = false;
-          exportBtn.setAttribute("aria-busy", "false");
-          if (exportBtn.classList) exportBtn.classList.add("is-error");
-        }
-      });
-  }
-
-  /** PATCH the active session binding and refresh the relay strip. */
-  function saveRelayBinding(payload) {
-    if (!activeSessionId) {
-      setRelayError("Select a chat before binding a project");
-      return;
-    }
-    fetchWithTimeout("/api/sessions/" + encodeURIComponent(activeSessionId), {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
-      body: JSON.stringify(payload),
-    })
-      .then(parseJsonResponse)
-      .then(function (res) {
-        if (!res) return;
-        if (!res.ok || !res.data.session) {
-          var reason = (res.data && res.data.error) || "Failed to save binding";
-          if (res.status === 409 && res.data && res.data.existing_session_id) {
-            reason = reason + " (" + res.data.existing_session_id + ")";
-          }
-          setRelayError(reason);
-          announceA11y(reason);
-          return;
-        }
-        sessions = sessions.map(function (s) {
-          return s.session_id === res.data.session.session_id ? res.data.session : s;
-        });
-        setRelayError("");
-        renderRelayStrip(res.data.session, activeRelayGate, false);
-        fillRelayForm(res.data.session);
-        announceA11y(res.data.session.project_root ? "Project bound" : "Project unbound");
-        if (activeSessionId) selectSession(activeSessionId);
-      })
-      .catch(function () {
-        setRelayError("Failed to save binding");
-      });
-  }
-
-  /** Bind the Project & Relay popover controls. Missing DOM ids are ignored. */
-  function installBrainRelayUi() {
-    closeRelayPopover();
-    if (btnRelayPauseEl) {
-      btnRelayPauseEl.addEventListener("click", function (evt) {
-        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
-        toggleRelayPause();
-      });
-    }
-    if (btnRelaySettingsEl) {
-      btnRelaySettingsEl.addEventListener("click", function (evt) {
-        if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
-        toggleRelayPopover();
-      });
-    }
-    if (btnRelaySaveEl) {
-      btnRelaySaveEl.addEventListener("click", function () {
-        var root = relayProjectRootEl ? String(relayProjectRootEl.value || "").trim() : "";
-        var mode = relayModeSelectEl ? String(relayModeSelectEl.value || "manual") : "manual";
-        var driver = relayDriverSelectEl && relayDriverSelectEl.value === "tmux" ? "tmux" : "inbox";
-        var windowName = relayTmuxWindowEl ? String(relayTmuxWindowEl.value || "").trim() : "";
-        var target = {
-          driver: driver,
-          tmux_session: relayTmuxSessionEl ? String(relayTmuxSessionEl.value || "").trim() : "",
-          tmux_window: windowName || "hands",
-          hands_cli: relayHandsCliEl ? String(relayHandsCliEl.value || "") : "",
-          auto_spawn: Boolean(relayAutoSpawnEl && relayAutoSpawnEl.checked),
-          telegram_ping: Boolean(relayTelegramPingEl && relayTelegramPingEl.checked),
-        };
-        saveRelayBinding({
-          project_root: root,
-          relay_mode: mode,
-          hands_target: target,
-        });
-      });
-    }
-    if (btnRelayUnbindEl) {
-      btnRelayUnbindEl.addEventListener("click", function () {
-        saveRelayBinding({ project_root: "" });
-      });
-    }
-    if (btnRelayCreateTokenEl) {
-      btnRelayCreateTokenEl.addEventListener("click", function () {
-        fetchWithTimeout("/api/tokens", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json", "X-Requested-With": "brain-viewer" },
-          body: JSON.stringify({ label: "browser", scopes: ["read", "chat", "relay"] }),
-        })
-          .then(parseJsonResponse)
-          .then(function (res) {
-            if (!res) return;
-            if (!res.ok || !res.data.token) {
-              var reason = (res.data && res.data.error) || "Token create failed";
-              setRelayError(reason);
-              announceA11y(reason);
-              return;
-            }
-            if (relayTokenOutputEl) {
-              relayTokenOutputEl.hidden = false;
-              relayTokenOutputEl.value = String(res.data.token);
-            }
-            announceA11y("API token created");
-          })
-          .catch(function () {
-            setRelayError("Token create failed");
-          });
-      });
-    }
-    renderRelayStrip(activeRelaySession, activeRelayGate, false);
-  }
-
   /** Toggle the alerts popover from the header button. */
   function toggleNotifyPopover() {
     if (!notifyPopoverEl) return;
@@ -1328,9 +840,6 @@
     if (kind === "turn_error") {
       title = "Brain ACP Chat error";
       body = "Turn failed";
-    } else if (kind === "relay_gate") {
-      title = (data && data.project_slug ? "[" + data.project_slug + "] " : "Brain ACP Chat — ") + ((data && data.gate_label) || "Action required");
-      body = (data && data.gate_label) || "Action required";
     } else if (notifyPreview && data && data.message && data.message.content) {
       body = sanitizeNotifyPreview(data.message.content) || "Reply ready";
     }
@@ -1678,12 +1187,6 @@
     pendingComments = [];
     cancelSessionPin();
     closeNotifyPopover();
-    closeRelayPopover();
-    activeRelaySession = null;
-    activeRelayGate = null;
-    clearRelayWorkingBadge();
-    setRelayDeliveryBadge("", "");
-    renderRelayStrip(null, null, false);
     clearNotifyTitle();
     renderReviewCommentsTray();
     swipeGesture = null;
@@ -2292,22 +1795,6 @@
           );
         });
         actions.appendChild(toggleBtn);
-      }
-
-      var boundRoot = activeRelaySession && activeRelaySession.project_root;
-      if (Number(msg.xml_count || 0) > 0 && boundRoot) {
-        var exportBtn = document.createElement("button");
-        exportBtn.type = "button";
-        exportBtn.className = "msg-action-btn btn-relay-export btn-icon-only";
-        setButtonIcon(exportBtn, "bi-send-arrow-up", "Send to Hands", {
-          title: "Export XML to Hands inbox",
-          ariaLabel: "Export XML to Hands inbox",
-        });
-        exportBtn.addEventListener("click", function (evt) {
-          evt.stopPropagation();
-          exportRelayXml(msg, exportBtn);
-        });
-        actions.appendChild(exportBtn);
       }
     } else if (msg && msg.role === "user" && content) {
       var copyPrompt = makeCopyButton(content, "Copy");
@@ -3197,9 +2684,6 @@
         []
     );
     renderSessionMeta(data.session.meta);
-    setRelayDeliveryBadge("", "");
-    hydrateRelayWorkingBadge(data.active_handoff || null);
-    renderRelayStrip(data.session, data.active_gate || null, Boolean(data.in_flight));
     feedEl.replaceChildren();
     clearStreamTimer();
     resetStreamingState();
@@ -3546,97 +3030,7 @@
       var nextMeta = data.meta || (data.session && data.session.meta);
       if (nextMeta) renderSessionMeta(nextMeta);
       maybeScrollToBottom(wasNear);
-      if (data.session) renderRelayStrip(data.session, data.classification || null, false);
-      else if (data.classification) renderRelayStrip(activeRelaySession, data.classification, false);
-      // Gate turns get a dedicated relay_gate notification instead of the generic Reply ready ping.
-      if (!(data.classification && data.classification.gate_required === true)) {
-        deliverTurnNotification("done", data);
-      }
-    });
-    es.addEventListener("relay_gate", function (evt) {
-      var data = safeJsonParse(evt.data);
-      if (!data || data.session_id !== activeSessionId) return;
-      // A non-empty gate_label overrides the classification label, including delivery errors.
-      var baseGate = data.classification
-        ? {
-            kind: data.classification.kind,
-            gate_required: data.classification.gate_required,
-            gate_label: data.classification.gate_label,
-          }
-        : { gate_required: true, gate_label: data.gate_label || "" };
-      if (data.gate_label) {
-        baseGate.gate_required = true;
-        baseGate.gate_label = String(data.gate_label);
-      }
-      renderRelayStrip(activeRelaySession, baseGate, false);
-      if (data.reason) setRelayError(String(data.reason));
-      var gateText = baseGate.gate_label ? String(baseGate.gate_label) : "";
-      var reasonText = data.reason ? String(data.reason) : "";
-      var announcement = gateText;
-      if (reasonText && announcement.indexOf(reasonText) < 0) {
-        announcement = announcement ? announcement + " " + reasonText : reasonText;
-      }
-      if (announcement) announceA11y(announcement);
-      deliverTurnNotification("relay_gate", data);
-    });
-    es.addEventListener("relay_state", function (evt) {
-      var data = safeJsonParse(evt.data);
-      if (!data || data.session_id !== activeSessionId) return;
-      var next = data.session || data;
-      if (next && next.session_id) {
-        activeRelaySession = next;
-        sessions = sessions.map(function (s) {
-          return s.session_id === next.session_id ? Object.assign({}, s, next) : s;
-        });
-      }
-      renderRelayStrip(activeRelaySession, activeRelayGate, false);
-      announceA11y(next && next.relay_paused ? "Relay paused" : "Relay state updated");
-    });
-    es.addEventListener("relay_handoff", function (evt) {
-      var data = safeJsonParse(evt.data);
-      if (!data || data.session_id !== activeSessionId) return;
-      var handoffRow = data.handoff || {};
-      var handoffStatus = String(handoffRow.status || (data.tmux_delivered ? "delivered" : "exported"));
-      // Delivery starts the elapsed lamp. An inbox fallback settles it without a spinner.
-      if (handoffStatus === "inbox_fallback") {
-        renderRelayWorkingBadge(handoffRow, "failed", data.tmux_warning || handoffRow.error || "");
-      } else if (handoffStatus === "delivered" || handoffStatus === "exported") {
-        if (!handoffRow.created_at) {
-          handoffRow = Object.assign({}, handoffRow, { created_at: Date.now() });
-        }
-        renderRelayWorkingBadge(handoffRow, "working");
-      }
-      var handoffId = data.handoff && data.handoff.handoff_id ? String(data.handoff.handoff_id) : "";
-      var target = data.tmux_target ? String(data.tmux_target) : "";
-      if (data.tmux_delivered) {
-        setRelayError("");
-        renderRelayStrip(activeRelaySession, null, false);
-        var delivered = "Delivered to tmux";
-        if (target && handoffId) delivered = "Delivered · " + target + " (" + handoffId + ")";
-        else if (handoffId) delivered = "Delivered · " + handoffId;
-        setRelayDeliveryBadge(delivered, delivered);
-        announceA11y(delivered);
-        return;
-      }
-      // Fallback warnings stay inline and never hide the manual XML export controls.
-      if (handoffId) {
-        var exported = "Exported · " + handoffId;
-        setRelayDeliveryBadge(exported, data.inbox_relpath ? String(data.inbox_relpath) : exported);
-      }
-      if (data.tmux_warning) {
-        setRelayError(String(data.tmux_warning));
-        announceA11y(String(data.tmux_warning));
-      }
-    });
-    es.addEventListener("relay_handoff_acked", function (evt) {
-      var data = safeJsonParse(evt.data);
-      if (!data || data.session_id !== activeSessionId) return;
-      var handoffObj = data.handoff || { handoff_id: data.handoff_id, error: data.error || "" };
-      renderRelayWorkingBadge(
-        handoffObj,
-        data.status === "acked" ? "acked" : "failed",
-        data.error || ""
-      );
+      deliverTurnNotification("done", data);
     });
     es.addEventListener("turn_error", function (evt) {
       var data = safeJsonParse(evt.data);
@@ -3690,10 +3084,6 @@
     hideSlashMenu();
     hidePhrasesMenu();
     closeNotifyPopover();
-    activeRelayGate = null;
-    clearRelayWorkingBadge();
-    setRelayDeliveryBadge("", "");
-    closeRelayPopover();
     clearStreamTimer();
     stopReconnectPoll();
     resetStreamingState();
@@ -3857,14 +3247,6 @@
       voiceState === "sending"
     ) {
       return;
-    }
-    // A new prompt dismisses a settled Hands reply before the next turn starts.
-    if (
-      relayWorkingBadgeEl &&
-      relayWorkingBadgeEl.classList &&
-      relayWorkingBadgeEl.classList.contains("is-acked")
-    ) {
-      clearRelayWorkingBadge();
     }
     hidePhrasesMenu();
     var originalDraft = chatInputEl.value;
@@ -6092,10 +5474,6 @@
       closeSelectionPopover();
       return;
     }
-    if (relayPopoverEl && relayPopoverEl.hidden === false) {
-      closeRelayPopover();
-      return;
-    }
     if (notifyPopoverEl && notifyPopoverEl.hidden === false) {
       closeNotifyPopover();
       return;
@@ -6239,7 +5617,6 @@
   showThoughts = safeGet(THOUGHT_STORAGE_KEY) === "1";
   toggleThoughtsEl.checked = showThoughts;
   installBrainNotifications();
-  installBrainRelayUi();
   installBrainPwaPrompt();
 
   fetchWithTimeout("/api/session", { credentials: "same-origin" })

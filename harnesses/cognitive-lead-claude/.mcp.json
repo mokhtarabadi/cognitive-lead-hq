@@ -12,10 +12,6 @@
       "type": "http",
       "url": "http://127.0.0.1:8101/mcp"
     },
-    "brain": {
-      "type": "http",
-      "url": "http://127.0.0.1:8105/mcp"
-    },
     "web": {
       "type": "http",
       "url": "http://127.0.0.1:8107/mcp"

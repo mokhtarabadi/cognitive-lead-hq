@@ -14,7 +14,6 @@ REQUIRED = [
     "re-run the source tool once",
     "Smart Compact omission notice (`omitted-NNNN`)",
     "Code Mode truncated return (`truncated: true`",
-    "Brain oversized-turn stub (`[brain-output]` pointer with `output_address`)",
     "Bounded-retry rule: at most two recovery attempts",
     "never assume the tail",
 ]
@@ -28,20 +27,20 @@ def test_recovery_gate_text():
 
 def test_gate_is_cross_referenced_from_compaction_and_codemode():
     text = EXECUTOR.read_text(encoding="utf-8")
-    assert text.count("Omitted-Output Recovery Gate") >= 3, (
-        "gate must be named once plus referenced from the compaction and code-mode sections"
+    assert text.count("Omitted-Output Recovery Gate") >= 2, (
+        "gate must be named once plus referenced from the compaction section"
     )
 
 
-def test_three_paths_stay_distinct():
+def test_two_paths_stay_distinct():
     text = EXECUTOR.read_text(encoding="utf-8")
     gate_start = text.index("## Omitted-Output Recovery Gate")
     gate = text[
-        gate_start : text.index("## Capability Preflight (session start)", gate_start)
+        gate_start : text.index("## Subagent Delegation for Context Discovery", gate_start)
     ]
     for ordered in (
         "1. Smart Compact omission notice",
         "2. Code Mode truncated return",
-        "3. Brain oversized-turn stub",
     ):
         assert ordered in gate, f"numbered route missing: {ordered}"
+    assert "3. Brain oversized-turn stub" not in gate

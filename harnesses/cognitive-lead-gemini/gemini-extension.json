@@ -1,7 +1,7 @@
 {
   "name": "cognitive-lead-gemini",
   "version": "0.1.0",
-  "description": "Runs Gemini CLI (gemini and gemini --acp) as a Hands for the Cognitive Lead AI HQ: 8 MCP servers, cognitive-executor and cognitive-discovery agents, 27+1 skills, BeforeTool ZAC hook, Policy Engine rules, and GEMINI.md translation.",
+  "description": "Runs Gemini CLI (gemini and gemini --acp) as a Hands for the Cognitive Lead AI HQ: 7 MCP servers, cognitive-executor and cognitive-discovery agents, 27+1 skills, BeforeTool ZAC hook, Policy Engine rules, and GEMINI.md translation.",
   "contextFileName": "GEMINI.md",
   "excludeTools": [
     "mcp_browser_browser_run_code_unsafe",
@@ -22,10 +22,6 @@
     "lint": {
       "httpUrl": "http://127.0.0.1:8101/mcp",
       "timeout": 30000
-    },
-    "brain": {
-      "httpUrl": "http://127.0.0.1:8105/mcp",
-      "timeout": 1800000
     },
     "web": {
       "httpUrl": "http://127.0.0.1:8107/mcp",

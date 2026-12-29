@@ -131,7 +131,7 @@ Store this value — you will use it to construct absolute paths in the global c
 Create the global OpenCode directories:
 
 ```bash
-for d in mcp-context-server mcp-memory-server mcp-lint-server mcp-brain-bridge mcp-planner-server mcp-common zen-bridge; do
+for d in mcp-context-server mcp-memory-server mcp-lint-server mcp-planner-server mcp-common zen-bridge; do
   mkdir -p ~/.config/opencode/$d
 done
 mkdir -p ~/.config/opencode/skills
@@ -140,17 +140,15 @@ mkdir -p ~/.config/opencode/skills
 > `zen-bridge` is not an MCP server — it is the loopback gateway sidecar on
 > `127.0.0.1:8081`. It is installed globally alongside the servers so one
 > provisioning pass covers both. See the copy block below and `docs/zen-bridge.md`.
-> `mcp-brain-bridge` uses `manual | relay` (`COGNITIVE_MODE=relay`,
-> `BRAIN_VIEWER_URL`, `BRAIN_VIEWER_TOKEN_FILE`), not retired provider credentials.
 
 ---
 
 ## 5. Copy MCP Servers and Make Them Executable
 
-Copy the MCP server modules from the cloned repo. Every server is multi-module (`brain-bridge` = `server.py` + `capability.py`/`preflight.py`/`relay_v2.py`/`parse_brain_output.py`), so copy **all `*.py`**. Each dir also carries `pyproject.toml` + committed `uv.lock` — copy those too so launches resolve locked deps:
+Copy the MCP server modules from the cloned repo. Each dir carries `pyproject.toml` + committed `uv.lock` — copy those too so launches resolve locked deps:
 
 ```bash
-for d in mcp-context-server mcp-memory-server mcp-lint-server mcp-brain-bridge; do
+for d in mcp-context-server mcp-memory-server mcp-lint-server; do
   cp /tmp/cognitive-lead-hq/$d/*.py ~/.config/opencode/$d/
   cp /tmp/cognitive-lead-hq/$d/pyproject.toml /tmp/cognitive-lead-hq/$d/uv.lock ~/.config/opencode/$d/
   chmod +x ~/.config/opencode/$d/server.py
@@ -167,7 +165,7 @@ cp -r /tmp/cognitive-lead-hq/mcp-planner-server/static/. \
    ~/.config/opencode/mcp-planner-server/static/
 chmod +x ~/.config/opencode/mcp-planner-server/server.py
 
-# zen-bridge: optional loopback gateway sidecar (retired from brain_turn relay path).
+# zen-bridge: optional loopback gateway sidecar.
 # Built with uv sync --frozen below/in §7.5.
 cp /tmp/cognitive-lead-hq/zen-bridge/{proxy.py,pyproject.toml,uv.lock,README.md,DECISIONS.md} \
    ~/.config/opencode/zen-bridge/
@@ -179,18 +177,10 @@ cp /tmp/cognitive-lead-hq/system-prompt.md ~/.config/opencode/system-prompt.md
 # Vendor the non-interactive shell strategy globally (instructions file)
 cp /tmp/cognitive-lead-hq/docs/opencode-shell-strategy.md ~/.config/opencode/opencode-shell-strategy.md
 
-# Code-backed mode switch: projects ship `.opencode/cognitive-mode.json`
-# ({ "mode": "manual" } by default; set "relay", or COGNITIVE_MODE=relay,
-# to enable `brain_turn`). Legacy `automatic` fails closed to `manual`.
-# `COGNITIVE_MODE` overrides the file per session.
-
 # --- credentials: create the repo .env, then seed it globally ---------------
 # 1. Create the repo .env from the template and fill the keys:
 #      cp /tmp/cognitive-lead-hq/.env.example /tmp/cognitive-lead-hq/.env
-#      # edit: COGNITIVE_MODE, BRAIN_VIEWER_URL, BRAIN_VIEWER_TOKEN_FILE,
-#      #       TELEGRAM_*
-#      # mcp-brain-bridge accepts manual | relay. Set COGNITIVE_MODE=relay
-#      # only after the Brain ACP Chat token file exists.
+#      # edit: TELEGRAM_* (optional)
 #    The MCP servers self-load .env at import in this order (first match wins):
 #      <server-dir>/.env  ->  <server-dir>/../.env  ->  <cwd>/.env
 #    - repo runs use /tmp/cognitive-lead-hq/.env (= <server-dir>/../.env)
@@ -270,9 +260,9 @@ After this, the `cognitive-executor` will be available as a primary agent, enfor
 
 ## 7. Configure Global opencode.json (with Absolute Paths)
 
-Create or update `~/.config/opencode/opencode.json`. You MUST use **absolute paths** in the `command` array — resolve the `~` to the full home directory path discovered in Step 3. The project ships **8 MCP servers** (3 core + `brain` bridge + `blowsh` public web search/crawl + `telegram` account routing + `planner` capacity/QA gating + `browser` local headless Chromium UI/a11y QA via `@playwright/mcp@0.0.88` on `:8109`, strictly separate from `blowsh` on `:8107`).
+Create or update `~/.config/opencode/opencode.json`. You MUST use **absolute paths** in the `command` array — resolve the `~` to the full home directory path discovered in Step 3. The project ships **7 MCP servers** (3 core + `blowsh` public web search/crawl + `telegram` account routing + `planner` capacity/QA gating + `browser` local headless Chromium UI/a11y QA via `@playwright/mcp@0.0.88` on `:8109`, strictly separate from `blowsh` on `:8107`).
 
-Write the following JSON (replace `$HOME` with the actual home directory path only where it still appears — the `mcp` entries are loopback URLs shared by every session and project, so they contain no paths at all). V2 structure per https://opencode.ai/v2/docs/mcp-servers/ (verified 2026-09-29): each MCP runs as **one supervised singleton** on `127.0.0.1` (see `docs/services.md` + Step 7.5), and OpenCode connects via `mcp.servers` entries with `type: "remote"` + `url` + `disabled: false` + `timeout: {catalog, execution}` (ours are raised above the 5000ms default — 15s standard, 120s `custom_context` execution for slow graph builds/queries, 300s telegram, 960s blowsh, 1200s brain). No session ever spawns its own server processes: with 2+ sessions open the OS process count per server stays exactly one.
+Write the following JSON (replace `$HOME` with the actual home directory path only where it still appears — the `mcp` entries are loopback URLs shared by every session and project, so they contain no paths at all). V2 structure per https://opencode.ai/v2/docs/mcp-servers/ (verified 2026-09-29): each MCP runs as **one supervised singleton** on `127.0.0.1` (see `docs/services.md` + Step 7.5), and OpenCode connects via `mcp.servers` entries with `type: "remote"` + `url` + `disabled: false` + `timeout: {catalog, execution}` (ours are raised above the 5000ms default — 15s standard, 120s `custom_context` execution for slow graph builds/queries, 300s telegram, 960s blowsh). No session ever spawns its own server processes: with 2+ sessions open the OS process count per server stays exactly one.
 
 ```json
 {
@@ -301,13 +291,6 @@ Write the following JSON (replace `$HOME` with the actual home directory path on
         "codemode": true,
         "disabled": false,
         "timeout": { "catalog": 15000, "execution": 15000 }
-      },
-      "brain": {
-        "type": "remote",
-        "url": "http://127.0.0.1:8105/mcp",
-        "codemode": true,
-        "disabled": false,
-        "timeout": { "catalog": 600000, "execution": 1800000 }
       },
       "blowsh": {
         "type": "remote",
@@ -346,7 +329,6 @@ Write the following JSON (replace `$HOME` with the actual home directory path on
     "lint_markdown": "allow",
     "lint_task_file": "allow",
     "lint_all_tasks": "allow",
-    "brain_turn": "allow",
     "store_memory": "allow",
     "delete_memory": "ask",
     "read_memory": "allow",
@@ -421,11 +403,9 @@ The `cli.json` `plugins` entry enables the todolist TUI sidebar strip.
 
 **Important:** Replace `$HOME` with the actual absolute path resolved in Step 3 (e.g., `/home/alice` or `/Users/alice`). This is critical — MCP servers will NOT work with relative paths or `~` in the global config because OpenCode may be invoked from any working directory.
 
-**Launch form + credentials:** no session spawns servers anymore — the 8 MCP singletons run as supervised services on `127.0.0.1:8101-8103, 8105-8109` (plus `brain-viewer` on `:8110` and optional `zen-bridge` on `:8081`, started in Step 7.5, full map in `docs/services.md`), and the config above only points at them via `type: "remote"`. The old per-session stdio storm is gone by construction. Relay turns use `BRAIN_VIEWER_URL` (`http://127.0.0.1:8110`), `BRAIN_VIEWER_TOKEN_FILE` (`~/.config/opencode/brain-viewer-relay.token`, mode `0600`), and `BRAIN_RELAY_TIMEOUT_S=900` (keep client execution timeout above it, e.g. `1800000ms`). Credentials (`BRAIN_*`, `TELEGRAM_*`) are **not** in the OpenCode config: each server self-loads `.env` at import, in order `<server-dir>/.env` → `<server-dir>/../.env` → `<cwd>/.env`, never overriding real process env. For the global install that effective file is **`~/.config/opencode/.env`** (seeded in Step 5, `chmod 600`); for servers run straight from the repo it is the repo-root `.env`. Telegram prerequisites (clone + `uv sync` + `.env` + allowed-root dirs) are still installed per §7.6 — only the launch moved into the `mcp-telegram` service.
+**Launch form + credentials:** no session spawns servers anymore — the 7 MCP singletons run as supervised services on `127.0.0.1:8101-8103, 8106-8109` (plus `brain-viewer` on `:8110` and optional `zen-bridge` on `:8081`, started in Step 7.5, full map in `docs/services.md`), and the config above only points at them via `type: "remote"`. The old per-session stdio storm is gone by construction. Credentials (`TELEGRAM_*`) are **not** in the OpenCode config: each server self-loads `.env` at import, in order `<server-dir>/.env` → `<server-dir>/../.env` → `<cwd>/.env`, never overriding real process env. For the global install that effective file is **`~/.config/opencode/.env`** (seeded in Step 5, `chmod 600`); for servers run straight from the repo it is the repo-root `.env`. Telegram prerequisites (clone + `uv sync` + `.env` + allowed-root dirs) are still installed per §7.6 — only the launch moved into the `mcp-telegram` service.
 
-**QA/review run through the bridge:** the Hands calls `brain_turn` with the instruction + task file (see the Bridge section in `agents/cognitive-executor.md`); history continues under the active session thread (ambient `OPENCODE_SESSION_ID` auto-detection). No per-persona commands or learning stores.
-
-> **Project vs Global `opencode.json` (full V2, 2026-10-01):** The **repo's** `opencode.json` (committed) carries **no `mcp` section at all** — all 8 MCP servers live in the **global** `~/.config/opencode/opencode.json` (created here) under `mcp.servers` as `type: "remote"` loopback URLs (identical for every user — no per-machine paths). New installations and `global-install-upgrade` (Step 5 in `.opencode/memory/workflows/global-install-upgrade.md`) must keep this split — `diff` of repo vs global `opencode.json` will always differ (repo has no `mcp`, global has 8 remote entries) by design; verify global shows 8 `127.0.0.1:810*/mcp` URLs (8101 lint, 8102 context, 8103 memory, 8105 brain, 8106 telegram, 8107 blowsh, 8108 planner, 8109 browser — there is no 8104 entry, the decision server was retired).
+> **Project vs Global `opencode.json` (full V2, 2026-10-01):** The **repo's** `opencode.json` (committed) carries **no `mcp` section at all** — all 7 MCP servers live in the **global** `~/.config/opencode/opencode.json` (created here) under `mcp.servers` as `type: "remote"` loopback URLs (identical for every user — no per-machine paths). New installations and `global-install-upgrade` (Step 5 in `.opencode/memory/workflows/global-install-upgrade.md`) must keep this split — `diff` of repo vs global `opencode.json` will always differ (repo has no `mcp`, global has 7 remote entries) by design; verify global shows 7 `127.0.0.1:810*/mcp` URLs (8101 lint, 8102 context, 8103 memory, 8106 telegram, 8107 blowsh, 8108 planner, 8109 browser — ports 8104 and 8105 are retired).
 
 **Telegram is optional and runs as streamable HTTP (`127.0.0.1:8106/mcp`):** the `mcp-telegram` systemd service runs from `~/.config/opencode/mcp-telegram-server` with three allowed roots (`/tmp/telegram-mcp` for temp state + `~/.config/opencode/mcp-telegram-server/downloads` for exported media + `$HOME` so home files upload). The server is installed in Step 7.6 even before you have API credentials; it stays idle (no `TELEGRAM_SESSION_STRING`) until you finish 7.6. For Docker blowsh no host binary is needed — pull the auto-built `ghcr.io/mokhtarabadi/blowsh-mcp:latest` per Step 7.6 and run it with direct egress by default; when a proxy is needed, set the generic `PROXY_TYPE` / `PROXY_HOST` / `PROXY_PORT` / `PROXY_BYPASS` variables to any HTTP proxy you operate.
 
@@ -436,13 +416,13 @@ The `cli.json` `plugins` entry enables the todolist TUI sidebar strip.
 The config in Step 7 points at services — they must be running before OpenCode connects. Full reference: `docs/services.md`.
 
 ```bash
-# Singletons (Linux): install + start the 8 systemd user units + brain-viewer (services/web-shell.service and services/code-server.service are optional)
+# Singletons (Linux): install + start the 7 systemd user units + brain-viewer (services/web-shell.service and services/code-server.service are optional)
 # (run from your clone of this repo — services/ ships in the clone, no /tmp copy needed)
 mkdir -p ~/.config/systemd/user
 cp services/mcp-*.service services/zen-bridge.service services/brain-viewer.service ~/.config/systemd/user/
 
 # Sync frozen venvs from committed uv.lock BEFORE starting the units
-for srv in mcp-lint-server mcp-context-server mcp-memory-server mcp-brain-bridge mcp-planner-server; do
+for srv in mcp-lint-server mcp-context-server mcp-memory-server mcp-planner-server; do
   (cd ~/.config/opencode/"$srv" && uv sync --frozen)
 done
 
@@ -472,7 +452,7 @@ npx --prefix ~/.config/opencode/mcp-browser-server playwright install chromium
 # EOF
 
 systemctl --user daemon-reload
-for s in lint context memory brain telegram planner browser; do
+for s in lint context memory telegram planner browser; do
   systemctl --user enable --now mcp-$s
 done
 
@@ -484,10 +464,6 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/health   # 200
 # brain-viewer: loopback Brain ACP Chat UI + stdio bridge on 127.0.0.1:8110
 systemctl --user enable --now brain-viewer.service
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8110/api/health   # 200
-
-# Optional relay-mode token: mint a 0600 non-symlink Bearer file before enabling COGNITIVE_MODE=relay.
-# uv run python brain-viewer/server.py --create-token brain-bridge-v2 --token-scopes read,chat,relay --out-file ~/.config/opencode/brain-viewer-relay.token
-# Optional Telegram Human-Gate env: BRAIN_VIEWER_TELEGRAM_BOT_TOKEN, BRAIN_VIEWER_TELEGRAM_CHAT_ID, and optional BRAIN_VIEWER_TELEGRAM_THREAD_ID.
 
 # Blowsh runs with direct egress by default. Proxy support is opt-in and
 # backend-agnostic: point PROXY_TYPE/PROXY_HOST/PROXY_PORT at any HTTP proxy
@@ -527,7 +503,7 @@ Verify before continuing:
 ```bash
 # `opencode mcp list` prints "No MCP servers configured" on v2.1.4 even when the
 # entries are live, so read the resolved config instead:
-opencode debug config | grep -c '127.0.0.1:810'   # 8 MCP entries resolved
+opencode debug config | grep -c '127.0.0.1:810'   # 7 MCP entries resolved
 systemctl --user is-active mcp-planner   # active
 systemctl --user is-active mcp-browser   # active
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8108/        # 200 — planner dashboard
@@ -759,10 +735,10 @@ sudo loginctl enable-linger "$USER"
 
 ## 7.11. Antigravity Global Install (Optional — Second Hands)
 
-If Google Antigravity (`agy` CLI, App, or IDE) is installed on this machine, install the bundled `cognitive-lead` plugin globally so Antigravity can act as a Hands in any project using the same 8 singleton MCP daemons. No OpenCode file is modified.
+If Google Antigravity (`agy` CLI, App, or IDE) is installed on this machine, install the bundled `cognitive-lead` plugin globally so Antigravity can act as a Hands in any project using the same 7 singleton MCP daemons. No OpenCode file is modified.
 
 ```bash
-# 1. Verify the generated plugin (3 agents: cognitive-executor, cognitive-discovery, cognitive-brain + 27 skills + 8 MCP servers + ZAC hook + rule)
+# 1. Verify the generated plugin (3 agents: cognitive-executor, cognitive-discovery, cognitive-brain + 27 skills + 7 MCP servers + ZAC hook + rule)
 python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
 agy plugin validate --strict /tmp/cognitive-lead-hq/harnesses/cognitive-lead-agy
 
@@ -786,7 +762,6 @@ Configure non-critical permissions in `~/.gemini/antigravity-cli/settings.json` 
       "write_file(/tmp)",
       "mcp(cognitive-lead_context/*)",
       "mcp(cognitive-lead_lint/*)",
-      "mcp(cognitive-lead_brain/*)",
       "mcp(cognitive-lead_web/*)",
       "mcp(cognitive-lead_telegram/*)",
       "mcp(cognitive-lead_planner/*)",
@@ -821,7 +796,7 @@ OpenCode's three plugins (`smart-compact`, `opencode-goal-plugin`, `opencode-tod
 
 ## 7.12. Cursor / Grok Build Global Install (Optional — Third Hands)
 
-If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, install the generated adapter globally into `~/.cursor/` so `agent` works as a Hands in any project using the same 8 singleton MCP daemons. Never create `~/.agents/skills/` (OpenCode requires `~/.config/opencode/skills/` as the sole global root); Cursor global skills live in `~/.cursor/skills/`. A unified Grok install must not overwrite `~/.local/bin/cursor-agent`; keep that symlink on the standalone Cursor CLI under `~/.local/share/cursor-agent/`. `scripts/acp-hands.sh serve cursor` fails closed when PATH `cursor-agent` is a Grok binary.
+If Cursor (`agent` CLI or Desktop/IDE, unified under Grok Build) is installed, install the generated adapter globally into `~/.cursor/` so `agent` works as a Hands in any project using the same 7 singleton MCP daemons. Never create `~/.agents/skills/` (OpenCode requires `~/.config/opencode/skills/` as the sole global root); Cursor global skills live in `~/.cursor/skills/`. A unified Grok install must not overwrite `~/.local/bin/cursor-agent`; keep that symlink on the standalone Cursor CLI under `~/.local/share/cursor-agent/`. `scripts/acp-hands.sh serve cursor` fails closed when PATH `cursor-agent` is a Grok binary.
 
 ```bash
 python3 /tmp/cognitive-lead-hq/scripts/build_antigravity_plugin.py --check
@@ -849,7 +824,6 @@ Merge non-critical permissions into `~/.cursor/cli-config.json` (preserving `aut
       "Mcp(memory:store_memory)",
       "Mcp(memory:rebuild_memory_index)",
       "Mcp(lint:*)",
-      "Mcp(brain:*)",
       "Mcp(web:*)",
       "Mcp(telegram:*)",
       "Mcp(planner:*)",
@@ -956,7 +930,7 @@ rm -rf /tmp/cognitive-lead-hq
 
 ## 9. Customize the Manager Profile
 
-A copy of `system-prompt.md` has been saved to `~/.config/opencode/` for your convenience. Manual Mode (`.opencode/cognitive-mode.json` `manual`, the default) and Relay Mode (`relay`, or `COGNITIVE_MODE=relay`) both use that unified prompt. Legacy `automatic` fails closed to `manual`. The current `AGENTS.md` / `<system_version>` `10.0.2` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
+A copy of `system-prompt.md` has been saved to `~/.config/opencode/` for your convenience. The platform runs one unified supervised workflow using that single prompt. The current `AGENTS.md` / `<system_version>` `10.0.2` design keeps the operational framework (personas, workflows, constraints, Clarification Halt, Goal-Oriented Tasks, Parallel Agent Execution) in the system prompt while project-specific Manager configuration lives in your project's `AGENTS.md` file.
 
 **Instruction for AI:** If you are setting this up for a new user, advise them to add a `## Manager Notes` section to their project's `AGENTS.md` with their identity, background, technical skills, and leadership goals. The system prompt handles HOW the AI works; the project's AGENTS.md handles WHO it works for.
 
@@ -976,32 +950,32 @@ After completing all steps, verify:
 - [ ] `~/.config/opencode/system-prompt.md` exists
 - [ ] `~/.config/opencode/system-prompt.manual.md` does not exist
 - [ ] `~/.config/opencode/build/stage-prompts` does not exist
-- [ ] `.opencode/cognitive-mode.json` in the active project selects `manual` (default) or `relay`; `COGNITIVE_MODE` can override it. Legacy `automatic` fails closed to `manual`
 - [ ] `~/.config/opencode/mcp-context-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-memory-server/server.py` exists and is executable
 - [ ] `~/.config/opencode/mcp-lint-server/server.py` exists and is executable
-- [ ] `~/.config/opencode/mcp-brain-bridge/server.py` exists and is executable (plus its sibling modules `capability.py`, `preflight.py`, `relay_v2.py`, `parse_brain_output.py`)
+- [ ] `~/.config/opencode/mcp-brain-bridge` does not exist
+- [ ] `~/.config/opencode/brain-viewer-relay.token` does not exist
+- [ ] `~/.config/systemd/user/mcp-brain.service` does not exist
 - [ ] `~/.config/opencode/mcp-common/src/mcp_common/env.py` exists
 - [ ] `~/.config/opencode/zen-bridge/proxy.py` exists and is executable, `~/.config/opencode/zen-bridge/.venv/bin/python` exists (built with `uv venv`), and `systemctl --user is-active zen-bridge` returns `active` on `127.0.0.1:8081` (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/health` → 200); the unit reads `~/.config/opencode/.env` and needs no API key of its own
 - [ ] Skills are installed under `~/.config/opencode/skills/` — exactly **27 skill directories**, including `browser-qa` and `kanban-lifecycle`, and NO stray `DECISIONS.md` / `README.md` at the skills root (they are not skills) and no retired names (`task-generator`, `audit-agents`, `bundle-tasks`, …). The legacy `~/.agents/skills` root must NOT exist (removed 2026-11-13 with Freebuff) — if it reappears, delete it.
 - [ ] `~/.config/opencode/agents/cognitive-executor.md` exists
 - [ ] `~/.config/opencode/agents/cognitive-discovery.md` exists
 - [ ] `~/.config/opencode/agents/` holds ONLY those two agent files (no `DECISIONS.md` / `README.md`)
-- [ ] `~/.config/opencode/opencode.json` exists with **absolute paths** (not `~` or relative paths) and 8 `mcp` entries (`custom_context`, `project_memory`, `lint`, `brain`, `blowsh`, `telegram`, `planner`, `browser`) + `blowsh_*`/`telegram_*`/`browser_*`/`brain_turn` permissions and `browser_run_code_unsafe` denies
+- [ ] `~/.config/opencode/opencode.json` exists with **absolute paths** (not `~` or relative paths) and 7 `mcp` entries (`custom_context`, `project_memory`, `lint`, `blowsh`, `telegram`, `planner`, `browser`) + `blowsh_*`/`telegram_*`/`browser_*` permissions and `browser_run_code_unsafe` denies
 - [ ] `~/.config/opencode/mcp-planner-server/` holds `server.py`, `uv.lock`, and `static/index.html`; `systemctl --user is-active mcp-planner` reports `active`; `curl http://127.0.0.1:8108/api/status` returns a non-zero task count for this repo
 - [ ] `~/.config/opencode/mcp-browser-server/` holds `package.json`, `run-browser-mcp.sh`, and installed Playwright Chromium (`npm install --no-package-lock && npx playwright install chromium`); `systemctl --user is-active mcp-browser` reports `active` on `127.0.0.1:8109/mcp`
 - [ ] `systemctl --user is-active brain-viewer.service` reports `active`, `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8110/api/health` returns `200` (with `fonts.googleapis.com` / `fonts.gstatic.com` in `content-security-policy`), and `~/.local/state/brain-viewer/acp-chat.sqlite` is initialized
-- [ ] (optional) `~/.config/opencode/brain-viewer-relay.token` exists as a `0600` non-symlink file when relay mode is enabled
 - [ ] (optional) `web-shell.service`: `systemctl --user is-active web-shell.service` reports `active` on `127.0.0.1:7681`
 - [ ] (optional) `code-server`: `systemctl --user is-active code-server.service` reports `active` on `127.0.0.1:8080` (`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/healthz` → `200` or `302`)
 - [ ] `~/.config/opencode/scripts/{acp_daemon.py,acp-hands.sh}` exist and are executable, and `~/.config/zed/settings.json` carries all five `agent_servers` entries (`OpenCode (Hands)`, `Antigravity (Hands)`, `Grok Build (Hands)`, `Cursor (Hands)`, `Gemini CLI (Hands)`)
 - [ ] `systemctl --user is-active acp-opencode acp-agy acp-grok acp-cursor acp-gemini` reports `active` for all five and `~/.config/opencode/scripts/acp-hands.sh status` shows all five `RUNNING`
 - [ ] `~/.config/opencode/opencode.json` `plugins` carries `smart-compact` plus `opencode-goal-plugin` plus `opencode-todolist`, and `~/.config/opencode/cli.json` `plugins` carries `opencode-todolist` for the sidebar strip
 - [ ] `opencode plugin list` shows smart-compact, goal, and todolist entries (after restart)
-- [ ] `~/.config/opencode/opencode.json` all 8 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8105 brain execution 1800000, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000, 8109 browser timeout 15000/60000) served by the supervised singletons — no stdio/`uv run` entries remain
+- [ ] `~/.config/opencode/opencode.json` all 7 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000, 8109 browser timeout 15000/60000) served by the supervised singletons — no stdio/`uv run` entries remain
 - [ ] `~/.config/opencode/opencode-shell-strategy.md` exists (instructions file referenced by the `instructions` key)
-- [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 27 skills, 3 agents, 1 rule, 8 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for `read_file(*)`, `write_file(*)`, `command(*)`, and non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm`/`rm -rf` plus `rm` regex, `deny` for `browser_run_code_unsafe` and `git add/checkout/commit/push` plus flag-variant `git` regex)
-- [ ] (optional) Cursor / Grok Build: if `agent` is installed, `agent mcp list` reports all 8 servers `ready`, `~/.cursor/skills/` holds 28 dirs (27 HQ + `cognitive-executor`), `~/.cursor/hooks.json` + `~/.cursor/hooks/zac_guard_cursor.py` block `git add/checkout/commit/push`, `~/.cursor/cli-config.json` has colon-syntax `Mcp(server:tool)` allow rules (`Mcp(browser:*)`) + `Mcp(browser:browser_run_code_unsafe)` and `Shell` Git denies, and `~/.agents/skills` still does NOT exist
+- [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 27 skills, 3 agents, 1 rule, 7 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for `read_file(*)`, `write_file(*)`, `command(*)`, and non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm`/`rm -rf` plus `rm` regex, `deny` for `browser_run_code_unsafe` and `git add/checkout/commit/push` plus flag-variant `git` regex)
+- [ ] (optional) Cursor / Grok Build: if `agent` is installed, `agent mcp list` reports all 7 servers `ready`, `~/.cursor/skills/` holds 28 dirs (27 HQ + `cognitive-executor`), `~/.cursor/hooks.json` + `~/.cursor/hooks/zac_guard_cursor.py` block `git add/checkout/commit/push`, `~/.cursor/cli-config.json` has colon-syntax `Mcp(server:tool)` allow rules (`Mcp(browser:*)`) + `Mcp(browser:browser_run_code_unsafe)` and `Shell` Git denies, and `~/.agents/skills` still does NOT exist
 - [ ] (optional) Grok Build TUI: `~/.grok/{config.toml,hooks/zac_guard.json,hooks/zac_guard_grok.py,rules/grok-hands.md,agents/cognitive-{discovery,executor,brain}.md,skills/}` populated (28 skill dirs), `~/.grok/config.toml` keeps `[compat.cursor] hooks = false` and `[features] cursor_hook_entries = false`, and `~/.config/grok-brain/.grok/config.toml` plus `~/.config/grok-brain/disallowed-tools.txt` exist
 - [ ] (optional) Gemini CLI: `~/.gemini/{settings.json,GEMINI.md}` + `~/.gemini/extensions/cognitive-lead-gemini` populated (28 skill dirs: 27 HQ + `cognitive-executor`), with `~/.gemini/{skills,agents,policies/zac.toml}` and `~/.gemini/extensions/cognitive-lead` absent, and Antigravity's `~/.gemini/{config,antigravity-cli}` untouched
 - [ ] (optional) Bash launchers: `~/.bash_aliases` sources `scripts/shell-aliases.sh`. Interactive `agy` and `agy acp` inject `--agent cognitive-executor`. Interactive `grok` / `grok-hands` injects `--always-approve` without `--agent` (reads `[agent] name = "cognitive-executor"` from `~/.grok/config.toml`); `grok agent`, `agent-host`, and `leader` pass through untouched. `oc-hands` is `opencode` (`default_agent` is `cognitive-executor`). Other subcommands pass through. Prompt-only Brain launchers (`agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, `claude-brain`) resolve under `CL_DRY_RUN=1` with `cognitive-brain` selected and no auto-approve flags; `~/.config/opencode/agents/` keeps only the two Hands agents while `~/.config/opencode-brain/` holds the isolated Brain profile (`default_agent` set to `cognitive-brain`).
@@ -1013,7 +987,7 @@ After completing all steps, verify:
 - [ ] `docs/telegram-setup.md` exists and is linked from `README.md` and this file
 - [ ] Verify all supervised systemd user units are active (do NOT launch background `&` duplicates):
   ```bash
-  systemctl --user is-active mcp-context mcp-memory mcp-lint mcp-brain mcp-planner mcp-browser brain-viewer
+  systemctl --user is-active mcp-context mcp-memory mcp-lint mcp-planner mcp-browser brain-viewer
   ```
 
 ---
@@ -1071,7 +1045,7 @@ Then sync the core global servers. Never overwrite `~/.config/opencode/.env`.
 
 ```bash
 set -euo pipefail
-for srv in mcp-context-server mcp-memory-server mcp-lint-server mcp-brain-bridge; do
+for srv in mcp-context-server mcp-memory-server mcp-lint-server; do
   mkdir -p "$HOME/.config/opencode/$srv"
   cp "$REPO_ROOT/$srv"/*.py "$REPO_ROOT/$srv"/pyproject.toml "$REPO_ROOT/$srv"/uv.lock "$HOME/.config/opencode/$srv/"
 done
@@ -1082,11 +1056,10 @@ cp -a "$REPO_ROOT/mcp-planner-server/static/." ~/.config/opencode/mcp-planner-se
 cp "$REPO_ROOT/zen-bridge/proxy.py" "$REPO_ROOT/zen-bridge/pyproject.toml" "$REPO_ROOT/zen-bridge/uv.lock" "$REPO_ROOT/zen-bridge/README.md" "$REPO_ROOT/zen-bridge/DECISIONS.md" ~/.config/opencode/zen-bridge/
 cp "$REPO_ROOT/scripts/acp_daemon.py" "$REPO_ROOT/scripts/acp-hands.sh" "$REPO_ROOT/scripts/shell-aliases.sh" ~/.config/opencode/scripts/
 chmod +x ~/.config/opencode/scripts/acp_daemon.py ~/.config/opencode/scripts/acp-hands.sh ~/.config/opencode/scripts/shell-aliases.sh
-for srv in mcp-context-server mcp-memory-server mcp-lint-server mcp-brain-bridge mcp-planner-server; do
+for srv in mcp-context-server mcp-memory-server mcp-lint-server mcp-planner-server; do
   (cd "$HOME/.config/opencode/$srv" && uv sync --frozen)
 done
 (cd "$HOME/.config/opencode/zen-bridge" && uv sync --frozen)
-rm -f ~/.config/opencode/mcp-brain-bridge/{jev_adapter,jev_live,loop_guard,session_ledger}.py
 ```
 
 Run `uv sync --frozen` inside every server directory that has a `.venv` before any service restart.
@@ -1152,7 +1125,7 @@ fi
 
 If the live container already uses proxy env, recreate it with those same `PROXY_*` values instead of `PROXY_TYPE=none`.
 
-`brain-viewer` and `web-shell` execute from the permanent checkout. Preserve `~/.local/state/brain-viewer/acp-chat.sqlite` and `~/.config/brain-viewer/env`. If `brain-viewer/.venv` exists, run `uv sync --frozen` there. Confirm these files are present in the permanent clone: `scripts/web-shell.sh`, `scripts/web-shell-proxy.py`, `scripts/web-shell-osc52.js`, `scripts/web-shell-mobile.js`, `scripts/web-shell-sidebar.js`, `scripts/web-shell-filelinks.js`, `scripts/web-shell-notify.js`, `scripts/web-shell-reconnect.js`, `scripts/web-shell-rtl.js`, `scripts/web-shell-tmux-restore.sh`, and `scripts/web-shell.tmux.conf`. Preserve `~/.config/web-shell/env` and `~/.config/opencode/brain-viewer-relay.token` (`0600`).
+`brain-viewer` and `web-shell` execute from the permanent checkout. Preserve `~/.local/state/brain-viewer/acp-chat.sqlite` and `~/.config/brain-viewer/env`. If `brain-viewer/.venv` exists, run `uv sync --frozen` there. Confirm these files are present in the permanent clone: `scripts/web-shell.sh`, `scripts/web-shell-proxy.py`, `scripts/web-shell-osc52.js`, `scripts/web-shell-mobile.js`, `scripts/web-shell-sidebar.js`, `scripts/web-shell-filelinks.js`, `scripts/web-shell-notify.js`, `scripts/web-shell-reconnect.js`, `scripts/web-shell-rtl.js`, `scripts/web-shell-tmux-restore.sh`, and `scripts/web-shell.tmux.conf`. Preserve `~/.config/web-shell/env`.
 
 ### U4. Zero-Leftover Skills, Agents, and Prompts
 
@@ -1241,7 +1214,7 @@ cp "$REPO_ROOT/harnesses/cognitive-lead-grok/brain-profile/disallowed-tools.txt"
 
 After the copy:
 
-- Antigravity install must show 27 skills, 3 agents, and 8 MCPs. Confirm `~/.gemini/antigravity-cli/settings.json` still denies `browser_run_code_unsafe` and allows `browser/*`.
+- Antigravity install must show 27 skills, 3 agents, and 7 MCPs. Confirm `~/.gemini/antigravity-cli/settings.json` still denies `browser_run_code_unsafe` and allows `browser/*`.
 - Cursor must hold 28 skill directories. Confirm `~/.cursor/cli-config.json` still allows `Mcp(browser:*)` and denies `Mcp(browser:browser_run_code_unsafe)`.
 - Grok must hold 28 skill directories. Confirm `~/.grok/config.toml` still has `[compat.cursor] hooks = false` and `[features] cursor_hook_entries = false`, plus `tool = "mcp"` deny on `browser__browser_run_code_unsafe` and ask on `memory__delete_memory`. Remove a stale `[mcp_servers.brain-viewer]` table if it is present. Do not replace auth or model settings.
 - Gemini must keep `~/.gemini/extensions/cognitive-lead-gemini` linked to the permanent repo clone, with 28 skills. Do not link that extension at `/tmp/cognitive-lead-hq`.
@@ -1275,18 +1248,16 @@ if systemctl --user cat code-server.service >/dev/null; then
 fi
 systemctl --user daemon-reload
 systemctl --user restart zen-bridge
-systemctl --user restart mcp-lint mcp-context mcp-memory mcp-brain mcp-planner mcp-browser
+systemctl --user restart mcp-lint mcp-context mcp-memory mcp-planner mcp-browser
 if [ -f "$HOME/.config/opencode/mcp-telegram-server/main.py" ]; then
   systemctl --user restart mcp-telegram
 fi
 sleep 2
 ```
 
-Wait two seconds after the restart block so U8 health checks do not race unit startup. By default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; mcp-brain.service, brain-viewer.service, web-shell.service, code-server.service, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell, never mid-`brain_turn`.
+Wait two seconds after the restart block so U8 health checks do not race unit startup. By default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; `brain-viewer.service`, `web-shell.service`, `code-server.service`, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell.
 
 Copying a unit file must not replace `~/.config/systemd/user/*.service.d/override.conf`.
-
-Relay-mode cutover: inspect `mcp-brain.service.d/override.conf` because `COGNITIVE_MODE` wins over `.opencode/cognitive-mode.json`. Each project selects `"manual"` or `"relay"` in its own `.opencode/cognitive-mode.json` (leave `COGNITIVE_MODE` unset globally unless overriding all projects). Mint `~/.config/opencode/brain-viewer-relay.token` (`0600`) if it is missing.
 
 Restart non-self `acp-*` daemons only. Do not restart the ACP daemon that is executing this upgrade, and do not restart the OpenCode editor mid-turn. After the file sync, ask the Manager to restart OpenCode and the self ACP daemon, then hard-reload web UIs with `Ctrl+Shift+R`.
 
@@ -1299,11 +1270,11 @@ set -euo pipefail
 diff -q "$REPO_ROOT/system-prompt.md" ~/.config/opencode/system-prompt.md
 test ! -e ~/.config/opencode/system-prompt.manual.md
 test ! -d ~/.config/opencode/build/stage-prompts
-for f in jev_adapter.py jev_live.py loop_guard.py session_ledger.py; do test ! -e "$HOME/.config/opencode/mcp-brain-bridge/$f"; done
-~/.config/opencode/mcp-brain-bridge/.venv/bin/python -c "import importlib.util; assert importlib.util.find_spec('litellm') is None; print('LITELLM_ABSENT')"
+test ! -e ~/.config/opencode/mcp-brain-bridge
+test ! -e ~/.config/opencode/brain-viewer-relay.token
+test ! -e ~/.config/systemd/user/mcp-brain.service
 diff -q "$REPO_ROOT/agents/cognitive-executor.md" ~/.config/opencode/agents/cognitive-executor.md
 diff -q "$REPO_ROOT/agents/cognitive-discovery.md" ~/.config/opencode/agents/cognitive-discovery.md
-diff -q "$REPO_ROOT/mcp-brain-bridge/relay_v2.py" ~/.config/opencode/mcp-brain-bridge/relay_v2.py
 diff -q "$REPO_ROOT/mcp-context-server/friction_sensor.py" ~/.config/opencode/mcp-context-server/friction_sensor.py
 test "$(ls -1d ~/.config/opencode/skills/*/ | wc -l)" -eq 27
 test "$(ls ~/.config/opencode/agents/*.md | wc -l)" -eq 2
@@ -1314,11 +1285,11 @@ fi
 if [ -d "$HOME/.grok/skills" ]; then
   test "$(ls -1d ~/.grok/skills/*/ | wc -l)" -eq 28
 fi
-systemctl --user is-active zen-bridge mcp-lint mcp-context mcp-memory mcp-brain mcp-planner mcp-browser
+systemctl --user is-active zen-bridge mcp-lint mcp-context mcp-memory mcp-planner mcp-browser
 if [ -f "$HOME/.config/opencode/mcp-telegram-server/main.py" ]; then
   systemctl --user is-active mcp-telegram
 fi
-systemctl --user show -p NRestarts --value mcp-brain mcp-context mcp-lint
+systemctl --user show -p NRestarts --value mcp-context mcp-lint
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/health
 curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8108/
 if systemctl --user is-active --quiet brain-viewer.service; then

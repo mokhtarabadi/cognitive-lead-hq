@@ -49,7 +49,7 @@ gh auth login
 
 ## MCP Servers
 
-The project uses eight loopback HTTP MCP singletons (one process each, shared across sessions, `MCP_TRANSPORT=streamable-http`: `8101` lint, `8102` context, `8103` memory, `8105` brain, `8106` telegram, `8107` blowsh, `8108` planner, `8109` browser — see `docs/services.md`). `opencode.json` points at them via `type: "remote"` — no stdio entries remain.
+The project uses seven loopback HTTP MCP singletons (one process each, shared across sessions, `MCP_TRANSPORT=streamable-http`: `8101` lint, `8102` context, `8103` memory, `8106` telegram, `8107` blowsh, `8108` planner, `8109` browser — see `docs/services.md`). `opencode.json` points at them via `type: "remote"` — no stdio entries remain.
 
 **Code Mode:** every server runs in Code Mode (default `codemode: true`) — all tool schemas stay out of the system prompt and every call routes through `execute`. Manager decision 2026-11-06. See `docs/services.md` for the rationale table.
 
@@ -58,14 +58,11 @@ The project uses eight loopback HTTP MCP singletons (one process each, shared ac
 | `mcp-context-server` | `.gitignore`-aware file reading, tree exploration                             | 8102 (`mcp-context.service`) |
 | `mcp-memory-server`  | Persistent project memory (namespaces + index)                                | 8103 (`mcp-memory.service`)  |
 | `mcp-lint-server`    | Task file linting and Markdown validation                                     | 8101 (`mcp-lint.service`)    |
-| `mcp-brain-bridge`   | Unified Brain bridge: `brain_turn` (loopback Brain ACP Chat relay v2)         | 8105 (`mcp-brain.service`)   |
 | `mcp-planner-server` | Kanban capacity, claim transitions & QA-budget dashboard                      | 8108 (`mcp-planner.service`) |
 | `mcp-browser-server` | Local headless Chromium UI/a11y QA via Playwright MCP                         | 8109 (`mcp-browser.service`) |
 
 Each unit launches its server via the persistent venv interpreter (`<dir>/.venv/bin/python <dir>/server.py`, never `uv run` — `uv` startup exceeds the V2 connect timeout under multi-session spawn load, 2026-09-29 fix), with `MCP_TRANSPORT=streamable-http` plus `MCP_HOST`/`MCP_PORT` in the unit environment.
 
-> **Brain Bridge active:** QA/review run through one MCP
-> (`brain_turn`).
 > Global installs additionally run `blowsh` + `telegram`.
 
 ### Environment: MCP servers
@@ -81,7 +78,7 @@ in that file (`chmod 600`) and no unit needs an
 ```bash
 # seed/refresh the global MCP credentials file
 install -m 600 .env ~/.config/opencode/.env
-systemctl --user restart mcp-brain mcp-telegram   # after key changes
+systemctl --user restart mcp-telegram             # after key changes
 ```
 
 For the first-class Zed Editor + SSH Remote + persistent ACP daemon workspace (`acp-opencode`, `acp-agy`, `acp-grok`), see [`docs/zed-acp.md`](zed-acp.md).
@@ -95,5 +92,5 @@ If you run OpenCode as a standalone daemon, give its unit `EnvironmentFile=%h/.c
 npx prettier --write "**/*.md"
 
 # Run tests (RTK-first: passing suites collapse to a verdict summary)
-rtk test mcp-brain-bridge/.venv/bin/python -m pytest tests/ mcp-lint-server/tests/ -q
+rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/ mcp-lint-server/tests/ -q
 ```

@@ -8,7 +8,6 @@
       "Shell(*)",
       "Mcp(context:*)",
       "Mcp(lint:*)",
-      "Mcp(brain:*)",
       "Mcp(web:*)",
       "Mcp(telegram:*)",
       "Mcp(planner:*)",

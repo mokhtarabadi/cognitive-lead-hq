@@ -15,10 +15,6 @@ enabled = false
 url = "http://127.0.0.1:9/mcp"
 enabled = false
 
-[mcp_servers.brain]
-url = "http://127.0.0.1:9/mcp"
-enabled = false
-
 [mcp_servers.web]
 url = "http://127.0.0.1:9/mcp"
 enabled = false

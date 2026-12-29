@@ -10,7 +10,7 @@ One supervised instance of each MCP server, shared across all sessions and proje
 | context             | 8102 | mcp-context                                                                                                |
 | memory              | 8103 | mcp-memory                                                                                                 |
 | decisions (retired) | 8104 | retired (no listener, kept for port numbering continuity)                                                  |
-| brain               | 8105 | mcp-brain                                                                                                  |
+| brain (retired)     | 8105 | retired (former `mcp-brain-bridge`, no listener)                                                           |
 | telegram            | 8106 | mcp-telegram                                                                                               |
 | blowsh              | 8107 | blowsh-singleton (Docker)                                                                                  |
 | planner             | 8108 | mcp-planner                                                                                                |
@@ -33,14 +33,14 @@ Five `systemd --user` units keep ACP agent children alive across Zed SSH drops: 
 ### Code Mode policy (v2 `mcp.servers.<name>.codemode`)
 
 Code Mode keeps a server's tool schemas out of the system prompt, but it
-adds one `execute` hop per call. Code Mode applies uniformly to all eight servers:
+adds one `execute` hop per call. Code Mode applies uniformly to all seven servers:
 
-| Servers                                                                                                     | `codemode`       | Why                                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| all eight (`custom_context`, `project_memory`, `lint`, `brain`, `planner`, `blowsh`, `telegram`, `browser`) | `true` (default) | Manager decision 2026-11-06 (extended for `browser`): every server's tools route through `execute`, keeping all schemas out of the system prompt |
+| Servers                                                                                              | `codemode`       | Why                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| all seven (`custom_context`, `project_memory`, `lint`, `planner`, `blowsh`, `telegram`, `browser`)   | `true` (default) | Manager decision 2026-11-06 (extended for `browser`): every server's tools route through `execute`, keeping all schemas out of the system prompt |
 
 Setting `codemode: false` would put each tool in the native tool list
-(`lint_task_file`, `claim_next`, `brain_turn`, …) instead of behind
+(`lint_task_file`, `claim_next`, …) instead of behind
 `execute`. It is a host-level flag: the singletons do not change, and a
 session restart applies it. Per-tool hiding still belongs to
 `permission` (`<server>_<tool>`), not to this flag.
@@ -147,7 +147,7 @@ stays loopback-only with no auth at all.
 
 ## Credentials (`.env`) — how the servers read keys
 
-The Python servers (`context`, `memory`, `lint`, `brain`, `planner`) load
+The Python servers (`context`, `memory`, `lint`, `planner`) load
 `.env` themselves at import via `mcp_common.env.load_env_files`. Search
 order, **first file holding a key wins**:
 
@@ -175,7 +175,7 @@ install -m 600 /path/to/repo/.env ~/.config/opencode/.env
 ```
 
 After changing any key, restart the affected unit
-(`systemctl --user restart mcp-brain mcp-telegram`).
+(`systemctl --user restart mcp-telegram`).
 
 > Note: this is separate from OpenCode's own `{env:VAR}` forwarding for a
 > managed/daemon server — that concerns variables you want the OpenCode
@@ -183,7 +183,7 @@ After changing any key, restart the affected unit
 
 ## How it works
 
-Each HQ Python server (lint, context, memory, brain, planner) reads
+Each HQ Python server (lint, context, memory, planner) reads
 `MCP_TRANSPORT` from the environment. Default is `streamable-http`
 (singleton default: all callers consume these servers as remote http
 singletons, so an unset variable must not silently drop into stdio while
@@ -220,11 +220,6 @@ OpenCode connects via
 > existing stderr warning). Pass an absolute `project_root` on every
 > call.
 
-> **Brain tool surface:** `mcp-brain` exposes `brain_turn` as its singular
-> automation tool — the only path for planning, QA, and review turns.
-> File inspection uses the caller's native tools (`read`, `grep`, `glob`);
-> the former server-side file helpers were removed.
-
 ## Linux (systemd user units)
 
 Unit files live in `services/`. Install:
@@ -233,7 +228,7 @@ Unit files live in `services/`. Install:
 mkdir -p ~/.config/systemd/user
 cp services/mcp-*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-for s in lint context memory brain telegram planner browser; do
+for s in lint context memory telegram planner browser; do
   systemctl --user enable --now mcp-$s
 done
 ```

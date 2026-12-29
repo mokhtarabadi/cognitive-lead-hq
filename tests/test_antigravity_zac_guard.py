@@ -120,8 +120,9 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
     for bare in ("read_file", "write_file", "edit_file", "run_command", "update_steps"):
         assert bare not in allow, f"bare grant {bare} is ignored by agy"
     assert "command(*)" in allow
-    for srv in ("context", "lint", "brain", "web", "telegram", "planner"):
+    for srv in ("context", "lint", "web", "telegram", "planner"):
         assert f"mcp(cognitive-lead_{srv}/*)" in allow
+    assert "mcp(cognitive-lead_brain/*)" not in allow
     assert any(entry.startswith("mcp(cognitive-lead_memory/") for entry in allow)
 
     deny = tpl["permissions"]["deny"]
