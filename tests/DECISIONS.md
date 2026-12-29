@@ -188,3 +188,10 @@
 - **Rollback:** Remove the two regression tests and restore the previous friction loader.
 
 <!-- provenance: tasks/in-progress/515-full-auto-relay-chaining-ui-feedback-and-test-parity.md -->
+
+## [2026-12-29] ADR-024: Pin `agy()` ZAC-safe default, passthrough, `LLM.txt` §7.11 parity, and Antigravity README
+
+- **Context:** Nothing pinned `scripts/shell-aliases.sh` against unconditionally injecting `--dangerously-skip-permissions`, omitting `login|logout|usage` passthrough, or drifting `LLM.txt` §7.11 and `harnesses/cognitive-lead-agy/README.md` away from `settings.json.template` and the generated plugin contents.
+- **Decision:** Add `agy()` dry-run regression tests (default ZAC-safe, explicit `--agent` under `set -u`, `AGY_SKIP_PERMISSIONS=1` opt-in without duplication, ACP/Brain non-inheritance, `login|logout|usage` passthrough), `LLM.txt` §7.11 JSON equality against `settings.json.template`, and `harnesses/cognitive-lead-agy/README.md` 3-agent/27-skill checks in `tests/test_antigravity_zac_guard.py`; add `repo.shell_aliases_agy_zac` unit tests in `tests/test_setup_smoke.py`; and update outdated default-bypass assertions in `tests/test_grok_gemini_adapters.py` and `tests/test_brain_harness_agents.py`.
+- **Consequences:** All 7 assertions failed RED before production edits and pass GREEN afterward, preventing silent regression of interactive Antigravity ZAC enforcement or install-doc parity.
+- **Rollback:** Revert the new/updated test assertions and drop this ADR.

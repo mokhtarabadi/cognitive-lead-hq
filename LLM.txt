@@ -775,36 +775,40 @@ Configure non-critical permissions in `~/.gemini/antigravity-cli/settings.json` 
 ```json
 {
   "agentMode": "auto",
+  "usageIndicators": ["context", "quota", "reset"],
   "permissions": {
     "allow": [
       "read_file(*)",
       "write_file(*)",
       "command(*)",
+      "read_file(/tmp)",
+      "write_file(/tmp)",
       "mcp(cognitive-lead_context/*)",
-      "mcp(cognitive-lead_memory/list_namespaces)",
-      "mcp(cognitive-lead_memory/search_memory)",
-      "mcp(cognitive-lead_memory/read_memory)",
-      "mcp(cognitive-lead_memory/store_memory)",
-      "mcp(cognitive-lead_memory/rebuild_memory_index)",
       "mcp(cognitive-lead_lint/*)",
       "mcp(cognitive-lead_brain/*)",
       "mcp(cognitive-lead_web/*)",
       "mcp(cognitive-lead_telegram/*)",
       "mcp(cognitive-lead_planner/*)",
       "mcp(cognitive-lead_browser/*)",
-      "read_file(/tmp)",
-      "write_file(/tmp)"
+      "mcp(cognitive-lead_memory/list_namespaces)",
+      "mcp(cognitive-lead_memory/search_memory)",
+      "mcp(cognitive-lead_memory/read_memory)",
+      "mcp(cognitive-lead_memory/store_memory)",
+      "mcp(cognitive-lead_memory/rebuild_memory_index)"
     ],
     "ask": [
       "mcp(cognitive-lead_memory/delete_memory)",
-      "command(rm -rf)"
+      "command(rm -rf)",
+      "command(rm)",
+      "command(regex:.*\\brm\\b.*)"
     ],
     "deny": [
       "mcp(cognitive-lead_browser/browser_run_code_unsafe)",
       "command(git add)",
       "command(git checkout)",
       "command(git commit)",
-      "command(git push)"
+      "command(git push)",
+      "command(regex:.*\\bgit(\\s+-[^\\s]+(\\s+[^\\s]+)?)*\\s+(add|checkout|commit|push)\\b.*)"
     ]
   }
 }
@@ -935,7 +939,7 @@ fi
 EOF
 ```
 
-The wrapper functions inject the default agent and auto-approve flags (`agy` and `agy acp` → `--agent cognitive-executor`, plus `--dangerously-skip-permissions` on interactive `agy`; `agent`/`cursor-agent` → `--force --approve-mcps --trust`; `grok` and `grok agent` → `--agent cognitive-executor`, plus `--always-approve` on interactive `grok`; `gemini` → `--approval-mode=yolo --skip-trust`) while passing other CLI subcommands (`plugin`, `mcp`, `extensions`, `update`, etc.) untouched. `-hands` aliases are `agy-hands`, `cursor-hands`, `grok-hands`, `gemini-hands`, and `oc-hands`. `oc-hands` is plain `opencode` because OpenCode V2 rejects `--agent`; `default_agent` in `opencode.json` is `cognitive-executor`. Cursor and Gemini have no agent-selection flag. Prompt-only Brain launchers bypass the Hands wrappers entirely (no auto-approve flag can leak onto a Brain call): `agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, and `claude-brain` select the zero-tool `cognitive-brain` agent whose body is the unified system prompt.
+The wrapper functions inject the default agent and auto-approve flags (`agy` and `agy acp` → `--agent cognitive-executor` (omitting `--dangerously-skip-permissions` by default so `~/.gemini/antigravity-cli/settings.json` ZAC denies stay enforced; set `AGY_SKIP_PERMISSIONS=1` only for explicit opt-in; `login`, `logout`, and `usage` pass through untouched); `agent`/`cursor-agent` → `--force --approve-mcps --trust`; `grok` and `grok agent` → `--agent cognitive-executor`, plus `--always-approve` on interactive `grok`; `gemini` → `--approval-mode=yolo --skip-trust`) while passing other CLI subcommands (`plugin`, `mcp`, `extensions`, `update`, etc.) untouched. `-hands` aliases are `agy-hands`, `cursor-hands`, `grok-hands`, `gemini-hands`, and `oc-hands`. `oc-hands` is plain `opencode` because OpenCode V2 rejects `--agent`; `default_agent` in `opencode.json` is `cognitive-executor`. Cursor and Gemini have no agent-selection flag. Prompt-only Brain launchers bypass the Hands wrappers entirely (no auto-approve flag can leak onto a Brain call): `agy-brain`, `grok-brain`, `gemini-brain`, `oc-brain`, and `claude-brain` select the zero-tool `cognitive-brain` agent whose body is the unified system prompt.
 
 ---
 
@@ -995,7 +999,7 @@ After completing all steps, verify:
 - [ ] `opencode plugin list` shows smart-compact, goal, and todolist entries (after restart)
 - [ ] `~/.config/opencode/opencode.json` all 8 `mcp` entries are `type: "remote"` loopback URLs (8101 lint, 8102 context execution 120000, 8103 memory, 8105 brain execution 1500000, 8106 telegram timeout 300000, 8107 blowsh timeout 960000, 8108 planner timeout 15000/30000, 8109 browser timeout 15000/60000) served by the supervised singletons — no stdio/`uv run` entries remain
 - [ ] `~/.config/opencode/opencode-shell-strategy.md` exists (instructions file referenced by the `instructions` key)
-- [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 27 skills, 3 agents, 1 rule, 8 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for `read_file(*)`, `write_file(*)`, `command(*)`, and non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm -rf`, `deny` for `browser_run_code_unsafe` and `git add/checkout/commit/push`)
+- [ ] (optional) Antigravity: if `agy` is installed, `agy plugin list` shows `cognitive-lead (enabled)` with 27 skills, 3 agents, 1 rule, 8 MCP servers, 1 hook, and `~/.gemini/antigravity-cli/settings.json` has the default `permissions` block (`allow` for `read_file(*)`, `write_file(*)`, `command(*)`, and non-destructive `cognitive-lead_*` MCP tools, `ask` for `delete_memory`/`rm`/`rm -rf` plus `rm` regex, `deny` for `browser_run_code_unsafe` and `git add/checkout/commit/push` plus flag-variant `git` regex)
 - [ ] (optional) Cursor / Grok Build: if `agent` is installed, `agent mcp list` reports all 8 servers `ready`, `~/.cursor/skills/` holds 28 dirs (27 HQ + `cognitive-executor`), `~/.cursor/hooks.json` + `~/.cursor/hooks/zac_guard_cursor.py` block `git add/checkout/commit/push`, `~/.cursor/cli-config.json` has colon-syntax `Mcp(server:tool)` allow rules (`Mcp(browser:*)`) + `Mcp(browser:browser_run_code_unsafe)` and `Shell` Git denies, and `~/.agents/skills` still does NOT exist
 - [ ] (optional) Grok Build TUI: `~/.grok/{config.toml,hooks/zac_guard.json,hooks/zac_guard_grok.py,rules/grok-hands.md,agents/cognitive-{discovery,executor,brain}.md,skills/}` populated (28 skill dirs), `~/.grok/config.toml` keeps `[compat.cursor] hooks = false` and `[features] cursor_hook_entries = false`, and `~/.config/grok-brain/.grok/config.toml` plus `~/.config/grok-brain/disallowed-tools.txt` exist
 - [ ] (optional) Gemini CLI: `~/.gemini/{settings.json,GEMINI.md}` + `~/.gemini/extensions/cognitive-lead-gemini` populated (28 skill dirs: 27 HQ + `cognitive-executor`), with `~/.gemini/{skills,agents,policies/zac.toml}` and `~/.gemini/extensions/cognitive-lead` absent, and Antigravity's `~/.gemini/{config,antigravity-cli}` untouched

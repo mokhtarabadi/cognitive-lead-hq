@@ -190,7 +190,7 @@ def test_shell_aliases_syntax_and_subcommand_passthrough():
     assert lines[0] == "agy --version"
     assert (
         "--agent cognitive-executor" in lines[1]
-        and "--dangerously-skip-permissions" in lines[1]
+        and "--dangerously-skip-permissions" not in lines[1]
     )
     assert "--agent custom" in lines[2] and "--agent cognitive-executor" not in lines[2]
     assert lines[3] == "agent mcp list"

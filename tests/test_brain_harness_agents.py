@@ -307,9 +307,10 @@ def test_headless_external_brain_turn_contract_removed_from_executor_and_harness
 def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag():
     """Interactive brain launchers and configs stay free of auto-approve flags.
 
-    The Hands agy() wrapper adds --dangerously-skip-permissions unconditionally
-    on non-subcommands and injects --agent cognitive-executor only when --agent
-    is absent, which is why headless Brain turns invoke `command agy` directly.
+    The Hands agy() wrapper omits --dangerously-skip-permissions by default
+    (requiring explicit AGY_SKIP_PERMISSIONS=1 opt-in) and injects
+    --agent cognitive-executor only when --agent is absent. Headless Brain
+    turns stay completely isolated from the Hands wrapper via agy-brain().
     """
     text = ALIASES.read_text(encoding="utf-8")
     # Isolate each prompt-only function from the Hands wrappers above it.
@@ -364,14 +365,14 @@ def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag()
         for token in ("dangerously-skip-permissions", "always-proceed"):
             assert token not in frontmatter
 
-    # Hands agy() injects --dangerously-skip-permissions on non-subcommands and
-    # gates only --agent cognitive-executor on _cl_has_flag "--agent".
+    # Hands agy() omits --dangerously-skip-permissions by default (opt-in only via
+    # AGY_SKIP_PERMISSIONS=1) and gates --agent cognitive-executor on _cl_has_flag "--agent".
     agy_fn = text.split("agy()", 1)[1].split("\nagent()", 1)[0]
     assert '_cl_has_flag "--agent"' in agy_fn
     assert "--agent cognitive-executor" in agy_fn
-    assert "--dangerously-skip-permissions" in agy_fn
+    assert "AGY_SKIP_PERMISSIONS" in agy_fn
 
-    # Dry-run proves why headless turns use `command agy` instead of the agy() wrapper.
+    # Dry-run proves neither default agy nor agy-brain injects --dangerously-skip-permissions.
     probe = subprocess.run(
         [
             "bash",
@@ -390,7 +391,7 @@ def test_prompt_only_brain_launchers_do_not_carry_the_headless_permission_flag()
     wrapper_line, brain_line = [
         line for line in probe.stdout.splitlines() if line.strip()
     ]
-    assert "--dangerously-skip-permissions" in wrapper_line
+    assert "--dangerously-skip-permissions" not in wrapper_line
     assert "--agent cognitive-executor" not in wrapper_line
     assert "--dangerously-skip-permissions" not in brain_line
     assert "agy --agent cognitive-brain --input-format stream-json" == brain_line

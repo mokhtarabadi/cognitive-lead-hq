@@ -4,8 +4,10 @@
 #
 # Each default command injects the Hands defaults (default agent where supported
 # plus auto-approve permissions — ZAC hooks and deny rules still block direct
-# `git add/checkout/commit/push`), while passing subcommands (`plugin`, `mcp`,
-# `extensions`, `update`, `--help`, `--version`, etc.) through untouched.
+# `git add/checkout/commit/push`). `agy` keeps ~/.gemini/antigravity-cli/settings.json
+# allow/ask/deny rules enforced by default; set AGY_SKIP_PERMISSIONS=1 only for
+# explicit interactive bypass. Subcommands (`plugin`, `mcp`, `extensions`,
+# `login`, `logout`, `usage`, `update`, `--help`, `--version`, etc.) pass through untouched.
 # Set CL_DRY_RUN=1 to print the resolved command instead of executing it.
 
 _cl_run() {
@@ -30,6 +32,9 @@ _cl_has_flag() {
 
 _CL_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Launch Antigravity CLI with the Cognitive Lead executor agent by default while
+# keeping ~/.gemini/antigravity-cli/settings.json ZAC deny/ask rules enforced.
+# Set AGY_SKIP_PERMISSIONS=1 only when an explicit bypass is required for a session.
 agy() {
 	case "${1:-}" in
 	acp)
@@ -41,16 +46,24 @@ agy() {
 		fi
 		return $?
 		;;
-	plugin | mcp | agent | agents | changelog | conversations | help | install | mic-serve | -h | --help | -v | --version)
+	plugin | mcp | agent | agents | changelog | conversations | help | install | login | logout | mic-serve | usage | -h | --help | -v | --version)
 		_cl_run agy "$@"
 		return $?
 		;;
 	esac
-	local -a extra=(--dangerously-skip-permissions)
+	local -a extra=()
 	if ! _cl_has_flag "--agent" "$@"; then
-		extra=(--agent cognitive-executor "${extra[@]}")
+		extra+=(--agent cognitive-executor)
 	fi
-	_cl_run agy "${extra[@]}" "$@"
+	# Mirror scripts/acp-hands.sh: omit --dangerously-skip-permissions unless explicitly opted in.
+	if [[ "${AGY_SKIP_PERMISSIONS:-0}" == "1" ]] && ! _cl_has_flag "--dangerously-skip-permissions" "$@"; then
+		extra+=(--dangerously-skip-permissions)
+	fi
+	if ((${#extra[@]})); then
+		_cl_run agy "${extra[@]}" "$@"
+	else
+		_cl_run agy "$@"
+	fi
 }
 
 agent() {

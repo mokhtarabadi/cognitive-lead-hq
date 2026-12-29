@@ -2,7 +2,7 @@
 
 Antigravity (`agy` CLI, App, IDE) can run as a Hands for this platform. The integration is the plugin `harnesses/cognitive-lead-agy/`. It is additive: no OpenCode file changes (`opencode.json`, `agents/*.md`, `.opencode/*`, global OpenCode config).
 
-Docs checked 2026-12-09 (updated and verified against `agy 1.5.28` on 2026-12-10): `antigravity.google/docs/{mcp,plugins,build-plugins,hooks,rules,subagents,cli/using,cli/modes}.md`.
+Docs checked 2026-12-09 (updated and verified against `agy 1.6.5` on 2026-12-29): `antigravity.google/docs/{mcp,plugins,build-plugins,hooks,rules,subagents,cli/using,cli/modes}.md`.
 
 ## What works
 
@@ -58,7 +58,7 @@ The file at `~/.gemini/antigravity-cli/settings.json` lives outside the reposito
 - **Ask:** `mcp(cognitive-lead_memory/delete_memory)`, `command(rm -rf)`, `command(rm)`, and `command(regex:.*\brm\b.*)`.
 - **Deny:** `mcp(cognitive-lead_browser/browser_run_code_unsafe)`, `command(git add)`, `command(git checkout)`, `command(git commit)`, `command(git push)`, and `command(regex:.*\bgit(\s+-[^\s]+(\s+[^\s]+)?)*\s+(add|checkout|commit|push)\b.*)` (defense in depth alongside `zac-guard`). The prefix rules cover `git add .`. The regex covers flag forms such as `git -C <path> push` and absolute paths such as `/usr/bin/git push`.
 
-### Auth, Usage, and Validation (`agy 1.5.28`)
+### Auth, Usage, and Validation (`agy 1.6.5`)
 
 - **Shell auth & quota:** `agy login` (`--no-browser`, `--status`), `agy logout`, and `agy usage` manage CLI OAuth credentials and inspect account quota directly from the shell.
 - **Hook enforcement:** `PreToolUse` hooks in `hooks.json` returning `ask` or `deny` prompt or deny as configured even on tools without static permission resources.
@@ -127,6 +127,8 @@ Unofficial OpenCode OAuth bridges (`opencode-antigravity-auth`, Antigravity API 
 
 `agy` auto-discovers every directory under `.agents/plugins/` that has a root `plugin.json`. This repo keeps that directory empty. The Antigravity bundle is built at `harnesses/cognitive-lead-agy/` and installed only to `~/.gemini/config/plugins/cognitive-lead/`. The other harnesses also live under `harnesses/` and are installed into their own global homes. Opening this repo must not load a second `cognitive-executor`.
 
+Antigravity shares `~/.gemini/` with Gemini CLI (`LLM.txt` §7.14) and may surface `~/.gemini/GEMINI.md` as `<RULE[user_global]>` alongside `rules/antigravity-hands.md`. Keep `~/.gemini/GEMINI.md` intact so Gemini CLI stays functional; Antigravity tool mappings remain governed by `rules/antigravity-hands.md`.
+
 ## Next targets
 
 The goal is one repo that installs into OpenCode (`harnesses/cognitive-lead-opencode/`), Antigravity (`harnesses/cognitive-lead-agy/`), Cursor (`harnesses/cognitive-lead-cursor/`), Grok Build (`harnesses/cognitive-lead-grok/`), and Gemini CLI (`harnesses/cognitive-lead-gemini/`), plus scaffolded future targets (`harnesses/cognitive-lead-claude`, `harnesses/cognitive-lead-codex`, `harnesses/cognitive-lead-muse`). `scripts/build_antigravity_plugin.py` manages all 8 harnesses through `HARNESS_REGISTRY` and enforces globally unique manifest names. See `docs/zed-acp.md` for persistent ACP daemon setup.
@@ -135,7 +137,7 @@ The goal is one repo that installs into OpenCode (`harnesses/cognitive-lead-open
 
 The Antigravity bundle ships a prompt-only Brain agent at `agents/cognitive-brain.md`, generated with its body copied verbatim from the unified `system-prompt.md` (no platform banner inside the prompt body). Its frontmatter selects it as the primary agent (`mainAgent: true`, `subagent: false`), allows no tools (`tools: []`), disables command execution (`commandExecutionPolicy: "off"`), drops MCP and customization inheritance (`inheritMcp: false`, `inheritCustomizations: false`), and removes the default Antigravity prompt sections and default tools (`excludeDefaultComponents: true`), so `system-prompt.md` is the whole system prompt. Launch it through the `agy-brain` shell launcher or with `agy --agent cognitive-brain`; headless probes use `agy --agent cognitive-brain --print --disable-slash-commands --output-format json`.
 
-Declaration audit (verified live on `agy` 1.5.30): the headless stream-json `init` event still declares the full built-in tool catalog, including task management and command execution, through both the workspace-agent route and the workspace-plugin route, even though the definition sets `tools: []`, `commandExecutionPolicy: "off"`, and `excludeDefaultComponents: true`. Upstream reports likewise show `disallowedTools` and `disabledTools` keys being ignored entirely. The generated definition therefore follows the documented contract and the model made zero tool calls during the live probe, but declaration-level zero-tool enforcement is an upstream gap on this version: re-inspect the `init` event after every `agy` upgrade instead of trusting the definition alone. As of 2026-12-21, `agy 1.6.1` is installed; a live re-audit was quota-blocked ("Individual quota reached", reset about 42h52m), so the 1.5.30 findings above remain the last verified evidence.
+Declaration audit (verified live on `agy` 1.5.30): the headless stream-json `init` event still declares the full built-in tool catalog, including task management and command execution, through both the workspace-agent route and the workspace-plugin route, even though the definition sets `tools: []`, `commandExecutionPolicy: "off"`, and `excludeDefaultComponents: true`. Upstream reports likewise show `disallowedTools` and `disabledTools` keys being ignored entirely. The generated definition therefore follows the documented contract and the model made zero tool calls during the live probe, but declaration-level zero-tool enforcement is an upstream gap on this version: re-inspect the `init` event after every `agy` upgrade instead of trusting the definition alone. Verified on 2026-12-29 against `agy 1.6.5` (`agy --agent cognitive-brain --disable-slash-commands --output-format json --print='Reply with OK only.'`): exited `0` with `status: "SUCCESS"`, `response: "OK\n"`, and `num_turns: 1` (single-turn text reply, zero tool calls); `--output-format json` omits the `stream-json` `init` catalog event, so the `1.5.30` declaration-audit finding remains the last `init`-event verification.
 
 ### Zero-tool ACP Brain chat (replaces headless `render_output` pipe)
 

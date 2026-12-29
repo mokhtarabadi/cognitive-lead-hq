@@ -1,6 +1,9 @@
 """Regression tests for Antigravity ZAC guard."""
 import importlib.util
+import json
 from pathlib import Path
+import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "harnesses" / "cognitive-lead-agy" / "scripts" / "zac_guard.py"
@@ -139,3 +142,86 @@ def test_antigravity_autonomy_template_and_telegram_timeout():
 
     hands_rule = (plugin_dir / "rules" / "antigravity-hands.md").read_text(encoding="utf-8")
     assert ".agents/skills/" not in hands_rule
+
+
+def _run_agy_alias(
+    args: str, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Invoke the sourced `agy` shell wrapper under CL_DRY_RUN=1 and strict `set -u`."""
+    env = {"PATH": "/usr/bin:/bin", "CL_DRY_RUN": "1"}
+    if extra_env:
+        env.update(extra_env)
+    script = f'set -u; source "{ROOT / "scripts" / "shell-aliases.sh"}"; {args}'
+    return subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
+def test_shell_aliases_agy_omits_skip_permissions_by_default_and_supports_opt_in():
+    """Interactive agy() must keep settings.json ZAC denies active unless AGY_SKIP_PERMISSIONS=1."""
+    # Default interactive invocation injects --agent cognitive-executor without skip-permissions.
+    default_run = _run_agy_alias("agy")
+    assert default_run.returncode == 0, default_run.stderr
+    assert default_run.stdout.strip() == "agy --agent cognitive-executor"
+    assert "--dangerously-skip-permissions" not in default_run.stdout
+
+    # Explicit --agent override must work cleanly under `set -u` without empty-array expansion errors.
+    custom_agent = _run_agy_alias("agy --agent custom-agent")
+    assert custom_agent.returncode == 0, custom_agent.stderr
+    assert custom_agent.stdout.strip() == "agy --agent custom-agent"
+
+    # Explicit opt-in via AGY_SKIP_PERMISSIONS=1 adds the flag once.
+    opt_in = _run_agy_alias("agy", {"AGY_SKIP_PERMISSIONS": "1"})
+    assert opt_in.returncode == 0, opt_in.stderr
+    assert opt_in.stdout.strip() == "agy --agent cognitive-executor --dangerously-skip-permissions"
+
+    # Passing the flag explicitly with AGY_SKIP_PERMISSIONS=1 must not duplicate it.
+    no_dup = _run_agy_alias("agy --dangerously-skip-permissions", {"AGY_SKIP_PERMISSIONS": "1"})
+    assert no_dup.returncode == 0, no_dup.stderr
+    assert no_dup.stdout.count("--dangerously-skip-permissions") == 1
+
+    # ACP and Brain launchers must NEVER inherit AGY_SKIP_PERMISSIONS=1.
+    acp_run = _run_agy_alias("agy acp", {"AGY_SKIP_PERMISSIONS": "1"})
+    assert acp_run.returncode == 0, acp_run.stderr
+    assert acp_run.stdout.strip() == "agy acp --agent cognitive-executor"
+
+    brain_run = _run_agy_alias("agy-brain", {"AGY_SKIP_PERMISSIONS": "1"})
+    assert brain_run.returncode == 0, brain_run.stderr
+    assert brain_run.stdout.strip() == "agy --agent cognitive-brain"
+
+
+def test_shell_aliases_agy_passes_login_logout_usage_through():
+    """Auth, usage, plugin, mcp, and help/version subcommands must pass through untouched."""
+    for subcmd in ("login --status", "logout", "usage", "plugin list", "mcp list", "--version"):
+        proc = _run_agy_alias(f"agy {subcmd}", {"AGY_SKIP_PERMISSIONS": "1"})
+        assert proc.returncode == 0, f"{subcmd}: {proc.stderr}"
+        assert proc.stdout.strip() == f"agy {subcmd}"
+
+
+def test_llm_txt_antigravity_settings_matches_template_json():
+    """LLM.txt section 7.11 settings.json example must equal harnesses/cognitive-lead-agy/settings.json.template."""
+    llm_text = (ROOT / "LLM.txt").read_text(encoding="utf-8")
+    section_match = re.search(
+        r"(?ms)^## 7\.11\. Antigravity Global Install.*?```json\s*(\{.*?\})\s*```",
+        llm_text,
+    )
+    assert section_match is not None, "LLM.txt section 7.11 JSON block not found"
+    llm_cfg = json.loads(section_match.group(1))
+    tpl_cfg = json.loads(
+        (ROOT / "harnesses" / "cognitive-lead-agy" / "settings.json.template").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert llm_cfg == tpl_cfg
+
+
+def test_antigravity_readme_documents_three_agents_and_27_skills():
+    """harnesses/cognitive-lead-agy/README.md must list all 3 agents and 27 bundled skills."""
+    readme = (ROOT / "harnesses" / "cognitive-lead-agy" / "README.md").read_text(encoding="utf-8")
+    assert "agents/cognitive-executor.md" in readme
+    assert "agents/cognitive-discovery.md" in readme
+    assert "agents/cognitive-brain.md" in readme
+    assert "27" in readme and "references/continued-1.md" in readme

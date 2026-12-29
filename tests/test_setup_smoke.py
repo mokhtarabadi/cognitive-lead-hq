@@ -428,3 +428,94 @@ def test_gemini_brain_alias_accepts_symlinked_extension(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == str(ext_link / "prompts" / "brain.md")
+
+
+def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_path):
+    """repo.shell_aliases_agy_zac must reject unconditional permission bypass and missing auth passthrough."""
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / "scripts").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode": "manual"}\n', encoding="utf-8")
+    (repo / "scripts" / "acp-hands.sh").write_text(
+        "_cl_require_standalone_cursor_cli() {\n  return 0\n}\n"
+        "case \"$target\" in\n"
+        "grok)\n  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n  ;;\n"
+        "cursor)\n  _cl_require_standalone_cursor_cli\n  child_cmd=(cursor-agent acp)\n  ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+
+    # Case 1: unconditional --dangerously-skip-permissions must fail.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "agy() {\n"
+        "  case \"${1:-}\" in\n"
+        "  plugin | login | logout | usage)\n"
+        "    _cl_run agy \"$@\"\n"
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=(--dangerously-skip-permissions)\n"
+        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    r1 = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert not r1["repo.shell_aliases_agy_zac"].ok
+
+    # Case 2: comment-only AGY_SKIP_PERMISSIONS above unconditional flag must fail.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "agy() {\n"
+        "  case \"${1:-}\" in\n"
+        "  plugin | login | logout | usage)\n"
+        "    _cl_run agy \"$@\"\n"
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  # AGY_SKIP_PERMISSIONS\n"
+        "  _cl_run agy --dangerously-skip-permissions \"$@\"\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    r2 = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert not r2["repo.shell_aliases_agy_zac"].ok
+
+    # Case 3: missing `usage` passthrough must fail even with opt-in gating.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "agy() {\n"
+        "  case \"${1:-}\" in\n"
+        "  plugin | login | logout)\n"
+        "    _cl_run agy \"$@\"\n"
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=(--agent cognitive-executor)\n"
+        "  if [[ \"${AGY_SKIP_PERMISSIONS:-0}\" == \"1\" ]]; then\n"
+        "    extra+=(--dangerously-skip-permissions)\n"
+        "  fi\n"
+        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    r3 = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert not r3["repo.shell_aliases_agy_zac"].ok
+
+    # Case 4: gated opt-in + login|logout|usage passthrough must pass.
+    (repo / "scripts" / "shell-aliases.sh").write_text(
+        "agy() {\n"
+        "  case \"${1:-}\" in\n"
+        "  plugin | login | logout | usage)\n"
+        "    _cl_run agy \"$@\"\n"
+        "    return $?\n"
+        "    ;;\n"
+        "  esac\n"
+        "  local -a extra=(--agent cognitive-executor)\n"
+        "  if [[ \"${AGY_SKIP_PERMISSIONS:-0}\" == \"1\" ]] && ! _cl_has_flag \"--dangerously-skip-permissions\" \"$@\"; then\n"
+        "    extra+=(--dangerously-skip-permissions)\n"
+        "  fi\n"
+        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    r4 = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert r4["repo.shell_aliases_agy_zac"].ok

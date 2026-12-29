@@ -201,6 +201,58 @@ def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
         )
     except Exception as exc:
         results.append(CheckResult("repo.acp_hands_cursor_identity", False, str(exc)))
+
+    shell_aliases = repo_root / "scripts" / "shell-aliases.sh"
+    try:
+        alias_text = shell_aliases.read_text(encoding="utf-8")
+        # Extract agy() so we fail if unconditional permission bypass returns or auth passthrough drifts.
+        agy_match = re.search(r"(?ms)^agy\(\)\s*\{(.*?)^\}", alias_text)
+        if not agy_match:
+            results.append(
+                CheckResult("repo.shell_aliases_agy_zac", False, "agy() function missing")
+            )
+        else:
+            agy_body = agy_match.group(1)
+            code_lines = [
+                ln.strip()
+                for ln in agy_body.splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#")
+            ]
+            # Every non-conditional --dangerously-skip-permissions line must sit directly under an AGY_SKIP_PERMISSIONS check.
+            skip_lines = [
+                idx
+                for idx, ln in enumerate(code_lines)
+                if "--dangerously-skip-permissions" in ln
+                and not ln.startswith("if ")
+                and "_cl_has_flag" not in ln
+            ]
+            gated_opt_in = True
+            for idx in skip_lines:
+                prev_line = code_lines[idx - 1] if idx > 0 else ""
+                if "AGY_SKIP_PERMISSIONS" not in prev_line:
+                    gated_opt_in = False
+                    break
+            # Require login, logout, and usage inside the passthrough case arm alongside plugin.
+            passthrough_arm = re.search(r"(?m)^\s*[^\n#]*\bplugin\b[^\n#]*\)", agy_body)
+            has_auth_passthrough = bool(
+                passthrough_arm
+                and all(
+                    re.search(rf"\b{sub}\b", passthrough_arm.group(0))
+                    for sub in ("login", "logout", "usage")
+                )
+            )
+            ok = gated_opt_in and has_auth_passthrough
+            results.append(
+                CheckResult(
+                    "repo.shell_aliases_agy_zac",
+                    ok,
+                    "agy() omits default skip-permissions and passes login/logout/usage through"
+                    if ok
+                    else "agy() bypasses ZAC by default or misses login/logout/usage passthrough",
+                )
+            )
+    except Exception as exc:
+        results.append(CheckResult("repo.shell_aliases_agy_zac", False, str(exc)))
     return results
 
 

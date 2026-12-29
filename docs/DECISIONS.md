@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-034: Sync Antigravity docs to `1.6.5`, template parity, and `~/.gemini/GEMINI.md` coexistence
+
+- **Context:** The `agy-hands` self-audit found stale `agy` version references (`1.5.28`/`1.6.1`) in `docs/antigravity.md`, missing `usageIndicators`/`rm`/`git` regex rules in `LLM.txt` §7.11 compared with `harnesses/cognitive-lead-agy/settings.json.template`, missing `cognitive-brain.md` and 27-skill notes in `harnesses/cognitive-lead-agy/README.md`, and undocumented coexistence of `~/.gemini/GEMINI.md` surfaced as `<RULE[user_global]>` inside Antigravity sessions.
+- **Decision:** Update `docs/antigravity.md` to `agy 1.6.5` (recording the 2026-12-29 live `--output-format json` single-turn probe truthfully while preserving the `1.5.30` `stream-json` `init`-event note), document `~/.gemini/GEMINI.md` coexistence without altering `~/.gemini/GEMINI.md`, replace `LLM.txt` §7.11 JSON verbatim with `settings.json.template`, update `LLM.txt` §7.15/§10 wording for the ZAC-safe `agy()` wrapper and regex rules, and document all 3 agents and 27 skills in `harnesses/cognitive-lead-agy/README.md`.
+- **Consequences:** Antigravity operator docs match live `1.6.5` and repo templates, and Gemini CLI remains untouched.
+- **Rollback:** Restore prior wording in `docs/antigravity.md`, `LLM.txt`, and `harnesses/cognitive-lead-agy/README.md`, and drop this ADR.
+
 ## [2026-12-29] ADR-033: Standalone `cursor-agent` identity on unified Grok hosts
 
 - **Context:** `docs/cursor.md` told unified hosts to invoke Cursor via `cursor-agent`, but a Grok install can overwrite that PATH name with `agent-host`. Cursor ACP then starts Grok instead of the Cursor CLI.
