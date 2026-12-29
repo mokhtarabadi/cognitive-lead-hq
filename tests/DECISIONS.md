@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-29] ADR-028: Pin `install.grok_hooks` live hook and legacy `scripts/` drift checks
+
+- **Context:** Nothing tested `scripts/smoke_test_setup.py` for malformed or incomplete `~/.grok/hooks/zac_guard.json`, non-executable or stale `~/.grok/hooks/zac_guard_grok.py`, or stale legacy `~/.grok/scripts/zac_guard_grok.py` copies.
+- **Decision:** Add `test_check_host_clis_validates_live_grok_hooks_and_stale_scripts_copy` in `tests/test_setup_smoke.py` covering all 8 deterministic cases across `hooks/` and optional legacy `scripts/`.
+- **Consequences:** Any regression that weakens `install.grok_hooks` or skips legacy `scripts/` shadow detection fails the test suite.
+- **Rollback:** Remove `test_check_host_clis_validates_live_grok_hooks_and_stale_scripts_copy` from `tests/test_setup_smoke.py`.
+
 ## [2026-12-29] ADR-027: Pin Grok Brain ACP exclusion, 23-ID deny list, docs contract, and MCP smoke policy
 
 - **Context:** Brain viewer tests still expected `grok` in `DEFAULT_HARNESSES`, the deny list still named unmatched tool IDs, and smoke checks did not require `tool = "mcp"` safety rules.

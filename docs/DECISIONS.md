@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-038: Align `docs/zed-acp.md` live versions and 4-harness ACP refresh
+
+- **Context:** `docs/zed-acp.md` had a missing-space typo on line 125 and listed older installed versions for OpenCode (`v2.4.5`) and Antigravity (`1.6.1`).
+- **Decision:** Fix the spacing typo and update OpenCode to `v2.6.7` and Antigravity to `1.6.5` in `docs/zed-acp.md` alongside the guarded refresh of the 4 idle `acp-*` daemons.
+- **Consequences:** Operator ACP docs match the installed CLI versions without altering the active `brain-viewer.service` host.
+- **Rollback:** Revert the three line updates in `docs/zed-acp.md`.
+
 ## [2026-12-29] ADR-037: Document Grok `2.0.31` Brain ACP exclusion and MCP permission parity
 
 - **Context:** Stale docs still claimed `grok` injects `--agent`, cited `1.0.116` / `2.0.15`, and described Brain viewer Grok ACP as launchable. The live identity probe showed no-`--agent` ACP boots Hands identity.

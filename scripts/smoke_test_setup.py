@@ -754,7 +754,70 @@ def check_host_clis_and_installs(
             )
         except Exception as exc:
             results.append(CheckResult("install.grok_config", False, str(exc)))
+    grok_dir = home_dir / ".grok"
+    if (grok_dir / "hooks").is_dir() or grok_cfg_path.is_file():
+        results.append(_check_grok_hooks_install(grok_dir))
     return results
+
+
+def _check_grok_hooks_install(grok_dir: Path) -> CheckResult:
+    """Verify installed Grok ZAC hooks cover run_terminal_command/run_terminal_cmd without legacy drift.
+
+    Checks `~/.grok/hooks/zac_guard.json` matcher, executable `~/.grok/hooks/zac_guard_grok.py`,
+    and any legacy `~/.grok/scripts/zac_guard_grok.py` copy so stale 4-tool shadows fail closed.
+    """
+    required_tools = ("run_terminal_command", "run_terminal_cmd")
+    hooks_json_path = grok_dir / "hooks" / "zac_guard.json"
+    hooks_py_path = grok_dir / "hooks" / "zac_guard_grok.py"
+    legacy_py_path = grok_dir / "scripts" / "zac_guard_grok.py"
+
+    json_ok = False
+    if hooks_json_path.is_file():
+        try:
+            parsed = json.loads(hooks_json_path.read_text(encoding="utf-8"))
+            pre_hooks = (
+                parsed.get("hooks", {}).get("PreToolUse")
+                if isinstance(parsed, dict) and isinstance(parsed.get("hooks"), dict)
+                else None
+            )
+            if isinstance(pre_hooks, list):
+                for entry in pre_hooks:
+                    matcher = entry.get("matcher") if isinstance(entry, dict) else None
+                    if isinstance(matcher, str):
+                        tokens = set(matcher.split("|"))
+                        if all(tok in tokens for tok in required_tools):
+                            json_ok = True
+                            break
+        except Exception:
+            json_ok = False
+
+    hook_py_ok = False
+    hook_exec = False
+    if hooks_py_path.is_file():
+        hook_exec = os.access(hooks_py_path, os.X_OK)
+        try:
+            hook_text = hooks_py_path.read_text(encoding="utf-8")
+            hook_py_ok = all(tok in hook_text for tok in required_tools)
+        except OSError:
+            hook_py_ok = False
+
+    legacy_scripts_ok = True
+    if legacy_py_path.exists():
+        legacy_scripts_ok = False
+        if legacy_py_path.is_file() and os.access(legacy_py_path, os.X_OK):
+            try:
+                legacy_text = legacy_py_path.read_text(encoding="utf-8")
+                legacy_scripts_ok = all(tok in legacy_text for tok in required_tools)
+            except OSError:
+                legacy_scripts_ok = False
+
+    ok = json_ok and hook_py_ok and hook_exec and legacy_scripts_ok
+    return CheckResult(
+        "install.grok_hooks",
+        ok,
+        f"json_ok={json_ok}, hook_py_ok={hook_py_ok}, "
+        f"hook_exec={hook_exec}, legacy_scripts_ok={legacy_scripts_ok}",
+    )
 
 
 def check_brain_viewer_unit_path(

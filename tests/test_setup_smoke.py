@@ -954,3 +954,93 @@ def test_check_harness_invariants_requires_grok_mcp_policy(tmp_path):
     fake_results = {r.name: r for r in mod.check_harnesses(fake_repo)}
     assert not fake_results["harness.grok.invariants"].ok
     assert fake_results["harness.grok.invariants"].detail == "cursor_hook_entries/agent/timeout/mcp_policy"
+
+
+def test_check_host_clis_validates_live_grok_hooks_and_stale_scripts_copy(tmp_path):
+    """install.grok_hooks must verify run_terminal_command/run_terminal_cmd in hooks/ and any legacy scripts/ copy."""
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    grok_dir = home / ".grok"
+    hooks_dir = grok_dir / "hooks"
+    hooks_dir.mkdir(parents=True)
+    fake_run = lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    valid_json = json.dumps(
+        {
+            "hooks": {
+                "PreToolUse": [
+                    {
+                        "matcher": "Bash|bash|shell|run_command|run_shell_command|run_terminal_command|run_terminal_cmd",
+                        "hooks": [{"type": "command", "command": "python3 ~/.grok/hooks/zac_guard_grok.py"}],
+                    }
+                ]
+            }
+        }
+    )
+    valid_py = (
+        '#!/usr/bin/env python3\n'
+        '_SHELL_TOOLS = {"bash", "shell", "run_command", "run_shell_command", '
+        '"run_terminal_command", "run_terminal_cmd"}\n'
+    )
+    stale_py = '#!/usr/bin/env python3\n_SHELL_TOOLS = {"bash", "shell", "run_command", "run_shell_command"}\n'
+
+    def _run():
+        return {
+            r.name: r
+            for r in mod.check_host_clis_and_installs(
+                REPO, home=home, which_fn=lambda _: None, run_cmd=fake_run
+            )
+        }["install.grok_hooks"]
+
+    # 1. Valid hooks/ with no legacy scripts/ dir passes.
+    (hooks_dir / "zac_guard.json").write_text(valid_json, encoding="utf-8")
+    hook_py = hooks_dir / "zac_guard_grok.py"
+    hook_py.write_text(valid_py, encoding="utf-8")
+    hook_py.chmod(0o755)
+    res_ok = _run()
+    assert res_ok.ok, res_ok.detail
+
+    # 2. Missing run_terminal_cmd in zac_guard.json fails with json_ok=False.
+    (hooks_dir / "zac_guard.json").write_text(
+        valid_json.replace("|run_terminal_cmd", ""), encoding="utf-8"
+    )
+    res_bad_json = _run()
+    assert not res_bad_json.ok and "json_ok=False" in res_bad_json.detail
+
+    # 3. Malformed JSON in zac_guard.json fails with json_ok=False.
+    (hooks_dir / "zac_guard.json").write_text("{broken json", encoding="utf-8")
+    res_malformed = _run()
+    assert not res_malformed.ok and "json_ok=False" in res_malformed.detail
+    (hooks_dir / "zac_guard.json").write_text(valid_json, encoding="utf-8")
+
+    # 4. Non-executable hooks/zac_guard_grok.py fails with hook_exec=False.
+    hook_py.chmod(0o644)
+    res_noexec = _run()
+    assert not res_noexec.ok and "hook_exec=False" in res_noexec.detail
+    hook_py.chmod(0o755)
+
+    # 5. Stale hooks/zac_guard_grok.py fails with hook_py_ok=False.
+    hook_py.write_text(stale_py, encoding="utf-8")
+    res_stale_hook = _run()
+    assert not res_stale_hook.ok and "hook_py_ok=False" in res_stale_hook.detail
+    hook_py.write_text(valid_py, encoding="utf-8")
+
+    # 6. Stale legacy ~/.grok/scripts/zac_guard_grok.py fails with legacy_scripts_ok=False.
+    scripts_dir = grok_dir / "scripts"
+    scripts_dir.mkdir(parents=True)
+    legacy_py = scripts_dir / "zac_guard_grok.py"
+    legacy_py.write_text(stale_py, encoding="utf-8")
+    legacy_py.chmod(0o755)
+    res_stale_legacy = _run()
+    assert not res_stale_legacy.ok and "legacy_scripts_ok=False" in res_stale_legacy.detail
+
+    # 7. Non-executable legacy ~/.grok/scripts/zac_guard_grok.py fails with legacy_scripts_ok=False.
+    legacy_py.write_text(valid_py, encoding="utf-8")
+    legacy_py.chmod(0o644)
+    res_noexec_legacy = _run()
+    assert not res_noexec_legacy.ok and "legacy_scripts_ok=False" in res_noexec_legacy.detail
+
+    # 8. Synced executable legacy ~/.grok/scripts/zac_guard_grok.py passes.
+    legacy_py.chmod(0o755)
+    res_synced = _run()
+    assert res_synced.ok, res_synced.detail

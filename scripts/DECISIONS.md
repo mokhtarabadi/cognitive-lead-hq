@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-033: Add `install.grok_hooks` stale legacy `~/.grok/scripts/` drift detection
+
+- **Context:** `scripts/smoke_test_setup.py` validated `~/.grok/config.toml` via `install.grok_config` but did not verify installed `~/.grok/hooks/zac_guard.{json,_grok.py}` or detect stale legacy `~/.grok/scripts/zac_guard_grok.py` copies missing `run_terminal_command`/`run_terminal_cmd`.
+- **Decision:** Add `_check_grok_hooks_install(grok_dir)` returning `install.grok_hooks` and invoke it in `check_host_clis_and_installs()` whenever `~/.grok/hooks` or `~/.grok/config.toml` is present.
+- **Consequences:** Missing matcher tokens, malformed JSON, non-executable or stale `hooks/zac_guard_grok.py`, and stale or non-executable legacy `scripts/zac_guard_grok.py` copies fail setup smoke closed.
+- **Rollback:** Remove `_check_grok_hooks_install` and its call site in `check_host_clis_and_installs()`.
+
 ## [2026-12-29] ADR-032: Require Grok `tool = "mcp"` safety rules in smoke checks
 
 - **Context:** `grok 2.0.31` skips bare MCP tool names in `permission.rules`. Cross-harness parity needs `tool = "mcp"` deny on `browser__browser_run_code_unsafe` and ask on `memory__delete_memory`.
