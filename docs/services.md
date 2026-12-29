@@ -200,11 +200,14 @@ OpenCode connects via
 ```json
 {
   "mcp": {
-    "lint": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8101/mcp",
-      "enabled": true,
-      "timeout": 15000
+    "servers": {
+      "lint": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8101/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 30000 }
+      }
     }
   }
 }
@@ -230,7 +233,7 @@ Unit files live in `services/`. Install:
 mkdir -p ~/.config/systemd/user
 cp services/mcp-*.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-for s in lint context memory brain telegram planner; do
+for s in lint context memory brain telegram planner browser; do
   systemctl --user enable --now mcp-$s
 done
 ```
@@ -294,7 +297,7 @@ environment (see the Credentials section above).
 ## Verification
 
 ```bash
-opencode mcp list            # every configured server connected
+opencode debug config          # verify configured MCP servers on OpenCode V2 (opencode mcp list is unreliable on v2.1.4)
 ps aux | grep mcp- | grep -v grep   # exactly one process per server
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8108/   # planner dashboard: 200
 systemctl --user is-active mcp-browser                            # browser QA singleton: active (127.0.0.1:8109/mcp)

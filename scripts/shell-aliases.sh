@@ -189,7 +189,7 @@ grok-brain() {
 
 gemini-brain() {
 	local gemini_dir=""
-	if [[ -d "$HOME/.gemini/extensions/cognitive-lead-gemini" && ! -L "$HOME/.gemini/extensions/cognitive-lead-gemini" ]]; then
+	if [[ -d "$HOME/.gemini/extensions/cognitive-lead-gemini" && -f "$HOME/.gemini/extensions/cognitive-lead-gemini/prompts/brain.md" ]]; then
 		gemini_dir="$HOME/.gemini/extensions/cognitive-lead-gemini"
 	else
 		gemini_dir="$_CL_REPO_ROOT/harnesses/cognitive-lead-gemini"

@@ -21,7 +21,7 @@ Offline-only verification suite for the HQ platform: Brain Bridge relay and fail
 - `test_mcp_servers.py` / `test_skill_registry.py` / `test_input_validation_pipeline.py` — Server contracts, registry, input pipeline.
 - `test_friction_sensor.py` — Offline friction recording, digest aggregation, Manager-gated export, and fail-soft QA/commit/relay hooks. `_load_context_server()` appends the context-server venv site-packages when `pathspec` is missing from the active test venv.
 - `test_prompt_sync.py` — Also pins inbox-pointer Relay Mode authorization and zero-copy-paste QA/review chaining in the executor and generated harness copies.
-- `golden/` — Golden fixtures for deterministic comparisons.
+- `fixtures/` — Shared fixtures for deterministic comparisons (plus `test_setup_smoke.py` covering unit files, all 8 harnesses, and `smoke_test_setup.py`).
 - `conftest.py` — Appends an ABI-matched `mcp-context-server/.venv` site-packages directory only when `pathspec` is absent, so targeted `mcp-brain-bridge/.venv` collection succeeds without shadowing the active interpreter.
 - `test_hybrid_graph.py` — Hybrid graph behavior plus unique-module `importlib` loads, so `sys.modules["server"]` never collides with `brain-viewer/server.py` and comment-extractor runs never leak a `MagicMock` `pathspec`.
 
@@ -42,7 +42,7 @@ Offline tests must own every path they write. Use the pytest `tmp_path` fixture 
 - Offline only: live LLM HTTP paths are never touched in tests.
 - Prompt-sync tests are blocking gates; a drifted `system-prompt.md` must fail.
 - Prompt-sync also pins same-turn brainstorm Blueprint continuity, voice-normalization portability, always-English executor copies, and the bounded semantic emoji policy.
-- Prompt-sync and the LLM.txt suite pin `manual | relay` wording, the `10.0.0` install citation, relay cutover checks, the 19-tool registry, and the single-governed HQ slug guard.
+- Prompt-sync and the LLM.txt suite pin `manual | relay` wording, the `10.0.2` install citation, relay cutover checks, the 19-tool registry, and the single-governed HQ slug guard.
 - The retired OpenChamber render surface is pinned by absence: prompt-sync and tool-catalog tests fail if any `openchamber_*` tool name or the old render contract returns to a live prompt, agent, or docs surface.
 - Golden files are versioned truth; update them only with the behavior change that justifies the diff.
 - The zen-bridge suite replaces the upstream with a fake response object, so it never spends gateway quota.

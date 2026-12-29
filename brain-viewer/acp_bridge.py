@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -401,12 +402,72 @@ def _grok_brain_env(repo_root: Path) -> dict[str, str]:
     return env
 
 
+def _extract_yaml_frontmatter(text: str) -> str:
+    """Return the leading YAML frontmatter block, or empty string if absent.
+
+    Restricting zero-tool verification to frontmatter prevents prompt-body text
+    or YAML comments from spoofing ``tools: []`` or ``excludeDefaultComponents: true``.
+    """
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return "\n".join(lines[1:idx])
+    return ""
+
+
+def _agy_brain_env(repo_root: Path) -> dict[str, str]:
+    """Verify a clean zero-tool Antigravity cognitive-brain agent exists; fail closed otherwise.
+
+    Checks the installed Antigravity plugin agent first, then the repo's
+    generated bundle, and requires both ``tools: []`` and
+    ``excludeDefaultComponents: true`` before spawning ``agy acp``.
+    """
+    candidates = (
+        Path.home()
+        / ".gemini"
+        / "config"
+        / "plugins"
+        / "cognitive-lead"
+        / "agents"
+        / "cognitive-brain.md",
+        repo_root / "harnesses" / "cognitive-lead-agy" / "agents" / "cognitive-brain.md",
+    )
+    chosen = next((p for p in candidates if p.is_file()), None)
+    if chosen is None:
+        raise RuntimeError(
+            "Zero-tool Antigravity cognitive-brain agent not found; "
+            "install harnesses/cognitive-lead-agy via `agy plugin install` before launching agy ACP."
+        )
+    text = chosen.read_text(encoding="utf-8")
+    frontmatter = _extract_yaml_frontmatter(text)
+    has_zero_tools = bool(
+        re.search(r"^\s*tools:\s*\[\s*\]\s*$", frontmatter, re.MULTILINE)
+    )
+    has_exclude_defaults = bool(
+        re.search(
+            r"^\s*excludeDefaultComponents:\s*true\s*$", frontmatter, re.MULTILINE
+        )
+    )
+    if not (has_zero_tools and has_exclude_defaults):
+        raise RuntimeError(
+            f"Antigravity agent at {chosen} is stale or not zero-tool; "
+            "regenerate and reinstall harnesses/cognitive-lead-agy."
+        )
+    return dict(os.environ)
+
+
+# Security invariant: cursor-agent acp remains excluded from DEFAULT_HARNESSES
+# because it lacks verified server-side tool and ~/.cursor/mcp.json disabling
+# for prompt-only Brain sessions. Fail closed rather than exposing tools.
 DEFAULT_HARNESSES: tuple[HarnessSpec, ...] = (
     HarnessSpec(
         id="agy",
         label="Antigravity (cognitive-brain)",
         command="agy",
         args=("acp", "--agent", "cognitive-brain", "--stdio"),
+        env_builder=_agy_brain_env,
     ),
     HarnessSpec(
         id="opencode",

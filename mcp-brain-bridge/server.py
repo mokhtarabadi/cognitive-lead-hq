@@ -974,8 +974,12 @@ def _build_task_attach(task_id: str, project_root: Optional[str] = None) -> str:
         if path is None:
             return ""
         text = path.read_text(encoding="utf-8", errors="replace")
+        # Resolve attachment labels against the caller's project_root first so
+        # multi-project relay turns preserve relative paths instead of falling
+        # back to bare filenames when project_root != _workspace_root().
+        base_root = (Path(project_root) if project_root else _workspace_root()).resolve()
         try:
-            rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
+            rel = path.resolve().relative_to(base_root).as_posix()
         except (OSError, ValueError):
             rel = path.name
         cleaned, _omitted, _truncated = _strip_task_diff(text, rel)
@@ -1346,8 +1350,12 @@ def build_diff_attach(task_id: str, project_root: Optional[str] = None) -> str:
         # Summarize lockfiles, generated harnesses/ copies, and R098-R100 archive renames
         # before cap enforcement so generated bloat never truncates hand-authored hunks.
         diff = summarize_generated_diff(diff)
+        # Resolve attachment labels against the caller's project_root first so
+        # multi-project relay turns preserve relative paths instead of falling
+        # back to bare filenames when project_root != _workspace_root().
+        base_root = (Path(project_root) if project_root else _workspace_root()).resolve()
         try:
-            rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
+            rel = path.resolve().relative_to(base_root).as_posix()
         except (OSError, ValueError):
             rel = path.name
         _cap = _task_diff_cap()
@@ -1879,8 +1887,12 @@ def _task_candidate(
         if path is None:
             return None
         text = path.read_text(encoding="utf-8", errors="replace")
+        # Resolve attachment labels against the caller's project_root first so
+        # multi-project relay turns preserve relative paths instead of falling
+        # back to bare filenames when project_root != _workspace_root().
+        base_root = (Path(project_root) if project_root else _workspace_root()).resolve()
         try:
-            rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
+            rel = path.resolve().relative_to(base_root).as_posix()
         except (OSError, ValueError):
             rel = path.name
         cleaned, _omitted, _truncated = _strip_task_diff(text, rel)
@@ -1957,8 +1969,12 @@ def _diff_candidate(task_id: object, project_root: Optional[str] = None) -> dict
         # Apply the same generated-diff summarization on the live Relay v2 candidate path
         # so compose_relay_prompt stays well under the 400k prompt cap.
         diff = summarize_generated_diff(diff)
+        # Resolve attachment labels against the caller's project_root first so
+        # multi-project relay turns preserve relative paths instead of falling
+        # back to bare filenames when project_root != _workspace_root().
+        base_root = (Path(project_root) if project_root else _workspace_root()).resolve()
         try:
-            rel = path.resolve().relative_to(_workspace_root().resolve()).as_posix()
+            rel = path.resolve().relative_to(base_root).as_posix()
         except (OSError, ValueError):
             rel = path.name
         return {
@@ -2203,8 +2219,8 @@ def _brain_turn_impl(
             task attach and the diff attach (see ``include_bundle`` /
             ``include_diff``). Non-numeric input is rejected before
             anything runs. Omit for one-off turns with no memory.
-        system_prompt_path: Optional override; default is the global
-            install copy of system-prompt.md.
+        system_prompt_path: Ignored legacy kwarg kept for backward
+            compatibility with older callers and test fixtures.
         include_bundle: When True (default), prepend the small-file
             context bundle unless the prompt already carries its marker,
             plus the task file's working content (Goal/Notes/TODOs/AC/
@@ -2240,11 +2256,8 @@ def _brain_turn_impl(
             ``BRAIN_WORKSPACE_ROOT`` / cwd walk-up; exhaustion raises
             with ``project_root=`` as the remedy. One-off turns (no
             task_id, no session_id) need no root.
-        risk_tier: Optional explicit risk tier for model routing
-            (``T0``/``T1``/``T2`` per ``docs/conventions.md``). Only
-            takes effect when ``BRAIN_RISK_ROUTING_ENABLED`` is set;
-            missing or invalid values fail safe to the current model.
-            Default None (unrouted, today's behavior).
+        risk_tier: Ignored legacy kwarg kept for backward compatibility
+            (legacy risk routing is retired).
         session_id: Optional session key (e.g. "cando-828") — the
             PRIMARY history key (session-first). Pass it alongside
             ``task_id`` so one thread spans every task in the work
@@ -2384,8 +2397,8 @@ def brain_turn(
             task attach and the diff attach (see ``include_bundle`` /
             ``include_diff``). Non-numeric input is rejected before
             anything runs. Omit for one-off turns with no memory.
-        system_prompt_path: Optional override; default is the global
-            install copy of system-prompt.md.
+        system_prompt_path: Ignored legacy kwarg kept for backward
+            compatibility with older callers and test fixtures.
         include_bundle: When True (default), prepend the small-file
             context bundle unless the prompt already carries its marker,
             plus the task file's working content (Goal/Notes/TODOs/AC/
@@ -2421,11 +2434,8 @@ def brain_turn(
             ``BRAIN_WORKSPACE_ROOT`` / cwd walk-up; exhaustion raises
             with ``project_root=`` as the remedy. One-off turns (no
             task_id, no session_id) need no root.
-        risk_tier: Optional explicit risk tier for model routing
-            (``T0``/``T1``/``T2`` per ``docs/conventions.md``). Only
-            takes effect when ``BRAIN_RISK_ROUTING_ENABLED`` is set;
-            missing or invalid values fail safe to the current model.
-            Default None (unrouted, today's behavior).
+        risk_tier: Ignored legacy kwarg kept for backward compatibility
+            (legacy risk routing is retired).
         session_id: Optional session key (e.g. "cando-828") — the
             PRIMARY history key (session-first). Pass it alongside
             ``task_id`` so one thread spans every task in the work

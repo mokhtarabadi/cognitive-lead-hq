@@ -4,4 +4,4 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROMPT_FILE="$SCRIPT_DIR/../prompts/brain.md"
-exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --strict-mcp-config --setting-sources "" "$@"
+exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --disallowedTools "mcp__*" --strict-mcp-config --setting-sources "" "$@"

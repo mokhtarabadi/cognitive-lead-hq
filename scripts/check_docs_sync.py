@@ -32,7 +32,7 @@ SKIP_DIRS = {
     "context-reports",
 }
 SKIP_NAMES = {"index.md"}  # generated memory index mirrors references
-TEXT_SUFFIXES = {".md", ".json", ".py", ".toml", ".txt", ".js"}
+TEXT_SUFFIXES = {".md", ".json", ".py", ".toml", ".txt", ".js", ".sh", ".service"}
 
 
 def _deny_set(path: Path) -> set[str]:

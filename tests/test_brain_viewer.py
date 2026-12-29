@@ -9119,3 +9119,50 @@ def test_acp_bridge_references_unified_system_prompt_only(tmp_path, monkeypatch)
     env = acp_bridge._gemini_brain_env(repo)
     assert env["GEMINI_SYSTEM_MD"] == str(repo / "system-prompt.md")
 
+
+def test_cursor_excluded_from_brain_default_harnesses():
+    """cursor-agent acp stays excluded until server-side tool disabling exists."""
+    import acp_bridge
+
+    ids = {spec.id for spec in acp_bridge.DEFAULT_HARNESSES}
+    assert "cursor" not in ids
+    assert {"agy", "opencode", "grok", "gemini"}.issubset(ids)
+
+
+def test_agy_brain_env_fails_closed_without_zero_tool_agent(tmp_path, monkeypatch):
+    """_agy_brain_env requires tools: [] and excludeDefaultComponents: true."""
+    import acp_bridge
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+
+    empty_repo = tmp_path / "empty"
+    empty_repo.mkdir()
+    with pytest.raises(RuntimeError, match="cognitive-brain agent not found"):
+        acp_bridge._agy_brain_env(empty_repo)
+
+    agent_dir = empty_repo / "harnesses" / "cognitive-lead-agy" / "agents"
+    agent_dir.mkdir(parents=True)
+    agent_file = agent_dir / "cognitive-brain.md"
+    agent_file.write_text("---\nname: cognitive-brain\ntools: [read]\n---\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="not zero-tool"):
+        acp_bridge._agy_brain_env(empty_repo)
+
+    # Spoofed body text must not bypass frontmatter-only validation.
+    agent_file.write_text(
+        "---\nname: cognitive-brain\ntools: [read]\n---\n"
+        "tools: []\nexcludeDefaultComponents: true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="not zero-tool"):
+        acp_bridge._agy_brain_env(empty_repo)
+
+    agent_file.write_text(
+        "---\nname: cognitive-brain\ntools: []\nexcludeDefaultComponents: true\n---\n",
+        encoding="utf-8",
+    )
+    assert isinstance(acp_bridge._agy_brain_env(empty_repo), dict)
+
+

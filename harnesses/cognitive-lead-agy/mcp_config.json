@@ -18,7 +18,7 @@
     },
     "web": {
       "serverUrl": "http://127.0.0.1:8107/mcp",
-      "timeoutSeconds": 60
+      "timeoutSeconds": 960
     },
     "telegram": {
       "serverUrl": "http://127.0.0.1:8106/mcp",

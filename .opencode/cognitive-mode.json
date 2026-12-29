@@ -1,4 +1,4 @@
 {
-  "mode": "manual",
-  "reason": "Manual courier mode is the git default; set mode to relay or COGNITIVE_MODE=relay to enable brain_turn. Legacy automatic fails closed to manual."
+  "mode": "relay",
+  "reason": "Per-project relay mode enabled for cognitive-lead-hq; COGNITIVE_MODE overrides if set. Legacy automatic fails closed to manual."
 }

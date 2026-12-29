@@ -2,53 +2,63 @@
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "cognitive-executor",
   "mcp": {
-    "context": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8102/mcp",
-      "enabled": true,
-      "timeout": 120000
-    },
-    "memory": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8103/mcp",
-      "enabled": true,
-      "timeout": 30000
-    },
-    "lint": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8101/mcp",
-      "enabled": true,
-      "timeout": 30000
-    },
-    "brain": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8105/mcp",
-      "enabled": true,
-      "timeout": 1800000
-    },
-    "web": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8107/mcp",
-      "enabled": true,
-      "timeout": 60000
-    },
-    "telegram": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8106/mcp",
-      "enabled": true,
-      "timeout": 300000
-    },
-    "planner": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8108/mcp",
-      "enabled": true,
-      "timeout": 30000
-    },
-    "browser": {
-      "type": "remote",
-      "url": "http://127.0.0.1:8109/mcp",
-      "enabled": true,
-      "timeout": 60000
+    "servers": {
+      "custom_context": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8102/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 120000 }
+      },
+      "project_memory": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8103/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 30000 }
+      },
+      "lint": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8101/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 30000 }
+      },
+      "brain": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8105/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 1800000 }
+      },
+      "blowsh": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8107/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 960000 }
+      },
+      "telegram": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8106/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 300000 }
+      },
+      "planner": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8108/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 30000 }
+      },
+      "browser": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8109/mcp",
+        "disabled": false,
+        "codemode": true,
+        "timeout": { "catalog": 30000, "execution": 60000 }
+      }
     }
   },
   "permission": {

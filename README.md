@@ -79,7 +79,7 @@ cognitive-lead-hq/
 ├── mcp-brain-bridge/       # Brain turn MCP server (:8105)
 ├── mcp-browser-server/     # Local headless Chromium UI/a11y QA MCP (:8109)
 ├── mcp-common/             # Shared stdlib .env & configuration utilities
-├── mcp-context-server/     # AST/tree-sitter graph, hybrid fastembed+RRF, 16 tools (:8102)
+├── mcp-context-server/     # AST/tree-sitter graph, hybrid fastembed+RRF, 19 tools (:8102)
 ├── mcp-lint-server/        # Task file & Markdown linting MCP (:8101)
 ├── mcp-memory-server/      # Persistent project memory shards MCP (:8103)
 ├── mcp-planner-server/     # Kanban capacity & QA-budget MCP + dashboard (:8108)

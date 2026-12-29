@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+WorkingDirectory=%h/.config/opencode/mcp-brain-bridge
 ExecStart=%h/.config/opencode/mcp-brain-bridge/.venv/bin/python %h/.config/opencode/mcp-brain-bridge/server.py
 Environment=MCP_TRANSPORT=streamable-http
 # Credentials resolve via the bridge's own .env self-load

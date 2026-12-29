@@ -10,7 +10,7 @@ description: Hands for the Cognitive Lead AI HQ in Gemini CLI. Use when executin
 > - `todowrite`/`todoread`: built-in `write_todos` (`Ctrl+T`). Smart Compact: built-in `/compress`. Goal tracking: Kanban task file + `write_todos`.
 > - `subagent`: built-in `@cognitive-discovery`, `@codebase_investigator`, `@generalist`.
 > - ZAC deny list: `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.
-> - Skills: extension `skills/` + `~/.gemini/skills/` (keep `~/.agents/skills/` absent while OpenCode runs on the same machine).
+> - Skills: extension `skills/` only (keep `~/.gemini/skills/` and `~/.agents/skills/` absent to avoid duplicate skill conflicts).
 
 # Cognitive Executor Agent
 

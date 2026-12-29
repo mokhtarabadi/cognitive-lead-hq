@@ -62,6 +62,7 @@ AVAILABLE_FAMILIES = (
     "lint_",
     "blowsh_",
     "telegram_",
+    "browser_",
 )
 
 # Exact tool names outside those families: the bridge itself,
@@ -100,6 +101,17 @@ AVAILABLE_EXACT = frozenset(
         "execute",
         "webfetch",
         "websearch",
+        "plan_propose",
+        "plan_materialize",
+        "schedule_tasks",
+        "claim_next",
+        "plan_status",
+        "sprint_stats",
+        "qa_budget",
+        "milestone_status",
+        "sprint_lock",
+        "sprint_daily_agenda",
+        "sprint_check_daily_quota",
     }
 )
 
@@ -119,6 +131,9 @@ STAGE_REQUIRED_TOOLS: Mapping[str, tuple[str, ...]] = {
     "qa": ("lint_task_file",),
     "review": ("brain_turn",),
     "closure": ("custom_context_commit_and_clean_task",),
+    "sprint": ("sprint_daily_agenda",),
+    "planner": ("plan_status",),
+    "brainstorm": ("brain_turn",),
 }
 
 # The single approval rule (reconciles the contradictory handoff lines:

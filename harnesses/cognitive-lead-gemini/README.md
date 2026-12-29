@@ -8,7 +8,7 @@ Ready-to-install Gemini CLI extension (`gemini-extension.json`). Does not collid
 - `hooks/hooks.json` + `scripts/zac_guard_gemini.py`: `BeforeTool` hook for `run_shell_command` reusing `check_git_command` from `zac_guard.py`.
 - `policies/zac.toml`: Gemini Policy Engine TOML rules denying Git writes (`priority = 999`) and allowing non-destructive HQ MCP tools (`priority = 100`).
 - `GEMINI.md`: tool-mapping table and pointer to `AGENTS.md` + `agents/cognitive-executor.md`.
-- Generated `agents/cognitive-discovery.md` (`kind: local`, read-only tools), `skills/cognitive-executor/SKILL.md`, and all 25 unsplit skills.
+- Generated `agents/cognitive-discovery.md` (`kind: local`, read-only tools), `agents/cognitive-executor.md`, `skills/cognitive-executor/SKILL.md`, and all 27 unsplit skills.
 
 ## Install
 

@@ -4,7 +4,7 @@ This document covers installation and setup for all platform tools and dependenc
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18+) and npm
+- [Node.js](https://nodejs.org/) (v20+ LTS) and npm
 - [OpenCode](https://opencode.ai) (latest version)
 - [uv](https://docs.astral.sh/uv/) (for Python-based MCP servers)
 - [GitHub CLI](https://cli.github.com/) (`gh`) — for GitHub operations
@@ -49,7 +49,7 @@ gh auth login
 
 ## MCP Servers
 
-The project uses five FastMCP Python servers, all running as supervised singletons (one process each, shared across sessions) on loopback HTTP (`MCP_TRANSPORT=streamable-http`, ports 8101–8105; telegram 8106, blowsh 8107 — see `docs/services.md`). `opencode.json` points at them via `type: "remote"` — no stdio entries remain.
+The project uses eight loopback HTTP MCP singletons (one process each, shared across sessions, `MCP_TRANSPORT=streamable-http`: `8101` lint, `8102` context, `8103` memory, `8105` brain, `8106` telegram, `8107` blowsh, `8108` planner, `8109` browser — see `docs/services.md`). `opencode.json` points at them via `type: "remote"` — no stdio entries remain.
 
 **Code Mode:** every server runs in Code Mode (default `codemode: true`) — all tool schemas stay out of the system prompt and every call routes through `execute`. Manager decision 2026-11-06. See `docs/services.md` for the rationale table.
 
@@ -58,7 +58,9 @@ The project uses five FastMCP Python servers, all running as supervised singleto
 | `mcp-context-server` | `.gitignore`-aware file reading, tree exploration                             | 8102 (`mcp-context.service`) |
 | `mcp-memory-server`  | Persistent project memory (namespaces + index)                                | 8103 (`mcp-memory.service`)  |
 | `mcp-lint-server`    | Task file linting and Markdown validation                                     | 8101 (`mcp-lint.service`)    |
-| `mcp-brain-bridge`   | Unified Brain bridge: `brain_turn` (system-prompt loader + LLM + XML extract) | 8105 (`mcp-brain.service`)   |
+| `mcp-brain-bridge`   | Unified Brain bridge: `brain_turn` (loopback Brain ACP Chat relay v2)         | 8105 (`mcp-brain.service`)   |
+| `mcp-planner-server` | Kanban capacity, claim transitions & QA-budget dashboard                      | 8108 (`mcp-planner.service`) |
+| `mcp-browser-server` | Local headless Chromium UI/a11y QA via Playwright MCP                         | 8109 (`mcp-browser.service`) |
 
 Each unit launches its server via the persistent venv interpreter (`<dir>/.venv/bin/python <dir>/server.py`, never `uv run` — `uv` startup exceeds the V2 connect timeout under multi-session spawn load, 2026-09-29 fix), with `MCP_TRANSPORT=streamable-http` plus `MCP_HOST`/`MCP_PORT` in the unit environment.
 
@@ -93,5 +95,5 @@ If you run OpenCode as a standalone daemon, give its unit `EnvironmentFile=%h/.c
 npx prettier --write "**/*.md"
 
 # Run tests (RTK-first: passing suites collapse to a verdict summary)
-rtk test uv run --with pytest --with 'mcp[cli]>=1.0,<2.0' --with pathspec --with pyyaml --with tree-sitter --with tree-sitter-python --with tree-sitter-javascript --with tree-sitter-typescript --with tree-sitter-go --with tree-sitter-java --with tree-sitter-rust --with tree-sitter-kotlin pytest tests/ -q
+rtk test mcp-brain-bridge/.venv/bin/python -m pytest tests/ mcp-lint-server/tests/ -q
 ```

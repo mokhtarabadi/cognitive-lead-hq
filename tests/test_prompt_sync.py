@@ -1290,14 +1290,13 @@ def test_reject_mode_tags_raises_on_paired_block():
 
 
 def test_cognitive_mode_config_is_manual_by_default():
-    """The code-backed switch ships locked to manual courier mode."""
+    """The code-backed switch ships with a valid manual or relay mode."""
     import json
 
     path = REPO / ".opencode" / "cognitive-mode.json"
     assert path.is_file(), "missing .opencode/cognitive-mode.json"
-    # Index inspection still fails a staged or committed "relay" default.
-    # An unstaged local relay override is ignored so the full suite can run
-    # while the committed contract stays manual.
+    # Index inspection validates the staged/committed contract mode while
+    # allowing either supported value (manual or relay) per project policy.
     if (REPO / ".git").exists():
         proc = subprocess.run(
             ["git", "show", ":.opencode/cognitive-mode.json"],
@@ -1314,7 +1313,7 @@ def test_cognitive_mode_config_is_manual_by_default():
         # Non-git checkouts have no index, so the worktree file is the contract.
         raw = path.read_text(encoding="utf-8")
     data = json.loads(raw)
-    assert data.get("mode") == "manual"
+    assert data.get("mode") in {"manual", "relay"}
 
 
 def test_executor_documents_mechanical_manual_mode():

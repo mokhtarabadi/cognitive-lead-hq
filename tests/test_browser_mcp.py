@@ -245,7 +245,7 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
             encoding="utf-8"
         )
     )
-    assert oc_tpl["mcp"]["browser"]["url"] == "http://127.0.0.1:8109/mcp"
+    assert oc_tpl["mcp"]["servers"]["browser"]["url"] == "http://127.0.0.1:8109/mcp"
     assert oc_tpl["permission"]["browser_*"] == "allow"
     assert oc_tpl["permission"]["browser_run_code_unsafe"] == "deny"
     assert oc_tpl["permission"]["browser_browser_run_code_unsafe"] == "deny"

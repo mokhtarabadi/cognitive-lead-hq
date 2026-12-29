@@ -1,5 +1,12 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-29] ADR-028: Fail-closed `_agy_brain_env` guard and explicit `cursor` exclusion
+
+- **Context:** `DEFAULT_HARNESSES` launched `agy acp --agent cognitive-brain --stdio` without checking that the zero-tool agent definition exists and enforces `tools: []` + `excludeDefaultComponents: true`. Meanwhile `cursor` remained absent from `DEFAULT_HARNESSES` without an inline security comment or test.
+- **Decision:** Add `_agy_brain_env` as `env_builder` on the `agy` `HarnessSpec` (fails closed when missing or non-zero-tool). Keep `cursor-agent acp` excluded from `DEFAULT_HARNESSES` until server-side tool disabling exists, documented inline and pinned by unit tests.
+- **Consequences:** `agy` Brain sessions cannot silently boot with tools enabled, and `cursor` exclusion is explicit and regression-tested.
+- **Rollback:** Remove `_agy_brain_env` from `HarnessSpec(id="agy", ...)` and drop the corresponding tests in `tests/test_brain_viewer.py`.
+
 ## [2026-12-28] ADR-027: Bearer inbox-only relay export and idempotent handoff reuse
 
 - **Context:** Bearer `/relay/export` always delivered through the session Hands target, so a waiting `brain_turn` could paste a second Hands pointer. A retry of the same assistant message also minted a new `hoff_*.xml` and incremented `auto_hotfix_rounds` again.

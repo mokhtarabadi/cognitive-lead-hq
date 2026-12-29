@@ -1,5 +1,12 @@
 # Architectural Decisions: mcp-brain-bridge
 
+## [2026-12-29] ADR-027: Multi-project attachment labels, updated capability catalog, and legacy kwarg documentation
+
+- **Context:** `_build_task_attach`, `build_diff_attach`, `_task_candidate`, and `_diff_candidate` computed relative labels against `_workspace_root()` instead of the caller's explicit `project_root`, collapsing external project paths to bare filenames. `capability.py` also omitted `browser_`, planner tools, and `sprint`/`planner`/`brainstorm` stages.
+- **Decision:** Resolve relative labels against `(Path(project_root) if project_root else _workspace_root()).resolve()`, register `browser_`, all 11 planner tools, and the three missing stages in `capability.py`, and document `system_prompt_path` and `risk_tier` as ignored legacy kwargs without removing caller compatibility.
+- **Consequences:** External projects preserve `tasks/qa/...` labels in Brain attachments, capability preflight matches the live MCP fleet, and legacy test callers stay compatible.
+- **Rollback:** Restore `_workspace_root()` label computation and revert `capability.py` additions.
+
 ## [2026-12-28] ADR-026: Pure generated-diff summarization on Brain QA and Relay attach
 
 - **Context:** Large release diffs attached full lockfile, generated `harnesses/` copies, and archive-rename hunks to QA and review turns. Those payloads approached the 400k relay cap and truncated hand-authored hunks that the Brain still had to judge.

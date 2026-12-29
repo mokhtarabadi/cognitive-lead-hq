@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+# Sibling Docs: scripts/README.md | Decisions: scripts/DECISIONS.md
+"""Unified offline + live setup smoke test suite for Cognitive Lead AI HQ.
+
+Stdlib-only. Uses injectable ``run_cmd``, ``probe_port``, and ``which_fn``
+callbacks so every live check (systemd crash-loop detection, TCP ports, CLI
+availability, relay token hygiene) is deterministically unit-testable offline.
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tomllib
+from typing import Callable, Optional
+import xml.etree.ElementTree as ET
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+ALL_HARNESSES: tuple[str, ...] = (
+    "agy",
+    "opencode",
+    "cursor",
+    "grok",
+    "gemini",
+    "claude",
+    "codex",
+    "muse",
+)
+ACTIVE_CLIS: tuple[tuple[str, str], ...] = (
+    ("opencode", "opencode"),
+    ("agy", "agy"),
+    ("cursor", "cursor-agent"),
+    ("grok", "grok"),
+    ("gemini", "gemini"),
+)
+SYSTEMD_UNITS: tuple[str, ...] = (
+    "brain-viewer",
+    "mcp-brain",
+    "mcp-context",
+    "mcp-lint",
+    "mcp-memory",
+    "mcp-planner",
+    "mcp-browser",
+    "acp-agy",
+    "acp-cursor",
+    "acp-gemini",
+    "acp-grok",
+    "acp-opencode",
+    "code-server",
+    "web-shell",
+    "zen-bridge",
+)
+LOOPBACK_PORTS: tuple[int, ...] = (8101, 8102, 8103, 8105, 8106, 8107, 8108, 8109, 8110)
+
+RunCmdFn = Callable[..., subprocess.CompletedProcess[str]]
+ProbePortFn = Callable[[str, int, float], bool]
+WhichFn = Callable[[str], Optional[str]]
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """Single smoke-test check outcome."""
+
+    name: str
+    ok: bool
+    detail: str
+
+
+def _default_run_cmd(
+    argv: list[str],
+    *,
+    cwd: Optional[Path] = None,
+    env: Optional[dict[str, str]] = None,
+) -> subprocess.CompletedProcess[str]:
+    """Execute a subprocess without shell interpolation."""
+    return subprocess.run(
+        argv,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _default_probe_port(host: str, port: int, timeout: float = 2.0) -> bool:
+    """Return True when a loopback TCP port accepts a connection."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _parse_kv(output: str) -> dict[str, str]:
+    """Parse ``KEY=VALUE`` lines emitted by ``systemctl --user show``."""
+    parsed: dict[str, str] = {}
+    for line in output.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            parsed[k.strip()] = v.strip()
+    return parsed
+
+
+def check_repo_configs(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
+    """Validate `.opencode/cognitive-mode.json` and `scripts/acp-hands.sh` Grok rule."""
+    results: list[CheckResult] = []
+    mode_path = repo_root / ".opencode" / "cognitive-mode.json"
+    try:
+        data = json.loads(mode_path.read_text(encoding="utf-8"))
+        mode = data.get("mode")
+        ok = mode in {"manual", "relay"}
+        results.append(
+            CheckResult(
+                "repo.cognitive_mode",
+                ok,
+                f"mode={mode!r}" if ok else f"invalid mode={mode!r}",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("repo.cognitive_mode", False, str(exc)))
+
+    acp_sh = repo_root / "scripts" / "acp-hands.sh"
+    try:
+        text = acp_sh.read_text(encoding="utf-8")
+        # Extract the grok) case arm so we fail if --agent ever creeps back in.
+        m = re.search(r"^\s*grok\)(.*?)^\s*;;", text, flags=re.MULTILINE | re.DOTALL)
+        if not m:
+            results.append(CheckResult("repo.acp_hands_grok", False, "grok) arm missing"))
+        else:
+            arm = m.group(1)
+            # Ignore comment lines when scanning for the rejected --agent flag.
+            code_lines = "\n".join(
+                ln for ln in arm.splitlines() if not ln.lstrip().startswith("#")
+            )
+            ok = "--agent" not in code_lines
+            results.append(
+                CheckResult(
+                    "repo.acp_hands_grok",
+                    ok,
+                    "no --agent flag" if ok else "grok) arm passes --agent",
+                )
+            )
+    except Exception as exc:
+        results.append(CheckResult("repo.acp_hands_grok", False, str(exc)))
+    return results
+
+
+def check_harnesses(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
+    """Verify all 8 harness bundles (including codex/muse scaffolds) meet invariants."""
+    results: list[CheckResult] = []
+    harnesses_dir = repo_root / "harnesses"
+    for name in ALL_HARNESSES:
+        hdir = harnesses_dir / f"cognitive-lead-{name}"
+        exists = hdir.is_dir()
+        results.append(
+            CheckResult(
+                f"harness.{name}.dir",
+                exists,
+                str(hdir.relative_to(repo_root)) if exists else "missing directory",
+            )
+        )
+        if not exists:
+            continue
+        # Parse every JSON/TOML config file inside the bundle.
+        for jf in sorted(hdir.rglob("*.json")):
+            try:
+                json.loads(jf.read_text(encoding="utf-8"))
+            except Exception as exc:
+                results.append(CheckResult(f"harness.{name}.json", False, f"{jf}: {exc}"))
+        for tf in sorted(hdir.rglob("*.toml")):
+            try:
+                tomllib.loads(tf.read_text(encoding="utf-8"))
+            except Exception as exc:
+                results.append(CheckResult(f"harness.{name}.toml", False, f"{tf}: {exc}"))
+
+    # Antigravity web timeout + rule text.
+    try:
+        agy_mcp = json.loads(
+            (harnesses_dir / "cognitive-lead-agy" / "mcp_config.json").read_text(encoding="utf-8")
+        )
+        agy_web_t = agy_mcp.get("mcpServers", {}).get("web", {}).get("timeoutSeconds")
+        results.append(
+            CheckResult(
+                "harness.agy.web_timeout",
+                agy_web_t == 960,
+                f"timeoutSeconds={agy_web_t}",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("harness.agy.web_timeout", False, str(exc)))
+
+    # OpenCode V2 schema + blowsh timeout.
+    try:
+        oc_tpl = json.loads(
+            (harnesses_dir / "cognitive-lead-opencode" / "opencode.json.template").read_text(
+                encoding="utf-8"
+            )
+        )
+        oc_servers = oc_tpl.get("mcp", {}).get("servers", {})
+        oc_blowsh_t = oc_servers.get("blowsh", {}).get("timeout", {}).get("execution")
+        results.append(
+            CheckResult(
+                "harness.opencode.v2_schema",
+                isinstance(oc_servers, dict)
+                and "custom_context" in oc_servers
+                and oc_blowsh_t == 960000,
+                f"servers={len(oc_servers)}, blowsh.execution={oc_blowsh_t}",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("harness.opencode.v2_schema", False, str(exc)))
+
+    # Grok TOML invariants + web timeout.
+    try:
+        grok_cfg = tomllib.loads(
+            (harnesses_dir / "cognitive-lead-grok" / "config.toml.template").read_text(
+                encoding="utf-8"
+            )
+        )
+        grok_ok = (
+            grok_cfg.get("compat", {}).get("cursor", {}).get("hooks") is False
+            and grok_cfg.get("features", {}).get("cursor_hook_entries") is False
+            and grok_cfg.get("agent", {}).get("name") == "cognitive-executor"
+            and grok_cfg.get("mcp_servers", {}).get("web", {}).get("tool_timeout_sec") == 960
+        )
+        results.append(
+            CheckResult("harness.grok.invariants", grok_ok, "cursor_hook_entries/agent/timeout")
+        )
+    except Exception as exc:
+        results.append(CheckResult("harness.grok.invariants", False, str(exc)))
+
+    # Gemini extension timeout + no forbidden ~/.gemini/skills/ reference.
+    try:
+        gem_ext = json.loads(
+            (harnesses_dir / "cognitive-lead-gemini" / "gemini-extension.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        gem_web_t = gem_ext.get("mcpServers", {}).get("web", {}).get("timeout")
+        gem_md = (harnesses_dir / "cognitive-lead-gemini" / "GEMINI.md").read_text(encoding="utf-8")
+        gem_md_ok = "Extension `skills/` only" in gem_md and "Extension skills +" not in gem_md
+        results.append(
+            CheckResult(
+                "harness.gemini.invariants",
+                gem_web_t == 960000 and gem_md_ok,
+                f"web.timeout={gem_web_t}, clean_gemini_md={gem_md_ok}",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("harness.gemini.invariants", False, str(exc)))
+
+    # Claude Brain launcher includes --disallowedTools "mcp__*".
+    try:
+        claude_sh = (
+            harnesses_dir / "cognitive-lead-claude" / "scripts" / "launch-brain.sh"
+        ).read_text(encoding="utf-8")
+        results.append(
+            CheckResult(
+                "harness.claude.disallowed_tools",
+                '--disallowedTools "mcp__*"' in claude_sh,
+                "present" if '--disallowedTools "mcp__*"' in claude_sh else "missing",
+            )
+        )
+    except Exception as exc:
+        results.append(CheckResult("harness.claude.disallowed_tools", False, str(exc)))
+
+    # Stale "Manual or Automatic" rule wording check across active rules.
+    for rel in (
+        "cognitive-lead-agy/rules/antigravity-hands.md",
+        "cognitive-lead-cursor/rules/cursor-hands.mdc",
+        "cognitive-lead-gemini/GEMINI.md",
+    ):
+        try:
+            txt = (harnesses_dir / rel).read_text(encoding="utf-8")
+            ok = "Manual or Automatic" not in txt
+            results.append(
+                CheckResult(
+                    f"harness.rule.{rel.split('/')[0]}",
+                    ok,
+                    "no stale Automatic wording" if ok else "found 'Manual or Automatic'",
+                )
+            )
+        except Exception as exc:
+            results.append(CheckResult(f"harness.rule.{rel.split('/')[0]}", False, str(exc)))
+    return results
+
+
+def check_service_units(repo_root: Path = REPO_ROOT) -> list[CheckResult]:
+    """Validate systemd, launchd plist, and Windows XML service definitions."""
+    results: list[CheckResult] = []
+    services_dir = repo_root / "services"
+
+    for unit in sorted(services_dir.glob("*.service")):
+        text = unit.read_text(encoding="utf-8")
+        has_nvm_pin = ".nvm/versions/node/v" in text
+        results.append(
+            CheckResult(
+                f"unit.{unit.name}.no_nvm_pin",
+                not has_nvm_pin,
+                "ok" if not has_nvm_pin else "hardcoded .nvm/versions/node/v path",
+            )
+        )
+        # Ensure any explicit --host binds loopback only.
+        hosts = re.findall(r"--host(?:=|\s+)([A-Za-z0-9.:-]+)", text)
+        bad_hosts = [h for h in hosts if h not in {"127.0.0.1", "localhost", "::1"}]
+        if bad_hosts:
+            results.append(
+                CheckResult(f"unit.{unit.name}.loopback", False, f"non-loopback hosts={bad_hosts}")
+            )
+        if unit.name == "mcp-brain.service":
+            has_wd = bool(re.search(r"^WorkingDirectory=\S+", text, flags=re.MULTILINE))
+            results.append(
+                CheckResult("unit.mcp-brain.working_dir", has_wd, "present" if has_wd else "missing")
+            )
+
+    for plist_path in sorted((services_dir / "launchd").glob("*.plist")):
+        try:
+            with plist_path.open("rb") as fh:
+                plistlib.load(fh)
+            results.append(CheckResult(f"launchd.{plist_path.name}", True, "valid plist"))
+        except Exception as exc:
+            results.append(CheckResult(f"launchd.{plist_path.name}", False, str(exc)))
+
+    for xml_path in sorted((services_dir / "windows").glob("*.xml")):
+        try:
+            raw_xml = xml_path.read_text(encoding="utf-8")
+            # Git stores the template as UTF-8 while keeping encoding="UTF-16" for schtasks.
+            ET.fromstring(raw_xml.replace('encoding="UTF-16"', 'encoding="UTF-8"', 1))
+            results.append(CheckResult(f"windows.{xml_path.name}", True, "valid xml"))
+        except Exception as exc:
+            results.append(CheckResult(f"windows.{xml_path.name}", False, str(exc)))
+
+    return results
+
+
+def check_offline_scripts(
+    repo_root: Path = REPO_ROOT,
+    *,
+    run_cmd: RunCmdFn = _default_run_cmd,
+) -> list[CheckResult]:
+    """Run fast read-only repository check scripts."""
+    commands = [
+        ("script.check_docs_sync", [sys.executable, "scripts/check_docs_sync.py"]),
+        (
+            "script.build_antigravity_plugin_check",
+            [sys.executable, "scripts/build_antigravity_plugin.py", "--check"],
+        ),
+        (
+            "script.assemble_system_prompt_check",
+            [sys.executable, "scripts/prompt-build/assemble_system_prompt.py", "--check"],
+        ),
+        ("script.bash_n_acp_hands", ["bash", "-n", "scripts/acp-hands.sh"]),
+        ("script.bash_n_shell_aliases", ["bash", "-n", "scripts/shell-aliases.sh"]),
+    ]
+    results: list[CheckResult] = []
+    for name, argv in commands:
+        proc = run_cmd(argv, cwd=repo_root)
+        ok = proc.returncode == 0
+        detail = (proc.stdout or proc.stderr).strip().splitlines()
+        results.append(CheckResult(name, ok, detail[0] if detail else f"exit={proc.returncode}"))
+    return results
+
+
+def check_systemd_units(
+    units: tuple[str, ...] = SYSTEMD_UNITS,
+    *,
+    run_cmd: RunCmdFn = _default_run_cmd,
+) -> list[CheckResult]:
+    """Verify every systemd user unit is active/running without crash-looping."""
+    results: list[CheckResult] = []
+    bad_substates = {"auto-restart", "failed", "dead"}
+    for unit in units:
+        proc = run_cmd(
+            [
+                "systemctl",
+                "--user",
+                "show",
+                "-p",
+                "ActiveState,SubState,NRestarts,Result",
+                f"{unit}.service",
+            ]
+        )
+        if proc.returncode != 0:
+            results.append(
+                CheckResult(f"systemd.{unit}", False, proc.stderr.strip() or f"exit={proc.returncode}")
+            )
+            continue
+        kv = _parse_kv(proc.stdout)
+        active = kv.get("ActiveState", "")
+        sub = kv.get("SubState", "")
+        result = kv.get("Result", "")
+        restarts = kv.get("NRestarts", "0")
+        ok = active == "active" and sub == "running" and result in {"success", ""}
+        results.append(
+            CheckResult(
+                f"systemd.{unit}",
+                ok,
+                f"ActiveState={active} SubState={sub} NRestarts={restarts} Result={result}",
+            )
+        )
+    return results
+
+
+def check_loopback_ports(
+    ports: tuple[int, ...] = LOOPBACK_PORTS,
+    *,
+    probe_port: ProbePortFn = _default_probe_port,
+) -> list[CheckResult]:
+    """Check loopback TCP reachability for every HQ singleton HTTP service."""
+    results: list[CheckResult] = []
+    for port in ports:
+        ok = probe_port("127.0.0.1", port, 2.0)
+        results.append(CheckResult(f"port.127.0.0.1:{port}", ok, "listening" if ok else "unreachable"))
+    return results
+
+
+def check_relay_hygiene(
+    repo_root: Path = REPO_ROOT,
+    home: Optional[Path] = None,
+) -> list[CheckResult]:
+    """Verify relay token permissions and absence of conflicting manual override."""
+    home_dir = home or Path.home()
+    results: list[CheckResult] = []
+    token_path = home_dir / ".config" / "opencode" / "brain-viewer-relay.token"
+    if token_path.is_symlink():
+        results.append(CheckResult("relay.token", False, "token file must not be a symlink"))
+    elif not token_path.exists():
+        results.append(CheckResult("relay.token", False, f"missing: {token_path}"))
+    else:
+        mode = stat.S_IMODE(token_path.lstat().st_mode)
+        results.append(
+            CheckResult("relay.token", mode == 0o600, f"mode={oct(mode)}")
+        )
+
+    mode_path = repo_root / ".opencode" / "cognitive-mode.json"
+    override_path = home_dir / ".config" / "systemd" / "user" / "mcp-brain.service.d" / "override.conf"
+    if mode_path.is_file():
+        try:
+            cfg = json.loads(mode_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            results.append(CheckResult("relay.override_conflict", False, f"bad cognitive-mode.json: {exc}"))
+            return results
+        if cfg.get("mode") == "relay" and override_path.is_file():
+            ov_lines = [
+                ln.strip()
+                for ln in override_path.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.strip().startswith(("#", ";"))
+            ]
+            conflict = next(
+                (ln for ln in ov_lines if re.search(r"COGNITIVE_MODE\s*=\s*(manual|automatic)\b", ln)),
+                None,
+            )
+            if conflict:
+                results.append(
+                    CheckResult(
+                        "relay.override_conflict",
+                        False,
+                        f"override.conf conflicts with relay mode: {conflict}",
+                    )
+                )
+            else:
+                results.append(CheckResult("relay.override_conflict", True, "no conflict"))
+        else:
+            results.append(CheckResult("relay.override_conflict", True, "ok"))
+    return results
+
+
+def check_host_clis_and_installs(
+    repo_root: Path = REPO_ROOT,
+    *,
+    home: Optional[Path] = None,
+    which_fn: WhichFn = shutil.which,
+    run_cmd: RunCmdFn = _default_run_cmd,
+) -> list[CheckResult]:
+    """Verify active CLI binaries, global skill hygiene, and ACP dry-run wrappers."""
+    home_dir = home or Path.home()
+    results: list[CheckResult] = []
+    # Include standard user bin paths in PATH for non-login shells.
+    extra_bins = [
+        str(home_dir / ".local" / "bin"),
+        str(home_dir / ".opencode" / "bin"),
+    ]
+    env = dict(os.environ)
+    env["PATH"] = ":".join(extra_bins + [env.get("PATH", "")])
+
+    for target, binary in ACTIVE_CLIS:
+        found = which_fn(binary) or next(
+            (
+                str(Path(b) / binary)
+                for b in extra_bins
+                if (Path(b) / binary).is_file() and os.access(Path(b) / binary, os.X_OK)
+            ),
+            None,
+        )
+        results.append(CheckResult(f"cli.{binary}", bool(found), found or "not found in PATH"))
+        dry_env = dict(env)
+        dry_env["CL_DRY_RUN"] = "1"
+        proc = run_cmd(["bash", "scripts/acp-hands.sh", "serve", target], cwd=repo_root, env=dry_env)
+        results.append(
+            CheckResult(
+                f"acp.dry_run.{target}",
+                proc.returncode == 0,
+                proc.stdout.strip() or proc.stderr.strip(),
+            )
+        )
+
+    gem_ext = home_dir / ".gemini" / "extensions" / "cognitive-lead-gemini"
+    gem_ok = gem_ext.exists() and (gem_ext / "prompts" / "brain.md").is_file()
+    results.append(
+        CheckResult(
+            "install.gemini_extension",
+            gem_ok,
+            str(gem_ext) if gem_ok else "missing extension or prompts/brain.md",
+        )
+    )
+    for forbidden in (home_dir / ".gemini" / "skills", home_dir / ".agents" / "skills"):
+        results.append(
+            CheckResult(
+                f"install.absent.{forbidden.parent.name}_{forbidden.name}",
+                not forbidden.exists(),
+                "absent" if not forbidden.exists() else f"unexpected dir: {forbidden}",
+            )
+        )
+    return results
+
+
+def check_brain_viewer_unit_path(
+    repo_root: Path = REPO_ROOT,
+    *,
+    home: Optional[Path] = None,
+    which_fn: Optional[Callable[[str, str], Optional[str]]] = None,
+) -> list[CheckResult]:
+    """Verify every Brain harness CLI and `node` resolves under `brain-viewer.service` PATH."""
+    home_dir = home or Path.home()
+    unit_path = repo_root / "services" / "brain-viewer.service"
+    try:
+        text = unit_path.read_text(encoding="utf-8")
+    except Exception as exc:
+        return [CheckResult("unit_path.brain_viewer", False, str(exc))]
+    m = re.search(r"^Environment=PATH=(.+)$", text, flags=re.MULTILINE)
+    if not m:
+        return [CheckResult("unit_path.brain_viewer", False, "missing Environment=PATH in brain-viewer.service")]
+    unit_env_path = m.group(1).strip().replace("%h", str(home_dir))
+    resolver = which_fn or (lambda cmd, path_val: shutil.which(cmd, path=path_val))
+    results: list[CheckResult] = []
+    for binary in ("opencode", "agy", "grok", "gemini", "node"):
+        resolved = resolver(binary, unit_env_path)
+        results.append(
+            CheckResult(
+                f"unit_path.brain_viewer.{binary}",
+                bool(resolved),
+                resolved or f"missing under PATH={unit_env_path}",
+            )
+        )
+    return results
+
+
+def run_suite(
+    *,
+    offline: bool = False,
+    with_pytest: bool = False,
+    repo_root: Path = REPO_ROOT,
+) -> list[CheckResult]:
+    """Run offline checks, plus optional live host checks and pytest."""
+    results: list[CheckResult] = []
+    results.extend(check_repo_configs(repo_root))
+    results.extend(check_harnesses(repo_root))
+    results.extend(check_service_units(repo_root))
+    results.extend(check_offline_scripts(repo_root))
+
+    if not offline:
+        results.extend(check_systemd_units())
+        results.extend(check_loopback_ports())
+        results.extend(check_relay_hygiene(repo_root))
+        results.extend(check_brain_viewer_unit_path(repo_root))
+        results.extend(check_host_clis_and_installs(repo_root))
+
+    if with_pytest:
+        py = repo_root / "mcp-brain-bridge" / ".venv" / "bin" / "python"
+        proc = _default_run_cmd(
+            [str(py), "-m", "pytest", "tests/", "mcp-lint-server/tests/", "-q"],
+            cwd=repo_root,
+        )
+        tail = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else f"exit={proc.returncode}"
+        results.append(CheckResult("pytest.full", proc.returncode == 0, tail))
+    return results
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entrypoint for `scripts/smoke_test_setup.py`."""
+    parser = argparse.ArgumentParser(description="Cognitive Lead HQ setup smoke test suite")
+    parser.add_argument("--offline", action="store_true", help="Skip live systemd/port/CLI checks")
+    parser.add_argument("--with-pytest", action="store_true", help="Also run full pytest suites")
+    parser.add_argument("--json", action="store_true", help="Emit JSON results")
+    args = parser.parse_args(argv)
+
+    results = run_suite(offline=args.offline, with_pytest=args.with_pytest)
+    failed = [r for r in results if not r.ok]
+
+    if args.json:
+        print(json.dumps({"ok": not failed, "results": [asdict(r) for r in results]}, indent=2))
+    else:
+        for r in results:
+            badge = "PASS" if r.ok else "FAIL"
+            print(f"[{badge}] {r.name}: {r.detail}")
+        print(f"Summary: {len(results) - len(failed)}/{len(results)} passed")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

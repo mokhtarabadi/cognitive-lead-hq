@@ -86,3 +86,5 @@ const agent = await Agent.create({
 ```
 
 Verify the option placement against your installed SDK version before relying on it. Two known limits apply: the replacement prompt is gated per account and is not persisted on resume (pass it again), and rules, skills, and ambient user context still load next to the replaced system prompt. Because the bundle here is the CLI/IDE plugin, the SDK shape stays documented-only and no `cognitive-brain` file is generated into `harnesses/cognitive-lead-cursor/`.
+
+`cursor-agent acp` is Hands-only and remains explicitly excluded from Brain ACP Chat `DEFAULT_HARNESSES` (`brain-viewer/acp_bridge.py`) until Cursor supports verified server-side MCP and tool disabling for prompt-only Brain sessions.

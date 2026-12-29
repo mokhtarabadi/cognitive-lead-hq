@@ -4,7 +4,7 @@ Runs Antigravity as a Hands for the Cognitive Lead AI HQ. It is additive: it cha
 
 ## What it bundles
 
-- `mcp_config.json`: the HQ MCP daemons on `127.0.0.1` (8101 lint, 8102 context, 8103 memory, 8105 brain, 8106 telegram, 8107 web, 8108 planner). Start them first; see `docs/services.md`.
+- `mcp_config.json`: the HQ MCP daemons on `127.0.0.1` (8101 lint, 8102 context, 8103 memory, 8105 brain, 8106 telegram, 8107 web, 8108 planner, 8109 browser). Start them first; see `docs/services.md`.
 - `agents/cognitive-executor.md`: main agent. Select it with `agy --agent cognitive-executor`.
 - `agents/cognitive-discovery.md`: read-only subagent for context gathering.
 - `hooks.json` + `scripts/zac_guard.py`: denies `git add`, `commit`, `checkout`, `push` (Zero-Autonomous-Commit).
@@ -13,12 +13,12 @@ Runs Antigravity as a Hands for the Cognitive Lead AI HQ. It is additive: it cha
 ## Install
 
 ```bash
-agy plugin validate --strict .agents/plugins/cognitive-lead
-agy plugin install .agents/plugins/cognitive-lead
+agy plugin validate --strict harnesses/cognitive-lead-agy
+agy plugin install harnesses/cognitive-lead-agy
 agy plugin list
 ```
 
-Inside this repo the plugin is also found automatically under `.agents/plugins/`.
+Inside this repo the canonical plugin bundle lives under `harnesses/cognitive-lead-agy/`.
 
 ## Not ported on purpose
 

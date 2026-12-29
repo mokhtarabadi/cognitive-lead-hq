@@ -465,3 +465,46 @@ def test_summarize_generated_diff_guards_non_rename_archive_embedded_diff_hash_s
     assert "[generated-diff-summary:" not in raw_attached
     assert 'version = "1.0.1"' in raw_attached
 
+
+def test_task_and_diff_candidates_resolve_rel_against_explicit_project_root(
+    monkeypatch, tmp_path
+):
+    """Multi-project relay labels keep tasks/qa/... instead of collapsing to basename."""
+    hq_root = tmp_path / "hq"
+    hq_root.mkdir()
+    ext_root = tmp_path / "external-project"
+    qa_dir = ext_root / "tasks" / "qa"
+    qa_dir.mkdir(parents=True)
+    task_file = qa_dir / "901-external-task.md"
+    diff_body = _git_section("src/app.py", added_lines=["VALUE = 1"])
+    task_file.write_text(_injected_task_text(diff_body), encoding="utf-8")
+
+    monkeypatch.setattr(bridge, "_workspace_root", lambda: hq_root)
+    monkeypatch.setattr(
+        bridge, "_resolve_task_file", lambda tid, project_root=None: task_file
+    )
+
+    task_cand = bridge._task_candidate("901", project_root=str(ext_root))
+    diff_cand = bridge._diff_candidate("901", project_root=str(ext_root))
+    assert task_cand is not None
+    assert task_cand["path"] == "tasks/qa/901-external-task.md"
+    assert diff_cand["path"] == "tasks/qa/901-external-task.md"
+    assert "tasks/qa/901-external-task.md" in diff_cand["open_line"]
+
+    # _build_task_attach and build_diff_attach honor explicit project_root too.
+    assert "tasks/qa/901-external-task.md" in bridge._build_task_attach("901", project_root=str(ext_root))
+    assert "tasks/qa/901-external-task.md" in bridge.build_diff_attach("901", project_root=str(ext_root))
+
+    # Outside project_root falls back cleanly to bare basename.
+    other_root = tmp_path / "other"
+    other_root.mkdir()
+    outside_task = bridge._task_candidate("901", project_root=str(other_root))
+    outside_diff = bridge._diff_candidate("901", project_root=str(other_root))
+    assert outside_task is not None and outside_task["path"] == "901-external-task.md"
+    assert outside_diff["path"] == "901-external-task.md"
+
+    # project_root=None falls back to _workspace_root().
+    none_task = bridge._task_candidate("901", project_root=None)
+    assert none_task is not None and none_task["path"] == "901-external-task.md"
+
+

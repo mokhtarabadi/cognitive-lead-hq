@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-027: Drop `--agent` from `acp-hands.sh` Grok daemon serve command and accept symlinked Gemini extension
+
+- **Context:** `acp-grok.service` entered a crash-loop (exit status 1, 11,923 restarts) because Grok's background ACP service rejects `--agent`. Additionally, `gemini-brain()` in `shell-aliases.sh` rejected symlinked `~/.gemini/extensions/cognitive-lead-gemini` installs (`! -L`), `build_antigravity_plugin.py` omitted `--disallowedTools "mcp__*"` in Claude's Brain launcher, and the repo lacked a unified offline+live setup smoke runner.
+- **Decision:** Launch Grok ACP with `grok --no-auto-update agent --always-approve stdio` (relying on `[agent] name = "cognitive-executor"` in `~/.grok/config.toml`), allow symlinked Gemini extension directories in `gemini-brain()`, add `--disallowedTools "mcp__*"` to `CLAUDE_LAUNCH_BRAIN_SH`, drop `~/.gemini/skills/` from `GEMINI_BANNER`, and add `scripts/smoke_test_setup.py`.
+- **Consequences:** `acp-grok.service` stops crash-looping, symlinked Gemini extension installs resolve cleanly, and offline/live setup drift is caught by one command.
+- **Rollback:** Restore `--agent cognitive-executor` in `scripts/acp-hands.sh`, `! -L` in `scripts/shell-aliases.sh`, and remove `scripts/smoke_test_setup.py`.
+
 ## [2026-12-28] ADR-026: Web Shell defaults to DOM renderer with dedicated RTL font-sync and BiDi reader
 
 - **Context:** Empirical spike evidence showed ttyd 1.7.7 truncates `-t fontFamily` at the first comma, `webgl` and `canvas` draw disconnected Persian and Arabic letters, and `dom` joins those letterforms. `document.fonts.ready` could resolve before any face loaded. `WEB_SHELL_SIDEBAR=0` had no font-sync refresh hook. `bicon` and `fribidi` were absent, and forcing RTL on `.xterm-rows` would break TUI cursor alignment.

@@ -140,7 +140,7 @@ At the start of every task, you MUST call `search_memory` or `list_namespaces` t
 ## 🛑 BRAIN BRIDGE
 
 - Multi-project root resolution: always pass `project_root` (or set `BRAIN_PROJECT_ROOT` per project launch) when more than one project is active; a bridge log line about falling back to the install dir is a defect report, not a warning to ignore.
-- The code-backed switch in `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` overrides) returns a `MODE_LOCKED_MANUAL` REPORT and disables `brain_turn` while `manual` is active. Set the config to `relay` (`COGNITIVE_MODE=relay`) to enable the bridge. Legacy `automatic` fails closed to `manual`. HQ keeps the committed `.opencode/cognitive-mode.json` at `"manual"` and uses `COGNITIVE_MODE=relay` in `mcp-brain.service.d/override.conf` when relay cutover is required.
+- The code-backed switch in `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` overrides) returns a `MODE_LOCKED_MANUAL` REPORT and disables `brain_turn` while `manual` is active. Set the config to `relay` (`COGNITIVE_MODE=relay`) to enable the bridge. Legacy `automatic` fails closed to `manual`. Each project selects `manual` or `relay` in its own `.opencode/cognitive-mode.json` (leave `COGNITIVE_MODE` unset globally unless overriding all projects).
 
 ## 🛑 MANDATORY END-OF-TASK SEQUENCE
 

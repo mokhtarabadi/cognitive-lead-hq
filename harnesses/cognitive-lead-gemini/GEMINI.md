@@ -12,8 +12,8 @@ The HQ protocol (`AGENTS.md` and `agents/cognitive-executor.md`) is written for 
 | `question` tool                                                            | Ask the Manager directly in chat.                                                                                                                                   |
 | `subagent` with `explore` / `general` / `cognitive-discovery`              | Built-in `@cognitive-discovery` (read-only), `@codebase_investigator`, or `@generalist`.                                                                            |
 | OpenCode permission layer (git deny list)                                  | `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.                                                                     |
-| Skills in `.opencode/skills/`                                              | Extension skills + `~/.gemini/skills/` (keep `~/.agents/skills/` absent while OpenCode runs on the same machine).                                                   |
+| Skills in `.opencode/skills/`                                              | Extension `skills/` only (keep `~/.gemini/skills/` and `~/.agents/skills/` absent to avoid duplicate skill conflicts).                                              |
 
 Never copy secrets from `~/.config/opencode/opencode.json` into any repository file. Bridge keys stay in the MCP server environment.
 
-The cognitive mode in `.opencode/cognitive-mode.json` (plus `COGNITIVE_MODE` env override on `mcp-brain`) still decides Manual or Automatic behaviour. In Manual Mode `brain_turn` returns `MODE_LOCKED_MANUAL`; that is expected, not a failure.
+The cognitive mode in `.opencode/cognitive-mode.json` (plus `COGNITIVE_MODE` env override on `mcp-brain`) still decides Manual or Relay (legacy automatic fails closed to manual) behaviour. In Manual Mode `brain_turn` returns `MODE_LOCKED_MANUAL`; that is expected, not a failure.

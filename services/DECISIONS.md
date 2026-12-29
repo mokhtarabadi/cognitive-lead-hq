@@ -1,5 +1,12 @@
 # Architectural Decisions: services
 
+## [2026-12-29] ADR-006: Pin `WorkingDirectory` on `mcp-brain.service` and drop hardcoded NVM Node path in `brain-viewer.service`
+
+- **Context:** `services/mcp-brain.service` lacked `WorkingDirectory=`, causing `Path.cwd()` lookups to resolve against `%h`. `services/brain-viewer.service` pinned `%h/.nvm/versions/node/v26.13.1/bin`, breaking `node`-wrapped CLIs on NVM Node upgrades.
+- **Decision:** Set `WorkingDirectory=%h/.config/opencode/mcp-brain-bridge` on `mcp-brain.service` and strip the version-pinned NVM segment from `brain-viewer.service` `Environment=PATH`.
+- **Consequences:** Bridge `.env` and cwd lookups resolve deterministically, and `brain-viewer.service` survives Node upgrades.
+- **Rollback:** Remove `WorkingDirectory=` from `services/mcp-brain.service` and restore the NVM bin path in `services/brain-viewer.service`.
+
 ## [2026-10-06] ADR-001: Initial Slice Baseline
 
 - **Context:** Baseline documentation initialized via init-folder-docs.

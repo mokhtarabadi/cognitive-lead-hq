@@ -274,7 +274,7 @@ CLAUDE_LAUNCH_BRAIN_SH = """#!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROMPT_FILE="$SCRIPT_DIR/../prompts/brain.md"
-exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --strict-mcp-config --setting-sources "" "$@"
+exec claude --system-prompt-file "$PROMPT_FILE" --tools "" --disallowedTools "mcp__*" --strict-mcp-config --setting-sources "" "$@"
 """
 
 
@@ -569,12 +569,12 @@ GEMINI_BANNER = """> **Gemini CLI (`gemini`) platform layer (generated; edit the
 > - `todowrite`/`todoread`: built-in `write_todos` (`Ctrl+T`). Smart Compact: built-in `/compress`. Goal tracking: Kanban task file + `write_todos`.
 > - `subagent`: built-in `@cognitive-discovery`, `@codebase_investigator`, `@generalist`.
 > - ZAC deny list: `BeforeTool` hook `zac_guard_gemini.py`, `excludeTools`, and Policy Engine `policies/zac.toml`.
-> - Skills: extension `skills/` + `~/.gemini/skills/` (keep `~/.agents/skills/` absent while OpenCode runs on the same machine).
+> - Skills: extension `skills/` only (keep `~/.gemini/skills/` and `~/.agents/skills/` absent to avoid duplicate skill conflicts).
 """
 
 
 def _copy_unsplit_skills(target_plugin: Path, out: dict[Path, bytes]) -> None:
-    """Copy all 25 HQ skills verbatim from `skill-templates/` into `target_plugin/skills/`."""
+    """Copy all 27 HQ skills verbatim from `skill-templates/` into `target_plugin/skills/`."""
     for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
         if not (skill_dir / "SKILL.md").is_file():
             continue

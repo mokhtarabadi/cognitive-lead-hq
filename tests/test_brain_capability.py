@@ -181,3 +181,36 @@ def test_stage_implied_missing_blocks_even_when_unlisted():
     )
     with pytest.raises(capability.CapabilityBlockedError):
         capability.gate(manifest, stage="qa")
+
+
+def test_browser_family_planner_tools_and_extended_stages_supported():
+    assert "browser_" in capability.AVAILABLE_FAMILIES
+    planner_tools = {
+        "plan_propose",
+        "plan_materialize",
+        "schedule_tasks",
+        "claim_next",
+        "plan_status",
+        "sprint_stats",
+        "qa_budget",
+        "milestone_status",
+        "sprint_lock",
+        "sprint_daily_agenda",
+        "sprint_check_daily_quota",
+    }
+    assert planner_tools.issubset(capability.AVAILABLE_EXACT)
+    manifest = capability.evaluate(
+        referenced=["browser_snapshot", *sorted(planner_tools)],
+        required=["browser_snapshot", "plan_status"],
+        stage="planner",
+    )
+    assert manifest["browser_snapshot"] == "AVAILABLE"
+    assert manifest["plan_status"] == "AVAILABLE"
+    assert capability.STAGE_REQUIRED_TOOLS["sprint"] == ("sprint_daily_agenda",)
+    assert capability.STAGE_REQUIRED_TOOLS["planner"] == ("plan_status",)
+    assert capability.STAGE_REQUIRED_TOOLS["brainstorm"] == ("brain_turn",)
+    blocked = capability.evaluate(
+        referenced=[], required=[], stage="sprint", unavailable={"sprint_daily_agenda"}
+    )
+    with pytest.raises(capability.CapabilityBlockedError):
+        capability.gate(blocked, stage="sprint")

@@ -1,0 +1,254 @@
+"""Offline regression tests for service units, all 8 harnesses, and smoke_test_setup.py."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _load_smoke_module():
+    path = REPO / "scripts" / "smoke_test_setup.py"
+    spec = importlib.util.spec_from_file_location("smoke_test_setup", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["smoke_test_setup"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_all_service_units_and_templates_valid():
+    """All systemd, launchd plist, and Windows XML templates validate cleanly."""
+    mod = _load_smoke_module()
+    results = mod.check_service_units(REPO)
+    failures = [r for r in results if not r.ok]
+    assert not failures, failures
+
+
+def test_all_eight_harnesses_including_scaffolds_pass():
+    """All 8 harness bundles (including codex and muse) satisfy structural invariants."""
+    mod = _load_smoke_module()
+    results = mod.check_harnesses(REPO)
+    failures = [r for r in results if not r.ok]
+    assert not failures, failures
+
+
+def test_check_systemd_units_catches_grok_crash_loop():
+    """Healthy units pass while activating/auto-restart crash-loops fail loudly."""
+    mod = _load_smoke_module()
+
+    def fake_healthy(argv, **_kwargs):
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            stdout="ActiveState=active\nSubState=running\nNRestarts=0\nResult=success\n",
+            stderr="",
+        )
+
+    ok_res = mod.check_systemd_units(("acp-grok",), run_cmd=fake_healthy)
+    assert len(ok_res) == 1 and ok_res[0].ok
+
+    def fake_crash_loop(argv, **_kwargs):
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            stdout="ActiveState=activating\nSubState=auto-restart\nNRestarts=11923\nResult=exit-code\n",
+            stderr="",
+        )
+
+    bad_res = mod.check_systemd_units(("acp-grok",), run_cmd=fake_crash_loop)
+    assert len(bad_res) == 1 and not bad_res[0].ok
+    assert "auto-restart" in bad_res[0].detail
+
+
+def test_smoke_test_setup_offline_cli_exits_zero():
+    """End-to-end `scripts/smoke_test_setup.py --offline` passes with exit code 0."""
+    proc = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "smoke_test_setup.py"), "--offline"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_check_harnesses_returns_failures_on_missing_or_corrupt_files(tmp_path):
+    """Missing/corrupt harness configs yield failed CheckResult rows instead of raising."""
+    mod = _load_smoke_module()
+    bad_repo = tmp_path / "repo"
+    agy_dir = bad_repo / "harnesses" / "cognitive-lead-agy"
+    agy_dir.mkdir(parents=True)
+    (agy_dir / "mcp_config.json").write_text("{corrupt", encoding="utf-8")
+    results = mod.check_harnesses(bad_repo)
+    assert any(not r.ok and r.name == "harness.agy.json" for r in results)
+    assert any(not r.ok and r.name == "harness.agy.web_timeout" for r in results)
+    assert any(not r.ok and r.name == "harness.opencode.v2_schema" for r in results)
+
+
+def test_check_relay_hygiene_negative_and_boundary_cases(tmp_path):
+    """Cover missing token, symlinks (regular & dangling), bad perms, comments, and conflicts."""
+    import os
+
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode":"relay"}', encoding="utf-8")
+    home = tmp_path / "home"
+    tok_dir = home / ".config" / "opencode"
+    tok_dir.mkdir(parents=True)
+    tok = tok_dir / "brain-viewer-relay.token"
+
+    # Missing token.
+    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
+    assert not res["relay.token"].ok
+
+    # Dangling symlink.
+    tok.symlink_to(tmp_path / "does-not-exist")
+    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
+    assert not res["relay.token"].ok and "symlink" in res["relay.token"].detail
+    tok.unlink()
+
+    # Regular symlink.
+    real_tok = tmp_path / "real.token"
+    real_tok.write_text("secret", encoding="utf-8")
+    os.chmod(real_tok, 0o600)
+    tok.symlink_to(real_tok)
+    res = {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}
+    assert not res["relay.token"].ok and "symlink" in res["relay.token"].detail
+    tok.unlink()
+
+    # Bad mode 0o644 fails; 0o600 passes.
+    tok.write_text("secret", encoding="utf-8")
+    os.chmod(tok, 0o644)
+    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.token"].ok
+    os.chmod(tok, 0o600)
+    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.token"].ok
+
+    # Override conflict checks: commented passes, active manual/automatic fail.
+    ov_dir = home / ".config" / "systemd" / "user" / "mcp-brain.service.d"
+    ov_dir.mkdir(parents=True)
+    ov = ov_dir / "override.conf"
+    ov.write_text('[Service]\n# Environment="COGNITIVE_MODE=manual"\n', encoding="utf-8")
+    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+    for val in ("manual", "automatic"):
+        ov.write_text(f'[Service]\nEnvironment="COGNITIVE_MODE={val}"\n', encoding="utf-8")
+        assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+
+    # Corrupt cognitive-mode.json fails cleanly.
+    (repo / ".opencode" / "cognitive-mode.json").write_text("{bad", encoding="utf-8")
+    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+
+
+def test_check_loopback_ports_reachable_and_unreachable():
+    mod = _load_smoke_module()
+    assert all(r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: True))
+    assert not all(r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: False))
+
+
+def test_check_host_clis_and_installs_security_boundaries(tmp_path):
+    mod = _load_smoke_module()
+    home = tmp_path / "home"
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    # Non-executable regular file must be rejected.
+    non_exec = local_bin / "agy"
+    non_exec.write_text("#!/bin/sh\n", encoding="utf-8")
+    non_exec.chmod(0o644)
+    # Forbidden ~/.gemini/skills directory must fail.
+    (home / ".gemini" / "skills").mkdir(parents=True)
+    # Valid symlinked extension with prompts/brain.md must pass.
+    ext_target = tmp_path / "ext-src"
+    (ext_target / "prompts").mkdir(parents=True)
+    (ext_target / "prompts" / "brain.md").write_text("ok", encoding="utf-8")
+    ext_link = home / ".gemini" / "extensions" / "cognitive-lead-gemini"
+    ext_link.parent.mkdir(parents=True)
+    ext_link.symlink_to(ext_target)
+
+    def fake_run(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
+
+    results = {
+        r.name: r
+        for r in mod.check_host_clis_and_installs(
+            REPO, home=home, which_fn=lambda _: None, run_cmd=fake_run
+        )
+    }
+    assert not results["cli.agy"].ok
+    assert not results["install.absent..gemini_skills"].ok
+    assert results["install.gemini_extension"].ok
+
+
+def test_check_repo_configs_rejects_automatic_and_grok_agent_flag(tmp_path):
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    (repo / ".opencode").mkdir(parents=True)
+    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode":"automatic"}', encoding="utf-8")
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "acp-hands.sh").write_text(
+        "grok)\n\tchild_cmd=(grok --agent cognitive-executor agent stdio)\n\t;;\n",
+        encoding="utf-8",
+    )
+    results = {r.name: r for r in mod.check_repo_configs(repo)}
+    assert not results["repo.cognitive_mode"].ok
+    assert not results["repo.acp_hands_grok"].ok
+
+
+def test_check_service_units_rejects_nvm_pin_non_loopback_and_missing_wd(tmp_path):
+    mod = _load_smoke_module()
+    sdir = tmp_path / "services"
+    (sdir / "launchd").mkdir(parents=True)
+    (sdir / "windows").mkdir(parents=True)
+    (sdir / "mcp-brain.service").write_text(
+        "[Service]\nEnvironment=PATH=%h/.nvm/versions/node/v26.0.0/bin\nExecStart=srv --host 0.0.0.0\n",
+        encoding="utf-8",
+    )
+    results = {r.name: r for r in mod.check_service_units(tmp_path)}
+    assert not results["unit.mcp-brain.service.no_nvm_pin"].ok
+    assert not results["unit.mcp-brain.service.loopback"].ok
+    assert not results["unit.mcp-brain.working_dir"].ok
+
+
+def test_check_brain_viewer_unit_path_pass_and_missing():
+    mod = _load_smoke_module()
+    ok_res = mod.check_brain_viewer_unit_path(
+        REPO, which_fn=lambda cmd, _p: f"/usr/bin/{cmd}"
+    )
+    assert all(r.ok for r in ok_res)
+    miss_res = mod.check_brain_viewer_unit_path(
+        REPO, which_fn=lambda cmd, _p: None if cmd == "gemini" else f"/usr/bin/{cmd}"
+    )
+    by_name = {r.name: r for r in miss_res}
+    assert not by_name["unit_path.brain_viewer.gemini"].ok
+    assert by_name["unit_path.brain_viewer.node"].ok
+
+
+def test_gemini_brain_alias_accepts_symlinked_extension(tmp_path):
+    home = tmp_path / "home"
+    ext_real = tmp_path / "ext-real"
+    (ext_real / "prompts").mkdir(parents=True)
+    (ext_real / "prompts" / "brain.md").write_text("brain", encoding="utf-8")
+    ext_link = home / ".gemini" / "extensions" / "cognitive-lead-gemini"
+    ext_link.parent.mkdir(parents=True)
+    ext_link.symlink_to(ext_real)
+
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            (
+                f'source "{REPO / "scripts" / "shell-aliases.sh"}"; '
+                '_cl_run() { printf "%s\\n" "$GEMINI_SYSTEM_MD"; }; '
+                "gemini-brain"
+            ),
+        ],
+        env={"HOME": str(home), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == str(ext_link / "prompts" / "brain.md")

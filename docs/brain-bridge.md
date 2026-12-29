@@ -9,13 +9,11 @@ automation path for Brain turns (QA, review, brainstorm, questions).
    `QA engineer please make the adversarial testing` plus the
    attached task file contents. The prompt MUST open with a one-line
    mode statement because the Brain cannot know which emission shape is
-   live: `MODE: AUTOMATIC (autopilot locked) — emit bare unfenced XML
+   live: `MODE: RELAY (autopilot locked) — emit bare unfenced XML
 only; no copy-paste relay instructions` for a relay turn, `MODE: MANUAL
 (external Brain courier) — emit fenced XML for the Manager` for a courier turn
    (a four-backtick ````xml wrapper when the body carries its
-   own fenced code). The `MODE: MANUAL (supervised approvals)` and
-   `MODE: AUTOMATIC (autopilot locked)` prompt banners describe approval
-   posture; they do not enable the bridge. The code-backed switch in
+   own fenced code). Prompt banners describe approval posture; they do not enable the bridge. The code-backed switch in
    `.opencode/cognitive-mode.json` (`COGNITIVE_MODE` override) decides the
    topology: `manual` returns `MODE_LOCKED_MANUAL` with no relay call,
    legacy `automatic` fails closed to `manual`, and `relay` routes
