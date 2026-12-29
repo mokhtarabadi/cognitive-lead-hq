@@ -574,7 +574,7 @@ GEMINI_BANNER = """> **Gemini CLI (`gemini`) platform layer (generated; edit the
 
 
 def _copy_unsplit_skills(target_plugin: Path, out: dict[Path, bytes]) -> None:
-    """Copy all 27 HQ skills verbatim from `skill-templates/` into `target_plugin/skills/`."""
+    """Copy all HQ skills verbatim from `skill-templates/` into `target_plugin/skills/`."""
     for skill_dir in sorted(p for p in SKILL_SRC.iterdir() if p.is_dir()):
         if not (skill_dir / "SKILL.md").is_file():
             continue

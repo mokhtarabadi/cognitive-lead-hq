@@ -97,7 +97,10 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _TASK_FRICTION_RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
     (
-        re.compile(r"VERDICT:\s*QA_REJECTED"),
+        re.compile(
+            r"VERDICT:\s*QA_REJECTED|\bQA\s+Rejection\s*#|\bQA\s+Round\s+\d+\s+Hotfix\b",
+            re.IGNORECASE,
+        ),
         "qa_rejection",
         "high",
         "Task recorded VERDICT: QA_REJECTED during QA audit",
@@ -346,6 +349,60 @@ def record_friction_event_data(
     return record
 
 
+_ANY_L2_HEADING_RE = re.compile(r"^##(?!#)\s+")
+_AUDIT_SECTION_HEADING_RE = re.compile(
+    r"^##(?!#)\s+(?:(?:OpenCode\s+)?Execution\s+Log\b|Verification\s+Evidence\b)",
+    re.IGNORECASE,
+)
+# CommonMark fenced code block opener: >=3 backticks with no backticks in info string
+# (prevents inline code prose like "```diff` marker" from opening a fence).
+_FENCE_OPEN_RE = re.compile(r"^(`{3,})[^`]*$")
+_FENCE_CLOSE_RE = re.compile(r"^(`{3,})\s*$")
+
+
+def _iter_audit_section_lines(raw: str):
+    """Yield ``(line_no, line)`` strictly inside Execution Log and Verification Evidence.
+
+    Strips ``<!-- BEGIN_GIT_DIFF -->`` and everything below it first, then tracks
+    level-2 (``## ``) section headings outside CommonMark backtick code fences so
+    prose inside ``## Goal``, ``## Acceptance Criteria``, ``## Local TODOs``, or META
+    verbatim ``#### Verification Evidence (verbatim)`` blocks never triggers false
+    passive friction events, while preserving exact 1-based file line numbers for
+    ``evidence_ref`` citations.
+
+    Args:
+        raw: Full raw Markdown text of a task file.
+
+    Yields:
+        Tuples of ``(1-based line_no, line_text)`` belonging to allowed audit sections.
+    """
+    body = raw.split(_DIFF_START_MARKER, 1)[0]
+    in_audit_section = False
+    fence_len = 0
+    for line_no, line in enumerate(body.splitlines(), start=1):
+        stripped = line.strip()
+        if fence_len == 0:
+            open_match = _FENCE_OPEN_RE.match(stripped)
+            if open_match:
+                fence_len = len(open_match.group(1))
+                if in_audit_section:
+                    yield line_no, line
+                continue
+        else:
+            # Close only on a bare backtick fence at least as long as the opening fence.
+            close_match = _FENCE_CLOSE_RE.match(stripped)
+            if close_match and len(close_match.group(1)) >= fence_len:
+                fence_len = 0
+            if in_audit_section:
+                yield line_no, line
+            continue
+        if _ANY_L2_HEADING_RE.match(line):
+            in_audit_section = bool(_AUDIT_SECTION_HEADING_RE.match(line))
+            continue
+        if in_audit_section:
+            yield line_no, line
+
+
 def scan_task_execution_log_for_friction(
     project_root: Path,
     task_path: Path,
@@ -353,11 +410,10 @@ def scan_task_execution_log_for_friction(
     source: str = "commit_and_clean_task",
     clock: Clock = default_utc_clock,
 ) -> list[dict[str, Any]]:
-    """Scan a task file above ``<!-- BEGIN_GIT_DIFF -->`` and append passive friction events."""
+    """Scan a task file's audit sections and append passive friction events."""
     if not task_path.is_file() or task_path.is_symlink():
         return []
     raw = task_path.read_text(encoding="utf-8", errors="replace")
-    body = raw.split(_DIFF_START_MARKER, 1)[0]
     try:
         rel_path = task_path.resolve().relative_to(project_root.resolve()).as_posix()
     except ValueError:
@@ -367,7 +423,7 @@ def scan_task_execution_log_for_friction(
 
     seen_categories: set[str] = set()
     recorded: list[dict[str, Any]] = []
-    for line_no, line in enumerate(body.splitlines(), start=1):
+    for line_no, line in _iter_audit_section_lines(raw):
         for pattern, category, severity, summary in _TASK_FRICTION_RULES:
             if category in seen_categories:
                 continue
@@ -531,11 +587,10 @@ def _scan_closed_tasks_readonly(
     for tid, lane, path in selected:
         task_ids.append(tid)
         raw = path.read_text(encoding="utf-8", errors="replace")
-        body = raw.split(_DIFF_START_MARKER, 1)[0]
         rel = f"tasks/{lane}/{path.name}"
         source_name = "completed_task_scan" if lane == "completed" else "archive_task_scan"
         seen_cats: set[str] = set()
-        for line_no, line in enumerate(body.splitlines(), start=1):
+        for line_no, line in _iter_audit_section_lines(raw):
             for pattern, category, severity, summary in _TASK_FRICTION_RULES:
                 if category in seen_cats:
                     continue

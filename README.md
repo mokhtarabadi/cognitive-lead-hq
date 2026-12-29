@@ -73,7 +73,7 @@ cognitive-lead-hq/
 ├── agents/                 # Canonical Hands personas (cognitive-executor, cognitive-discovery)
 ├── brain-viewer/           # Loopback ACP Brain Chat bridge + responsive web UI
 ├── docs/                   # Architecture, conventions, harness guides, and runbooks
-├── harnesses/              # Generated multi-harness bundles (8 targets, 248 files, never hand-edited)
+├── harnesses/              # Generated multi-harness bundles (8 targets, 243 files, never hand-edited)
 ├── mcp-browser-server/     # Local headless Chromium UI/a11y QA MCP (:8109)
 ├── mcp-common/             # Shared stdlib .env & configuration utilities
 ├── mcp-context-server/     # AST/tree-sitter graph, hybrid fastembed+RRF, 19 tools (:8102)
@@ -83,7 +83,7 @@ cognitive-lead-hq/
 ├── prompts/                # Fragment sources assembled into system-prompt*.md
 ├── scripts/                # Build, harness sync, ACP daemon, and shell-alias scripts
 ├── services/               # 16 systemd --user units, launchd plists, and Windows templates
-├── skill-templates/        # 27 canonical reusable skills synced to all harnesses
+├── skill-templates/        # 26 canonical reusable skills synced to all harnesses
 ├── tasks/                  # Decentralized Kanban truth (backlog, in-progress, qa, completed, archive)
 ├── tests/                  # Pytest + Node VM regression suite
 ├── tools/                  # Prompt Composer and helper assets
@@ -92,13 +92,13 @@ cognitive-lead-hq/
 
 ---
 
-## Complete 27-Skill Agent Registry
+## Complete 26-Skill Agent Registry
 
-All **27** canonical skills live in `skill-templates/` and sync into **28** global skill directories for Cursor, Grok, and Gemini CLI (27 HQ skills + `cognitive-executor`).
+All **26** canonical skills live in `skill-templates/` and sync into **27** global skill directories for Cursor, Grok, and Gemini CLI (26 HQ skills + `cognitive-executor`).
 
 | Category                     | Skills                                                                                                                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Workflow & Governance**    | `brain-orchestration`, `code-search`, `doc-coauthoring`, `github`, `governance`, `kanban-lifecycle`, `project-memory`, `prompt-refactor`, `testing-verification`, `versioning-and-release` |
+| **Workflow & Governance**    | `code-search`, `doc-coauthoring`, `github`, `governance`, `kanban-lifecycle`, `project-memory`, `prompt-refactor`, `testing-verification`, `versioning-and-release` |
 | **Operations & Tooling**     | `blowsh`, `browser-qa`, `database-migration`, `debug-instrumentation`, `design-md`, `telegram-suite`                                                                                       |
 | **Backend & APIs**           | `flask-python`, `nestjs-prisma-vertical`, `node-hexagonal-api`, `python-fastapi`, `spring-boot`                                                                                            |
 | **Frontend, Mobile & GenUI** | `android-kotlin`, `nextjs`, `openui`, `react-native-expo`, `react-vite`, `vue-nuxt`                                                                                                        |
@@ -107,7 +107,7 @@ All **27** canonical skills live in `skill-templates/` and sync into **28** glob
 
 ## Multi-Harness Generation & Shell Launchers
 
-`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies 248 generated files across 8 harnesses). The platform runs 7 loopback MCP singletons on `127.0.0.1:8101`–`:8103` and `:8106`–`:8109`, and ships 15 systemd units under `services/`. Cursor, Grok, and Gemini CLI install 28 skills (27 canonical skills plus `cognitive-executor`).
+`agents/*.md` and `skill-templates/*/` are the single editable source of truth. Run `python3 scripts/build_antigravity_plugin.py` to regenerate `harnesses/` (`--check` verifies 243 generated files across 8 harnesses). The platform runs 7 loopback MCP singletons on `127.0.0.1:8101`–`:8103` and `:8106`–`:8109`, and ships 15 systemd units under `services/`. Cursor, Grok, and Gemini CLI install 27 skills (26 canonical skills plus `cognitive-executor`).
 
 Source `scripts/shell-aliases.sh` in `~/.bash_aliases` for role-locked launchers:
 

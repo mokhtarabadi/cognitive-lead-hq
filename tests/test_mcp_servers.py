@@ -3741,3 +3741,86 @@ def test_unstage_files_rejects_flag_like_paths():
         result = mod.unstage_files(["--hard", "a.py"], project_root=str(repo))
         assert result.startswith("❌ Error"), result
         assert "--hard" in result, result
+
+
+def _load_lint_server_for_diff_tests():
+    """Load mcp-lint-server/server.py as an isolated module for markdown-basics tests."""
+    import importlib.util
+
+    server_path = Path(__file__).parent.parent / "mcp-lint-server" / "server.py"
+    spec = importlib.util.spec_from_file_location(
+        "lint_server_end_git_diff_tests", server_path
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_lint_end_git_diff_indented_context_lines_ignored():
+    """Happy: unified-diff lines quoting END_GIT_DIFF inside a diff fence pass."""
+    mod = _load_lint_server_for_diff_tests()
+    content = (
+        "# Task 1: Sample\n\n"
+        "## Goal\n\n"
+        "Test diff marker skipping.\n\n"
+        "## Factual Git Diff\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n\n"
+        "```diff\n"
+        " <!-- END_GIT_DIFF -->\n"
+        "+<!-- END_GIT_DIFF -->\n"
+        "-<!-- END_GIT_DIFF -->\n"
+        " ```python\n"
+        "```\n\n"
+        "<!-- END_GIT_DIFF -->\n"
+    )
+    assert mod._check_markdown_basics(content, "tasks/in-progress/1-demo.md") == []
+
+
+def test_lint_end_git_diff_empty_and_closed_placeholder_pass():
+    """Boundary: empty diff marker pair and closed placeholder without fence pass."""
+    mod = _load_lint_server_for_diff_tests()
+    empty_diff = (
+        "# Task 1: Empty\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n"
+        "<!-- END_GIT_DIFF -->\n"
+    )
+    assert mod._check_markdown_basics(empty_diff, "tasks/in-progress/1-empty.md") == []
+    closed_placeholder = (
+        "# Task 2: Closed\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n\n"
+        "_(Diff compacted after commit.)_\n\n"
+        "<!-- END_GIT_DIFF -->\n"
+    )
+    assert (
+        mod._check_markdown_basics(closed_placeholder, "tasks/completed/2-closed.md")
+        == []
+    )
+
+
+def test_lint_end_git_diff_unclosed_diff_fence_reported():
+    """Negative: a genuinely unclosed diff fence inside the diff region still fails."""
+    mod = _load_lint_server_for_diff_tests()
+    content = (
+        "# Task 1: Unclosed\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n\n"
+        "```diff\n"
+        "+<!-- END_GIT_DIFF -->\n"
+        "<!-- END_GIT_DIFF -->\n"
+    )
+    issues = mod._check_markdown_basics(content, "tasks/in-progress/1-unclosed.md")
+    assert "Unclosed code block detected." in issues
+
+
+def test_lint_end_git_diff_prediff_quoted_begin_does_not_suppress():
+    """Boundary: BEGIN_GIT_DIFF quoted inside a pre-diff markdown fence stays scoped."""
+    mod = _load_lint_server_for_diff_tests()
+    content = (
+        "# Task 1: Quoted\n\n"
+        "```markdown\n"
+        "<!-- BEGIN_GIT_DIFF -->\n"
+        "```\n\n"
+        "## Heading Without Blank Line\n"
+        "body\n"
+    )
+    issues = mod._check_markdown_basics(content, "tasks/in-progress/1-quoted.md")
+    assert any("Missing blank line after heading" in item for item in issues)

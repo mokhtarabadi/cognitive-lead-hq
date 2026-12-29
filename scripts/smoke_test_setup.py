@@ -591,10 +591,35 @@ def check_retired_relay_absent(
             ("repo.absent.cognitive_mode_json", repo_root / ".opencode" / "cognitive-mode.json"),
             ("repo.absent.mcp_brain_bridge", repo_root / "mcp-brain-bridge"),
             ("repo.absent.mcp_brain_service", repo_root / "services" / "mcp-brain.service"),
+            ("repo.absent.brain_orchestration", repo_root / "skill-templates" / "brain-orchestration"),
         )
         for name, path in repo_targets:
             exists = path.exists() or path.is_symlink()
             results.append(CheckResult(name, not exists, "absent" if not exists else f"unexpected: {path}"))
+        env_example = repo_root / ".env.example"
+        if env_example.is_file():
+            # Catch any active or commented retired BRAIN_* or COGNITIVE_MODE key assignment
+            # plus retired bridge/relay identifiers or port 8105.
+            retired_key_re = re.compile(r"^\s*#?\s*(BRAIN_[A-Z0-9_]+|COGNITIVE_MODE)\s*=")
+            retired_substrings = ("mcp-brain-bridge", "brain_turn", "relay_v2", "MCP_PORT=8105")
+            bad_lines: list[str] = []
+            for idx, line in enumerate(
+                env_example.read_text(encoding="utf-8", errors="replace").splitlines(),
+                start=1,
+            ):
+                key_match = retired_key_re.match(line)
+                if key_match:
+                    bad_lines.append(f"L{idx}:{key_match.group(1)}")
+                for tok in retired_substrings:
+                    if tok in line:
+                        bad_lines.append(f"L{idx}:{tok}")
+            results.append(
+                CheckResult(
+                    "repo.env_example.no_retired_brain_keys",
+                    not bad_lines,
+                    "clean" if not bad_lines else f"retired keys present: {', '.join(bad_lines[:5])}",
+                )
+            )
     if include_host:
         host_targets = (
             ("host.absent.mcp_brain_bridge", home_dir / ".config" / "opencode" / "mcp-brain-bridge"),
@@ -604,6 +629,112 @@ def check_retired_relay_absent(
         for name, path in host_targets:
             exists = path.exists() or path.is_symlink()
             results.append(CheckResult(name, not exists, "absent" if not exists else f"unexpected: {path}"))
+        retired_skill_dirs = (
+            home_dir / ".config" / "opencode" / "skills" / "brain-orchestration",
+            home_dir / ".gemini" / "config" / "plugins" / "cognitive-lead" / "skills" / "brain-orchestration",
+            home_dir / ".cursor" / "skills" / "brain-orchestration",
+            home_dir / ".grok" / "skills" / "brain-orchestration",
+        )
+        found_dirs = [str(p) for p in retired_skill_dirs if p.exists() or p.is_symlink()]
+        results.append(
+            CheckResult(
+                "host.absent.brain_orchestration",
+                not found_dirs,
+                "absent" if not found_dirs else f"unexpected: {', '.join(found_dirs)}",
+            )
+        )
+    return results
+
+
+def check_host_drift(
+    repo_root: Path = REPO_ROOT,
+    *,
+    home: Optional[Path] = None,
+) -> list[CheckResult]:
+    """Verify live host Brain launchers, shell strategy parity, and no orphan web-shell copies.
+
+    Read-only drift checks designed to catch host-side omissions missed by repo-only
+    harness validation:
+    1. ``~/.config/claude-brain/scripts/launch-brain.sh`` exists, is executable,
+       enforces ``--disallowedTools "mcp__*"``, and matches repo bytes when present.
+    2. ``~/.config/opencode/opencode-shell-strategy.md`` matches repo bytes.
+    3. ``~/.config/opencode-brain/agents/cognitive-brain.md`` (and its optional
+       ``.opencode/agents/cognitive-brain.md`` mirror) matches repo bytes.
+    4. ``~/.config/opencode/scripts/`` contains zero stale ``web-shell*`` copies.
+    """
+    home_dir = home or Path.home()
+    results: list[CheckResult] = []
+
+    # 1. Claude Brain launcher: exists, executable, --disallowedTools flag, and byte parity.
+    claude_host = home_dir / ".config" / "claude-brain" / "scripts" / "launch-brain.sh"
+    claude_repo = repo_root / "harnesses" / "cognitive-lead-claude" / "scripts" / "launch-brain.sh"
+    if not claude_host.is_file():
+        results.append(CheckResult("host.claude_brain.launcher", False, f"missing: {claude_host}"))
+    else:
+        is_exec = os.access(claude_host, os.X_OK)
+        host_bytes = claude_host.read_bytes()
+        has_flag = b'--disallowedTools "mcp__*"' in host_bytes
+        parity_ok = (not claude_repo.is_file()) or (host_bytes == claude_repo.read_bytes())
+        ok = is_exec and has_flag and parity_ok
+        detail = f"exec={is_exec}, disallowed_tools={has_flag}, parity={parity_ok}"
+        results.append(CheckResult("host.claude_brain.launcher", ok, detail))
+
+    # 2. OpenCode shell strategy parity against docs/opencode-shell-strategy.md.
+    strat_host = home_dir / ".config" / "opencode" / "opencode-shell-strategy.md"
+    strat_repo = repo_root / "docs" / "opencode-shell-strategy.md"
+    if not strat_host.is_file():
+        results.append(
+            CheckResult("host.opencode.shell_strategy_parity", False, f"missing: {strat_host}")
+        )
+    elif not strat_repo.is_file():
+        results.append(
+            CheckResult("host.opencode.shell_strategy_parity", False, f"missing repo source: {strat_repo}")
+        )
+    else:
+        ok = strat_host.read_bytes() == strat_repo.read_bytes()
+        results.append(
+            CheckResult(
+                "host.opencode.shell_strategy_parity",
+                ok,
+                "in sync" if ok else f"drift vs {strat_repo.name}",
+            )
+        )
+
+    # 3. OpenCode Brain agent parity (primary + optional .opencode mirror).
+    brain_repo = repo_root / "harnesses" / "cognitive-lead-opencode" / "agents" / "cognitive-brain.md"
+    brain_primary = home_dir / ".config" / "opencode-brain" / "agents" / "cognitive-brain.md"
+    brain_mirror = home_dir / ".config" / "opencode-brain" / ".opencode" / "agents" / "cognitive-brain.md"
+    if not brain_repo.is_file():
+        results.append(
+            CheckResult("host.opencode_brain.agent_parity", False, f"missing repo source: {brain_repo}")
+        )
+    elif not brain_primary.is_file():
+        results.append(
+            CheckResult("host.opencode_brain.agent_parity", False, f"missing: {brain_primary}")
+        )
+    else:
+        repo_bytes = brain_repo.read_bytes()
+        primary_ok = brain_primary.read_bytes() == repo_bytes
+        mirror_ok = (not brain_mirror.is_file()) or (brain_mirror.read_bytes() == repo_bytes)
+        ok = primary_ok and mirror_ok
+        results.append(
+            CheckResult(
+                "host.opencode_brain.agent_parity",
+                ok,
+                "in sync" if ok else f"primary_ok={primary_ok}, mirror_ok={mirror_ok}",
+            )
+        )
+
+    # 4. Absence of stale orphan ~/.config/opencode/scripts/web-shell* copies.
+    scripts_dir = home_dir / ".config" / "opencode" / "scripts"
+    orphans = sorted(p.name for p in scripts_dir.glob("web-shell*")) if scripts_dir.is_dir() else []
+    results.append(
+        CheckResult(
+            "host.opencode.no_orphan_web_shell",
+            not orphans,
+            "absent" if not orphans else f"stale copies: {', '.join(orphans)}",
+        )
+    )
     return results
 
 
@@ -835,6 +966,7 @@ def run_suite(
             )
         )
         results.extend(check_brain_viewer_unit_path(repo_root))
+        results.extend(check_host_drift(repo_root))
         results.extend(check_host_clis_and_installs(repo_root))
 
     if with_pytest:

@@ -7,7 +7,7 @@ Runs Cursor (`agent` CLI and Desktop/IDE) as a Hands for the Cognitive Lead AI H
 - `mcp.json`: the HQ MCP daemons on `127.0.0.1` (`context` 8102, `memory` 8103, `lint` 8101, `web` 8107, `telegram` 8106, `planner` 8108, `browser` 8109). Start them first; see `docs/services.md`.
 - `skills/cognitive-executor/SKILL.md`: full Cognitive Executor contract as a user-invocable skill (`/cognitive-executor`) and Custom Mode (`Alt+Enter`).
 - `agents/cognitive-discovery.md`: read-only `cognitive-discovery` subagent.
-- `skills/`: all 27 HQ skills (unsplit) plus `cognitive-executor`.
+- `skills/`: all 26 HQ skills (unsplit) plus `cognitive-executor`.
 - `hooks/hooks.json` (`./scripts/zac_guard_cursor.py`, for `--plugin-dir`) and `hooks/hooks.home.json` (`./hooks/zac_guard_cursor.py`, copied to `~/.cursor/hooks.json`) plus `scripts/zac_guard_cursor.py`: `beforeShellExecution` ZAC hook denying `git add`, `commit`, `checkout`, and `push` while allowing `git mv`.
 - `rules/cursor-hands.mdc`: always-on tool-mapping rule.
 

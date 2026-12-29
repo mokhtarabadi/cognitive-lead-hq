@@ -608,7 +608,7 @@ def test_opencode_plugin_manifest_and_config_parity():
             encoding="utf-8"
         )
     )
-    assert "27 HQ skills" in plugin["description"]
+    assert "26 HQ skills" in plugin["description"]
     assert "25 HQ skills" not in plugin["description"]
 
     repo_cfg = json.loads((REPO / "opencode.json").read_text(encoding="utf-8"))
@@ -1008,3 +1008,139 @@ def test_check_host_clis_validates_live_grok_hooks_and_stale_scripts_copy(tmp_pa
     legacy_py.chmod(0o755)
     res_synced = _run()
     assert res_synced.ok, res_synced.detail
+
+
+def _build_clean_host_drift_fixture(tmp_path: Path):
+    """Create matching repo and host trees for check_host_drift 4-category tests."""
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    launcher_bytes = b'#!/usr/bin/env bash\nexec claude --tools "" --disallowedTools "mcp__*" "$@"\n'
+    strat_bytes = b"# Shell Strategy\n"
+    brain_bytes = b"# Cognitive Brain Agent\n"
+
+    claude_repo = repo / "harnesses" / "cognitive-lead-claude" / "scripts" / "launch-brain.sh"
+    claude_repo.parent.mkdir(parents=True)
+    claude_repo.write_bytes(launcher_bytes)
+    claude_repo.chmod(0o755)
+
+    strat_repo = repo / "docs" / "opencode-shell-strategy.md"
+    strat_repo.parent.mkdir(parents=True)
+    strat_repo.write_bytes(strat_bytes)
+
+    brain_repo = repo / "harnesses" / "cognitive-lead-opencode" / "agents" / "cognitive-brain.md"
+    brain_repo.parent.mkdir(parents=True)
+    brain_repo.write_bytes(brain_bytes)
+
+    claude_host = home / ".config" / "claude-brain" / "scripts" / "launch-brain.sh"
+    claude_host.parent.mkdir(parents=True)
+    claude_host.write_bytes(launcher_bytes)
+    claude_host.chmod(0o755)
+
+    strat_host = home / ".config" / "opencode" / "opencode-shell-strategy.md"
+    strat_host.parent.mkdir(parents=True)
+    strat_host.write_bytes(strat_bytes)
+
+    brain_primary = home / ".config" / "opencode-brain" / "agents" / "cognitive-brain.md"
+    brain_primary.parent.mkdir(parents=True)
+    brain_primary.write_bytes(brain_bytes)
+
+    brain_mirror = home / ".config" / "opencode-brain" / ".opencode" / "agents" / "cognitive-brain.md"
+    brain_mirror.parent.mkdir(parents=True)
+    brain_mirror.write_bytes(brain_bytes)
+
+    (home / ".config" / "opencode" / "scripts").mkdir(parents=True)
+    return repo, home
+
+
+def test_check_host_drift_happy_and_no_duplicate_names(tmp_path):
+    """Happy: synced host files pass and check names stay unique across suites."""
+    mod = _load_smoke_module()
+    repo, home = _build_clean_host_drift_fixture(tmp_path)
+    drift = mod.check_host_drift(repo, home=home)
+    assert len(drift) == 4
+    assert all(r.ok for r in drift), drift
+
+    combined = (
+        mod.check_repo_configs(repo)
+        + mod.check_retired_relay_absent(repo, home=home, include_repo=False, include_host=True)
+        + drift
+    )
+    names = [r.name for r in combined]
+    assert len(names) == len(set(names)), f"duplicate check names: {names}"
+
+
+def test_check_host_drift_negative_and_boundary_cases(tmp_path):
+    """Negative/Boundary: missing, non-exec, flagged, drifted, and orphan files fail."""
+    mod = _load_smoke_module()
+    repo, home = _build_clean_host_drift_fixture(tmp_path)
+
+    claude_host = home / ".config" / "claude-brain" / "scripts" / "launch-brain.sh"
+    strat_host = home / ".config" / "opencode" / "opencode-shell-strategy.md"
+    brain_primary = home / ".config" / "opencode-brain" / "agents" / "cognitive-brain.md"
+    brain_mirror = home / ".config" / "opencode-brain" / ".opencode" / "agents" / "cognitive-brain.md"
+    orphan = home / ".config" / "opencode" / "scripts" / "web-shell.sh"
+
+    # Non-executable launcher.
+    claude_host.chmod(0o644)
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.claude_brain.launcher"].ok
+    claude_host.chmod(0o755)
+
+    # Launcher missing --disallowedTools "mcp__*".
+    claude_host.write_text("#!/usr/bin/env bash\nexec claude\n", encoding="utf-8")
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.claude_brain.launcher"].ok
+    claude_host.write_bytes(
+        (repo / "harnesses" / "cognitive-lead-claude" / "scripts" / "launch-brain.sh").read_bytes()
+    )
+
+    # Drifted shell strategy.
+    strat_host.write_text("drifted\n", encoding="utf-8")
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.opencode.shell_strategy_parity"].ok
+
+    # Drifted cognitive-brain primary and mirror.
+    brain_primary.write_text("drift primary\n", encoding="utf-8")
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.opencode_brain.agent_parity"].ok
+    brain_primary.write_bytes(
+        (repo / "harnesses" / "cognitive-lead-opencode" / "agents" / "cognitive-brain.md").read_bytes()
+    )
+    brain_mirror.write_text("drift mirror\n", encoding="utf-8")
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.opencode_brain.agent_parity"].ok
+
+    # Orphan web-shell* copy.
+    orphan.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.opencode.no_orphan_web_shell"].ok
+
+    # Missing host files fail explicitly.
+    claude_host.unlink()
+    strat_host.unlink()
+    brain_primary.unlink()
+    by_name = {r.name: r for r in mod.check_host_drift(repo, home=home)}
+    assert not by_name["host.claude_brain.launcher"].ok
+    assert not by_name["host.opencode.shell_strategy_parity"].ok
+    assert not by_name["host.opencode_brain.agent_parity"].ok
+
+
+def test_check_retired_relay_absent_flags_retired_brain_keys_and_skill(tmp_path):
+    """Negative: .env.example retired BRAIN_* keys and brain-orchestration dirs fail."""
+    mod = _load_smoke_module()
+    repo = tmp_path / "repo"
+    home = tmp_path / "home"
+    (repo / "skill-templates" / "brain-orchestration").mkdir(parents=True)
+    (repo / ".env.example").write_text("BRAIN_DEBUG=1\n#MCP_PORT=8105\n", encoding="utf-8")
+    (home / ".config" / "opencode" / "skills" / "brain-orchestration").mkdir(parents=True)
+
+    by_name = {r.name: r for r in mod.check_retired_relay_absent(repo, home=home)}
+    assert not by_name["repo.absent.brain_orchestration"].ok
+    assert not by_name["repo.env_example.no_retired_brain_keys"].ok
+    assert not by_name["host.absent.brain_orchestration"].ok
+
+    # Commented retired BRAIN_* keys alone (without BRAIN_DEBUG) must also fail.
+    for commented in ("#BRAIN_STAGE_TIERS=fast\n", "#BRAIN_MAX_TOKENS=8192\n"):
+        (repo / ".env.example").write_text(commented, encoding="utf-8")
+        by_name = {r.name: r for r in mod.check_retired_relay_absent(repo, home=home)}
+        assert not by_name["repo.env_example.no_retired_brain_keys"].ok, commented

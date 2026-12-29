@@ -17,6 +17,7 @@ Meta skill combining **audit-agents** (project-agnostic Agent Protocol Auditor),
 - **Living Folder Docs:** every slice needs sibling `README.md` + `DECISIONS.md` with code pointers; keep in sync. Pair onboarding and audits with `code-search` (`get_directory_tree`, `build_graph`, `god_nodes`, `extract_signatures`) to identify architectural hubs and module boundaries.
 - **Financial Ledger:** snapshot-on-write + `$ifNull` precedence + alerting + deep merge. **DSP:** `set -euo pipefail`, never mask with `2>/dev/null`.
 - **Lite Mode / Night Mode:** deprecated. Every task follows the full workflow; no bypass. Purge if found.
+- **Deprecated & Retired Artifacts Purge Rule:** auto-purge retired prose in active docs while preserving historical archives and negative tests; require explicit Manager confirmation before deleting retired files or `.env` keys; audit `.env` files by key names only (never read or print secret values) and take a mode `0600` backup in a `0700` directory before key removal.
 - **Task numbers:** only in code comments, `CHANGELOG.md`, task files, history archives, HTML comments. Never in prompt prose.
 - **Edit discipline:** native edit/file-write tools only. No python/shell/heredoc/`sed -i` edits.
 - **Multi-harness portability:** `AGENTS.md` and `skill-templates/*/` are the canonical cross-harness sources (OpenCode, Antigravity, Cursor, Grok, Gemini CLI); never hand-edit generated `harnesses/` copies.

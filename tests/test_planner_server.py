@@ -2046,3 +2046,147 @@ def test_manage_users_cli_disable_keeps_server_open(tmp_path):
     assert manage_users.main(["--config", str(cfg), "disable"]) == 0
     data = json.loads(cfg.read_text(encoding="utf-8"))
     assert data["auth_enabled"] is False
+
+
+def _write_schedule_task_fixture(root: Path, task_id: str, title: str = "Demo") -> Path:
+    """Create a minimal backlog task file for schedule_tasks multi-dep tests."""
+    backlog = root / "tasks" / "backlog"
+    backlog.mkdir(parents=True, exist_ok=True)
+    path = backlog / f"{task_id}-demo.md"
+    path.write_text(
+        f"# Task {task_id}: {title}\n\n"
+        f"**File:** `tasks/backlog/{task_id}-demo.md`\n"
+        "**Source:** manager\n"
+        "**Type:** feature\n"
+        "**Status:** backlog\n\n"
+        "## Goal\n\n"
+        "Schedule fixture.\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_schedule_tasks_multi_dep_single_assignment(tmp_path):
+    """Happy: bracketed multi-dependency list and milestone persist cleanly."""
+    t = _write_schedule_task_fixture(tmp_path, "546")
+    out = planner.schedule_tasks(str(tmp_path), "546:2h:2027-01-05:[538,539,540]:M03")
+    assert out.startswith("Scheduled 1 assignment(s)."), out
+    text = t.read_text(encoding="utf-8")
+    assert "**Depends on:** [538, 539, 540]" in text
+    assert "**Milestone:** M03" in text
+    assert "**Estimate:** 2h" in text
+    assert "**Deadline:** 2027-01-05" in text
+
+
+def test_schedule_tasks_multi_dep_multiple_and_legacy_assignments(tmp_path):
+    """Happy/Boundary: comma-separated multi-deps, legacy single dep, and '-' pass."""
+    t541 = _write_schedule_task_fixture(tmp_path, "541")
+    t542 = _write_schedule_task_fixture(tmp_path, "542")
+    t543 = _write_schedule_task_fixture(tmp_path, "543")
+    out = planner.schedule_tasks(
+        str(tmp_path),
+        "541:2h:2027-01-05:[538,539], 542:1.5h:2027-01-06:[540,541]:M02, 543:1h:2027-01-07:541, 543:-:-:-",
+    )
+    # Duplicate 543 in one call is rejected unless distinct; verify first 3 valid entries separately.
+    assert "Rejected" in out
+    out_ok = planner.schedule_tasks(
+        str(tmp_path),
+        "541:2h:2027-01-05:[538,539], 542:1.5h:2027-01-06:[540,541]:M02, 543:1h:2027-01-07:541",
+    )
+    assert out_ok.startswith("Scheduled 3 assignment(s)."), out_ok
+    assert "**Depends on:** [538, 539]" in t541.read_text(encoding="utf-8")
+    assert "**Depends on:** [540, 541]" in t542.read_text(encoding="utf-8")
+    assert "**Milestone:** M02" in t542.read_text(encoding="utf-8")
+    assert "**Depends on:** [541]" in t543.read_text(encoding="utf-8")
+    out_unchanged = planner.schedule_tasks(str(tmp_path), "543:-:-:-")
+    assert out_unchanged.startswith("Scheduled 1 assignment(s)."), out_unchanged
+
+
+def test_schedule_tasks_bracket_errors_reject_all_or_nothing(tmp_path):
+    """Negative: unbalanced, empty, or nested brackets reject without mutating files."""
+    t = _write_schedule_task_fixture(tmp_path, "541")
+    before = t.read_text(encoding="utf-8")
+    for bad in (
+        "541:2h:2027-01-05:[538,539",
+        "541:2h:2027-01-05:538]",
+        "541:2h:2027-01-05:[]",
+        "541:2h:2027-01-05:[[538,539]]",
+    ):
+        out = planner.schedule_tasks(str(tmp_path), bad)
+        assert out.startswith("Rejected "), f"expected reject for {bad!r}, got {out!r}"
+        assert t.read_text(encoding="utf-8") == before
+
+
+def _load_mcp_server_fresh(rel_path: str, module_name: str, monkeypatch, stateless_env: str | None):
+    """Import an in-repo Python FastMCP server module with controlled MCP_STATELESS_HTTP."""
+    import importlib.util
+
+    if stateless_env is None:
+        monkeypatch.delenv("MCP_STATELESS_HTTP", raising=False)
+    else:
+        monkeypatch.setenv("MCP_STATELESS_HTTP", stateless_env)
+    server_path = Path(__file__).parent.parent / rel_path
+    spec = importlib.util.spec_from_file_location(module_name, server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(
+    "rel_path",
+    [
+        "mcp-context-server/server.py",
+        "mcp-lint-server/server.py",
+        "mcp-memory-server/server.py",
+        "mcp-planner-server/server.py",
+    ],
+)
+def test_fastmcp_servers_default_stateless_http_and_env_opt_out(rel_path, monkeypatch):
+    """Happy/Boundary: all 4 Python FastMCP servers default stateless_http=True and honor =0."""
+    stem = rel_path.replace("/", "_").replace(".py", "")
+    mod_on = _load_mcp_server_fresh(rel_path, f"stateless_on_{stem}", monkeypatch, None)
+    assert mod_on.mcp.settings.stateless_http is True
+
+    mod_off = _load_mcp_server_fresh(rel_path, f"stateless_off_{stem}", monkeypatch, "0")
+    assert mod_off.mcp.settings.stateless_http is False
+
+
+def test_planner_stateless_http_survives_simulated_restart(monkeypatch):
+    """Concurrency/Restart: fresh TestClient handles tools/list with zero Session not found."""
+    from starlette.testclient import TestClient
+
+    mod1 = _load_mcp_server_fresh(
+        "mcp-planner-server/server.py", "planner_restart_1", monkeypatch, None
+    )
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    init_body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "restart-test", "version": "1.0"},
+        },
+    }
+    with TestClient(mod1.build_app(), base_url="http://127.0.0.1:8108") as c1:
+        r1 = c1.post("/mcp", json=init_body, headers=headers)
+        assert r1.status_code == 200, r1.text
+        assert "mcp-session-id" not in {k.lower() for k in r1.headers.keys()}
+
+    mod2 = _load_mcp_server_fresh(
+        "mcp-planner-server/server.py", "planner_restart_2", monkeypatch, None
+    )
+    list_body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    with TestClient(mod2.build_app(), base_url="http://127.0.0.1:8108") as c2:
+        r2 = c2.post("/mcp", json=list_body, headers=headers)
+        assert r2.status_code == 200, r2.text
+        assert "Session not found" not in r2.text
+        assert "schedule_tasks" in r2.text
+        assert '"error"' not in r2.text
+        # Note: mcp 1.30.0 _handle_stateless_request creates a fresh transport for GET /mcp
+        # and opens a live SSE stream instead of returning 405, so we verify stateless
+        # non-session POST behavior above without hanging TestClient on GET SSE.

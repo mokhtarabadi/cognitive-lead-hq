@@ -878,8 +878,8 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
         "acp-grok",
         "acp-cursor",
         "acp-gemini",
+        "26",
         "27",
-        "28",
         "LLM.txt",
         "project-memory",
         "workflows/global-install-upgrade",
@@ -917,7 +917,7 @@ def test_final_repo_audit_single_source_and_lifecycle_docs():
 
     for doc_name in ("docs/cursor.md", "docs/grok.md"):
         doc_text = (REPO / doc_name).read_text(encoding="utf-8")
-        assert "27 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 27 HQ + `cognitive-executor`"
+        assert "26 HQ + `cognitive-executor`" in doc_text, f"{doc_name} missing 26 HQ + `cognitive-executor`"
 
 
 def test_acp_daemon_default_targets_and_clean_shutdown_matrix(tmp_path):
@@ -1194,3 +1194,23 @@ def test_llm_txt_synced_for_v10_0_2_single_mode() -> None:
     assert 'harnesses/cognitive-lead-cursor/agents/cognitive-brain.md" ~/.cursor/agents/' in u5_section
     assert 'cp "$REPO_ROOT/harnesses/cognitive-lead-claude/prompts/brain.md" ~/.config/claude-brain/prompts/' in u5_section
     assert "friction_sensor.py" in u8_section
+
+
+def test_deferred_mcp_restart_and_retired_skill_counts() -> None:
+    """LLM.txt U7 and global-install-upgrade must defer mcp-* restarts and cite 243/26/27."""
+    llm_text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    wf_text = (REPO / ".opencode" / "memory" / "workflows" / "global-install-upgrade.md").read_text(
+        encoding="utf-8"
+    )
+    assert "243 generated files" in llm_text
+    assert "248 generated files" not in llm_text
+    assert "stateless_http=True" in llm_text
+    assert "post-closure" in llm_text.lower()
+    assert "stateless_http=True" in wf_text
+    assert "post-closure" in wf_text.lower()
+    assert "26 skills" in wf_text
+    assert "27 skills" in wf_text
+    assert "28 skills" not in wf_text
+    assert "wc -l)\" -eq 26" in llm_text
+    assert "wc -l)\" -eq 27" in llm_text
+    assert "wc -l)\" -eq 28" not in llm_text

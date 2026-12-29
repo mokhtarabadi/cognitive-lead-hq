@@ -292,7 +292,7 @@ def test_all_eight_harnesses_and_root_wire_browser_mcp():
     )
     assert gem_ext["mcpServers"]["browser"]["httpUrl"] == "http://127.0.0.1:8109/mcp"
     assert "7 MCP servers" in gem_ext["description"]
-    assert "27+1 skills" in gem_ext["description"]
+    assert "26+1 skills" in gem_ext["description"]
     assert "mcp_browser_browser_run_code_unsafe" in gem_ext["excludeTools"]
     gem_zac = (REPO / "harnesses/cognitive-lead-gemini/policies/zac.toml").read_text(
         encoding="utf-8"

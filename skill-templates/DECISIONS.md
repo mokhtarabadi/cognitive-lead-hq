@@ -1,5 +1,12 @@
 # Architectural Decisions: skill-templates
 
+## [2026-12-29] ADR-016: Retire brain-orchestration skill template
+
+- **Context:** `skill-templates/brain-orchestration/SKILL.md` had zero runtime imports, duplicated workflow rules already enforced by unified `system-prompt.md` and `docs/architecture.md`, and multiplied into generated copies across five harnesses.
+- **Decision:** Delete `skill-templates/brain-orchestration/`, remove its contract test and skills-registry bullet, update canonical skill counts (`27 -> 26` HQ skills, `28 -> 27` Cursor/Grok/Gemini skills, `248 -> 243` generated harness files), and enforce its absence in `tests/test_prompt_sync.py`.
+- **Consequences:** Zero redundant skill copies remain in `harnesses/` or host skill directories, while unified `system-prompt.md` remains the single authoritative Brain workflow specification.
+- **Rollback:** Restore `skill-templates/brain-orchestration/SKILL.md`, its registry entry, and `tests/test_brain_orchestration_skill.py`, then re-run `assemble_system_prompt.py` and `build_antigravity_plugin.py`.
+
 ## [2026-12-27] ADR-015: Brain orchestration skill describes the unified prompt
 
 - **Context:** The portable Brain orchestration skill still routed `brain_turn` stages through a stage manifest and described `automatic` as a live third cognitive mode.

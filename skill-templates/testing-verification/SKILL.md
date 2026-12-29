@@ -41,6 +41,14 @@ Turn "write tests too" from a wish into a gate. Every implementation task ships 
 
 Trivial single-file changes with zero behavior delta (typo fixes, comment-only, pure renames proven by the suite) may skip NEW tests — but the existing suite must still run green. The exemption is logged in the task file with one line. Anything touching logic, money, auth, or migrations never qualifies.
 
+## Pre-QA Edge-Case Self-Check
+
+Before transitioning to QA, run this 3-point check on every changed surface:
+
+1. **Live Schema & Migration Names:** Grep live migrations and schemas for exact production index, column, and constraint names before referencing them in code or queries.
+2. **Parser Fuzzing:** Fuzz new or modified TOML, JSON, and config/CLI parsers with `bool`, `inf`/`nan`, `list`/`dict`, empty, and malformed inputs to prove fail-closed handling.
+3. **Interactive & Coarse-Pointer UI:** Test keyboard shortcuts in hidden, collapsed, and Focus modes, and verify `(pointer: coarse)` layouts at viewports `>= 860px` (preserving `24x24px` minimum touch targets).
+
 ## Verification Contract
 
 - Run the project's test command BEFORE claiming done — see the active stack skill's **Strict Tooling Gate** section for the exact `test` step and its prerequisites (format, lint, typecheck, and security must pass first).

@@ -1375,3 +1375,17 @@ def test_single_mode_prompt_and_retired_relay_artifacts_absent():
         assert banned not in shipped_text, (
             f"system-prompt.md still contains retired token {banned!r}"
         )
+
+
+def test_brain_orchestration_retired_everywhere():
+    """Retired brain-orchestration skill template must be absent from repo and harnesses."""
+    assert not (REPO / "skill-templates" / "brain-orchestration").exists()
+    assert "brain-orchestration" not in _read(
+        REPO / "prompts" / "fragments" / "07-agent_skills_registry.md"
+    )
+    assert "brain-orchestration" not in _read(SHIPPED)
+    leftover_harness_dirs = sorted(
+        str(p.relative_to(REPO))
+        for p in (REPO / "harnesses").glob("*/skills/brain-orchestration")
+    )
+    assert leftover_harness_dirs == [], leftover_harness_dirs

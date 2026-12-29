@@ -1029,7 +1029,7 @@ if command -v agy >/dev/null; then
 fi
 ```
 
-`--check` must report 248 generated files across 8 harnesses.
+`--check` must report 243 generated files across 8 harnesses.
 
 ### U2. OpenCode V2 Binary (Optional) and Core Global Servers
 
@@ -1255,7 +1255,7 @@ fi
 sleep 2
 ```
 
-Wait two seconds after the restart block so U8 health checks do not race unit startup. By default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; `brain-viewer.service`, `web-shell.service`, `code-server.service`, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell.
+Wait two seconds after the restart block so U8 health checks do not race unit startup. By default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, and unit sync while preserving all live credentials/configs and ZAC. During a Hands-executed T2 sync, **all live `mcp-*` daemon restarts (`mcp-lint`, `mcp-context`, `mcp-memory`, `mcp-planner`, `mcp-browser`, `mcp-telegram`) MUST be deferred to the Manager's post-closure host shell** alongside `brain-viewer.service`, `web-shell.service`, `code-server.service`, self-ACP/OpenCode restarts, and OS reboot so no mid-turn `standalone SSE stream: Session not found` failures occur on either stateless Python MCPs or stateful `mcp-browser`/`mcp-telegram`. The 4 in-repo Python MCP singletons (`mcp-lint`, `mcp-context`, `mcp-memory`, `mcp-planner`) default to `stateless_http=True` (`MCP_STATELESS_HTTP=1`, override `0` for instant stateful rollback) so already-open IDE/OpenCode clients survive post-closure restarts cleanly.
 
 Copying a unit file must not replace `~/.config/systemd/user/*.service.d/override.conf`.
 
@@ -1276,14 +1276,14 @@ test ! -e ~/.config/systemd/user/mcp-brain.service
 diff -q "$REPO_ROOT/agents/cognitive-executor.md" ~/.config/opencode/agents/cognitive-executor.md
 diff -q "$REPO_ROOT/agents/cognitive-discovery.md" ~/.config/opencode/agents/cognitive-discovery.md
 diff -q "$REPO_ROOT/mcp-context-server/friction_sensor.py" ~/.config/opencode/mcp-context-server/friction_sensor.py
-test "$(ls -1d ~/.config/opencode/skills/*/ | wc -l)" -eq 27
+test "$(ls -1d ~/.config/opencode/skills/*/ | wc -l)" -eq 26
 test "$(ls ~/.config/opencode/agents/*.md | wc -l)" -eq 2
 test ! -e "$HOME/.agents/skills"
 if [ -d "$HOME/.cursor/skills" ]; then
-  test "$(ls -1d ~/.cursor/skills/*/ | wc -l)" -eq 28
+  test "$(ls -1d ~/.cursor/skills/*/ | wc -l)" -eq 27
 fi
 if [ -d "$HOME/.grok/skills" ]; then
-  test "$(ls -1d ~/.grok/skills/*/ | wc -l)" -eq 28
+  test "$(ls -1d ~/.grok/skills/*/ | wc -l)" -eq 27
 fi
 systemctl --user is-active zen-bridge mcp-lint mcp-context mcp-memory mcp-planner mcp-browser
 if [ -f "$HOME/.config/opencode/mcp-telegram-server/main.py" ]; then
@@ -1300,7 +1300,7 @@ if [ "$CLONED_TMP" = "1" ]; then
 fi
 ```
 
-When Cursor, Grok, or Gemini is installed, its skill count must be 28. `NRestarts` must be `0`. Health endpoints must return `200`.
+When Cursor, Grok, or Gemini is installed, its skill count must be 27. `NRestarts` must be `0`. Health endpoints must return `200`.
 
 ---
 

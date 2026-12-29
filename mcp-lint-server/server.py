@@ -54,7 +54,16 @@ _TASK_TYPE_SHORTHAND_HINTS: dict[str, str] = {
 
 # --- FastMCP Application ---
 
-mcp = FastMCP("LintServer", host="127.0.0.1", port=8101)
+# Default to stateless Streamable HTTP so already-open IDE/OpenCode MCP clients
+# survive post-upgrade daemon restarts without "Session not found" errors.
+# Set MCP_STATELESS_HTTP=0 in a systemd override for instant stateful rollback.
+_STATELESS_HTTP = os.environ.get("MCP_STATELESS_HTTP", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+mcp = FastMCP("LintServer", host="127.0.0.1", port=8101, stateless_http=_STATELESS_HTTP)
 
 
 # Client-visible project-isolation warning (Task 279 F6/V1); see
@@ -149,19 +158,41 @@ def _check_markdown_basics(content: str, file_path: str) -> list[str]:
     # split). For regular Markdown files without the markers, behavior is
     # unchanged.
     in_diff_region = False
+    diff_fence_len = 0
     in_code_block = False
     in_source_evidence = False
     source_evidence_open_line = 0
+    # Match only a column-0 opening diff fence (e.g. ```diff or ````diff) inside the diff region.
+    diff_fence_open_re = re.compile(r"^(`{3,})diff\s*$")
     for i, line in enumerate(lines, 1):
         stripped = line.strip()
-        if stripped == "<!-- BEGIN_GIT_DIFF -->":
+        # Preserve leading indentation so unified-diff context lines (" <!-- END_GIT_DIFF -->")
+        # never match column-0 structural markers.
+        col0_line = line.rstrip(" \t\r")
+        if (
+            not in_code_block
+            and not in_diff_region
+            and col0_line == "<!-- BEGIN_GIT_DIFF -->"
+        ):
             in_diff_region = True
+            diff_fence_len = 0
             continue
-        if stripped == "<!-- END_GIT_DIFF -->":
-            in_diff_region = False
-            continue
-        # Skip everything inside the machine-generated diff region.
+        # Skip everything inside the machine-generated diff region. Only a column-0
+        # END_GIT_DIFF outside an open injected diff fence may terminate the region.
         if in_diff_region:
+            if diff_fence_len == 0:
+                if col0_line == "<!-- END_GIT_DIFF -->":
+                    in_diff_region = False
+                    continue
+                fence_match = diff_fence_open_re.match(line.rstrip("\r"))
+                if fence_match:
+                    diff_fence_len = len(fence_match.group(1))
+                    continue
+            else:
+                # Close the injected diff fence only on an exact column-0 matching fence.
+                if col0_line == "`" * diff_fence_len:
+                    diff_fence_len = 0
+                    continue
             continue
 
         # Track fenced code blocks (a ```source-evidence opener starts a
@@ -214,7 +245,7 @@ def _check_markdown_basics(content: str, file_path: str) -> list[str]:
             f"Unclosed ```source-evidence block detected "
             f"(opened at line {source_evidence_open_line})."
         )
-    elif in_code_block:
+    elif in_code_block or (in_diff_region and diff_fence_len > 0):
         issues.append("Unclosed code block detected.")
 
     return issues

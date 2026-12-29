@@ -23,7 +23,16 @@ from mcp.server.fastmcp import FastMCP
 
 MEMORY_DIR = Path(".opencode/memory")
 
-mcp = FastMCP("ProjectMemory", host="127.0.0.1", port=8103)
+# Default to stateless Streamable HTTP so already-open IDE/OpenCode MCP clients
+# survive post-upgrade daemon restarts without "Session not found" errors.
+# Set MCP_STATELESS_HTTP=0 in a systemd override for instant stateful rollback.
+_STATELESS_HTTP = os.environ.get("MCP_STATELESS_HTTP", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+mcp = FastMCP("ProjectMemory", host="127.0.0.1", port=8103, stateless_http=_STATELESS_HTTP)
 
 # Client-visible project-isolation warning (Task 279 F6/V1); see
 # mcp-context-server for rationale. No absolute paths echoed (privacy).

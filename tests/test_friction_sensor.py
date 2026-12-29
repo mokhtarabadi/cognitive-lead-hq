@@ -206,7 +206,7 @@ def test_build_retrospective_digest_aggregates_caps_7_and_skips_corrupt_lines(
     completed = tmp_path / "tasks" / "completed"
     completed.mkdir(parents=True)
     (completed / "21-pre-diff.md").write_text(
-        "# Task 21\n\nVERDICT: QA_REJECTED\n\n<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
+        "# Task 21\n\n## Execution Log & Reasoning\nVERDICT: QA_REJECTED\n\n<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
         encoding="utf-8",
     )
     (completed / "22-diff-only.md").write_text(
@@ -226,7 +226,7 @@ def test_build_retrospective_digest_aggregates_caps_7_and_skips_corrupt_lines(
     cited = [
         row
         for row in digest["findings"]
-        if row["evidence_ref"] == "tasks/completed/21-pre-diff.md:3"
+        if row["evidence_ref"] == "tasks/completed/21-pre-diff.md:4"
     ]
     assert cited, digest["findings"]
     assert all(
@@ -912,7 +912,7 @@ def test_commit_and_clean_task_scans_pre_diff_friction_and_fails_soft(
     task = tmp_path / "tasks" / "completed" / "42-demo.md"
     task.parent.mkdir(parents=True)
     task.write_text(
-        "# Task 42: Demo\n\nVERDICT: QA_REJECTED\n\n"
+        "# Task 42: Demo\n\n## Execution Log & Reasoning\n\nVERDICT: QA_REJECTED\n\n"
         "<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
         encoding="utf-8",
     )
@@ -1032,7 +1032,11 @@ def test_build_retrospective_digest_fills_short_completed_window_from_archive_an
         encoding="utf-8",
     )
     for tid in range(512, 520):
-        extra = "VERDICT: QA_REJECTED\n" if tid == 516 else "Clean archived close.\n"
+        extra = (
+            "## Execution Log & Reasoning\n\nVERDICT: QA_REJECTED\n"
+            if tid == 516
+            else "Clean archived close.\n"
+        )
         (archive / f"{tid}-archived.md").write_text(
             f"# Task {tid}\n\n{extra}\n<!-- BEGIN_GIT_DIFF -->\nclean\n<!-- END_GIT_DIFF -->\n",
             encoding="utf-8",
@@ -1050,7 +1054,7 @@ def test_build_retrospective_digest_fills_short_completed_window_from_archive_an
     assert digest["completed_tasks_scanned"] == 1
     assert digest["archive_tasks_scanned"] == 7
     refs = [row["evidence_ref"] for row in digest["findings"]]
-    assert "tasks/archive/516-archived.md:3" in refs
+    assert "tasks/archive/516-archived.md:5" in refs
     assert all("999-symlink" not in r for r in refs)
     assert all("tasks/archive/520-release.md" not in r for r in refs)
 
@@ -1207,3 +1211,139 @@ def test_build_retrospective_digest_bounds_changelog_hits_to_active_session_wind
     assert "Tasks 514 to 520" in md
     assert "7 tasks (1 completed, 6 archived)" in md
     assert "Task 493" not in md
+
+
+def test_friction_audit_section_scope_ignores_goal_ac_todos_and_meta_verbatim(tmp_path):
+    """Negative/Scope: markers in Goal/AC/Local TODOs/META verbatim produce zero events."""
+    completed = tmp_path / "tasks" / "completed"
+    completed.mkdir(parents=True)
+    task = completed / "543-scope.md"
+    task.write_text(
+        "# Task 543: Scope\n\n"
+        "**Status:** closed\n\n"
+        "## Goal\n\n"
+        "Detect RULE VIOLATION WARNING and VERDICT: QA_REJECTED.\n\n"
+        "## Acceptance Criteria\n\n"
+        "- [x] Recognizes QA Rejection #1 and QA Round 2 Hotfix.\n\n"
+        "## Local TODOs\n\n"
+        "- [x] Test VERDICT: QA_REJECTED parsing.\n\n"
+        "#### Verification Evidence (verbatim)\n\n"
+        "- RULE VIOLATION WARNING inside META verbatim block\n\n"
+        "## Execution Log & Reasoning\n\n"
+        "Clean implementation.\n\n"
+        "## Verification Evidence\n\n"
+        "- Exit code: 0\n\n"
+        "<!-- BEGIN_GIT_DIFF -->\n"
+        "+VERDICT: QA_REJECTED\n"
+        "<!-- END_GIT_DIFF -->\n",
+        encoding="utf-8",
+    )
+    recorded = fs.scan_task_execution_log_for_friction(
+        tmp_path, task, clock=_Clock(FIXED_TS)
+    )
+    assert recorded == []
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=5, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    assert digest["findings"] == []
+
+
+def test_friction_audit_section_qa_round_hotfix_and_exact_line_numbers(tmp_path):
+    """Happy: markers inside Execution Log (incl. legacy/subheadings) and Verification Evidence record."""
+    completed = tmp_path / "tasks" / "completed"
+    completed.mkdir(parents=True)
+    task = completed / "544-hotfix.md"
+    lines = [
+        "# Task 544: Hotfix",  # 1
+        "",  # 2
+        "## Goal",  # 3
+        "Ignore me.",  # 4
+        "",  # 5
+        "## OpenCode Execution Log & Reasoning",  # 6
+        "",  # 7
+        "### Round Notes",  # 8
+        "QA Round 2 Hotfix resolved parser drift.",  # 9
+        "```markdown",  # 10
+        "## Goal",  # 11 (fenced heading must not terminate Execution Log!)
+        "```",  # 12
+        "RULE VIOLATION WARNING caught in validation.",  # 13
+        "",  # 14
+        "## Verification Evidence",  # 15
+        "QA Rejection #1 resolved before re-review.",  # 16
+    ]
+    task.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    recorded = fs.scan_task_execution_log_for_friction(
+        tmp_path, task, clock=_Clock(FIXED_TS)
+    )
+    by_cat = {r["category"]: r for r in recorded}
+    assert "qa_rejection" in by_cat
+    assert by_cat["qa_rejection"]["evidence_ref"].endswith(":9")
+    assert "rule_violation" in by_cat
+    assert by_cat["rule_violation"]["evidence_ref"].endswith(":13")
+
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=5, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    cats = {f["category"] for f in digest["findings"]}
+    assert "qa_rejection" in cats
+    assert "rule_violation" in cats
+
+
+def test_friction_verification_evidence_qa_rejection_hash_captured_independently(tmp_path):
+    """F3: QA Rejection #1 strictly inside Verification Evidence is captured independently."""
+    completed = tmp_path / "tasks" / "completed"
+    completed.mkdir(parents=True)
+    task = completed / "546-ve-only.md"
+    lines = [
+        "# Task 546: VE Only",  # 1
+        "",  # 2
+        "## Execution Log & Reasoning",  # 3
+        "All clean during initial execution.",  # 4
+        "",  # 5
+        "## Verification Evidence",  # 6
+        "QA Rejection #1 recorded against parser edge case.",  # 7
+    ]
+    task.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    recorded = fs.scan_task_execution_log_for_friction(
+        tmp_path, task, clock=_Clock(FIXED_TS)
+    )
+    by_cat = {r["category"]: r for r in recorded}
+    assert "qa_rejection" in by_cat
+    assert by_cat["qa_rejection"]["evidence_ref"].endswith(":7")
+
+    digest = fs.build_retrospective_digest_data(
+        tmp_path, window_tasks=5, include_changelog=False, clock=_Clock(FIXED_TS)
+    )
+    refs = [f["evidence_ref"] for f in digest["findings"] if f["category"] == "qa_rejection"]
+    assert refs == ["tasks/completed/546-ve-only.md:7"]
+
+
+def test_friction_inline_triple_backticks_and_four_tick_fences_do_not_blind_scanner(tmp_path):
+    """F2: inline ```diff` marker and 4-tick fenced blocks must not blind Execution Log."""
+    completed = tmp_path / "tasks" / "completed"
+    completed.mkdir(parents=True)
+    task = completed / "546-fences.md"
+    lines = [
+        "# Task 546: Fences",  # 1
+        "",  # 2
+        "## Goal",  # 3
+        "```diff` marker prose must not open a fence.",  # 4
+        "````markdown",  # 5
+        "```python",  # 6
+        "## Goal",  # 7
+        "```",  # 8
+        "````",  # 9
+        "",  # 10
+        "## Execution Log & Reasoning",  # 11
+        "VERDICT: QA_REJECTED",  # 12
+    ]
+    task.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    recorded = fs.scan_task_execution_log_for_friction(
+        tmp_path, task, clock=_Clock(FIXED_TS)
+    )
+    by_cat = {r["category"]: r for r in recorded}
+    assert "qa_rejection" in by_cat
+    assert by_cat["qa_rejection"]["evidence_ref"].endswith(":12")

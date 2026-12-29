@@ -3,7 +3,7 @@
 
 The canonical full-suite runner executes under ``mcp-context-server`` where
 ``pathspec`` is installed natively. When a developer runs targeted tests under
-a sibling service venv such as ``mcp-brain-bridge/.venv`` (which intentionally
+a sibling service venv such as ``mcp-planner-server/.venv`` (which intentionally
 does not declare ``pathspec``), this hook appends only an ABI-matching
 ``mcp-context-server/.venv/lib/pythonX.Y/site-packages`` directory to the tail
 of ``sys.path`` so collection succeeds without mutating any virtualenv or

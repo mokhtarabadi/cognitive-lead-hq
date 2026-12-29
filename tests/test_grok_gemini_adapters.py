@@ -473,7 +473,7 @@ def test_grok_plugin_manifest_and_registry_match_live_contract():
     plugin = json.loads(
         (ROOT / "harnesses" / "cognitive-lead-grok" / "plugin.json").read_text(encoding="utf-8")
     )
-    assert "27+1 skills" in plugin["description"]
+    assert "26+1 skills" in plugin["description"]
     assert "25+1 skills" not in plugin["description"]
 
     builder_text = (ROOT / "scripts" / "build_antigravity_plugin.py").read_text(encoding="utf-8")

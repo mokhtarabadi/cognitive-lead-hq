@@ -62,11 +62,11 @@ the response body are never written to the log.
 
 ## Consumers
 
-- **Brain Bridge (primary).** `BRAIN_API_BASE=http://127.0.0.1:8081/go/resp`
-  — every `brain_turn` goes through this slice.
+- **Local OpenCode and OpenAI-compatible CLI clients (primary).** Route
+  `/zen/*` and `/go/*` requests through `http://127.0.0.1:8081`.
 - Historical: Open-WebUI, retired and archived 2026-09-19. The proxy stayed
-  because the Brain still needs the header minting, the route filters, and
-  the effort rewrite.
+  because loopback clients still need the header minting, the route filters,
+  and the effort rewrite.
 
 ## Files
 
@@ -76,7 +76,7 @@ the response body are never written to the log.
 - Tests: `tests/test_zen_bridge.py` covers the failure contract — a peer
   disconnect and a truncated body answer 502, a timeout answers 504, and an
   unreachable upstream answers 502. Run it with
-  `rtk test uv run --project mcp-brain-bridge --with pytest pytest tests/test_zen_bridge.py -q`.
+  `rtk test uv run --offline --project mcp-context-server --with pytest pytest tests/test_zen_bridge.py -q`.
 
 ## Configuration
 

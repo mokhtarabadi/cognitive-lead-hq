@@ -225,4 +225,4 @@ def test_antigravity_readme_documents_three_agents_and_27_skills():
     assert "agents/cognitive-executor.md" in readme
     assert "agents/cognitive-discovery.md" in readme
     assert "agents/cognitive-brain.md" in readme
-    assert "27" in readme and "references/continued-1.md" in readme
+    assert "26" in readme and "references/continued-1.md" in readme

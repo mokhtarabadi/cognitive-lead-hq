@@ -69,7 +69,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("Planner", host="127.0.0.1", port=8108)
+# Default to stateless Streamable HTTP so already-open IDE/OpenCode MCP clients
+# survive post-upgrade daemon restarts without "Session not found" errors.
+# Set MCP_STATELESS_HTTP=0 in a systemd override for instant stateful rollback.
+_STATELESS_HTTP = os.environ.get("MCP_STATELESS_HTTP", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+mcp = FastMCP("Planner", host="127.0.0.1", port=8108, stateless_http=_STATELESS_HTTP)
 
 # Client-visible project-isolation warning (mirrors mcp-context-server pattern).
 _FALLBACK_FIRED: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -799,6 +808,49 @@ Materialized by planner on {_utc_today().isoformat()}.
     )
 
 
+def _split_assignments(raw: str) -> tuple[list[str], str | None]:
+    """Split comma-separated schedule assignments without splitting bracketed dep lists.
+
+    Walks ``raw`` tracking ``[`` / ``]`` nesting depth so multi-dependency specs
+    such as ``546:2h:2027-01-05:[538,539,540]:M03`` stay intact as one entry while
+    top-level commas separate distinct assignments. Fails closed on unbalanced
+    brackets so callers never apply partial schedule writes.
+
+    Args:
+        raw: Comma-separated assignments string passed to ``schedule_tasks``.
+
+    Returns:
+        Tuple of ``(entries, error_message)``. When ``error_message`` is non-None,
+        ``entries`` is empty and the caller must abort without modifying files.
+    """
+    entries: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in raw:
+        if ch == "[":
+            depth += 1
+            buf.append(ch)
+        elif ch == "]":
+            if depth == 0:
+                return [], "unbalanced ']' in assignments"
+            depth -= 1
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            # Flush completed top-level entry; ignore empty segments from extra commas.
+            item = "".join(buf).strip()
+            if item:
+                entries.append(item)
+            buf = []
+        else:
+            buf.append(ch)
+    if depth != 0:
+        return [], "unclosed '[' in assignments"
+    tail = "".join(buf).strip()
+    if tail:
+        entries.append(tail)
+    return entries, None
+
+
 @_project_tool
 def schedule_tasks(project_root: str, assignments: str) -> str:
     """Write planner metadata into existing task headers, deterministically.
@@ -828,9 +880,16 @@ def schedule_tasks(project_root: str, assignments: str) -> str:
 
     estimate_re = re.compile(r"^\d+(?:\.\d+)?h$")
     date_re = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-    deps_re = re.compile(r"^\[?\s*\d+(\s*,\s*\d+)*\s*\]?$")
+    # Require either a single numeric id (338) or a balanced bracketed list ([538, 539, 540]).
+    # Anchor with \Z so trailing newlines cannot inject extra header lines.
+    deps_re = re.compile(r"^(?:\[\s*\d+(?:\s*,\s*\d+)*\s*\]|\d+)\Z")
 
-    entries = [e.strip() for e in assignments.split(",") if e.strip()]
+    entries, split_error = _split_assignments(assignments)
+    if split_error:
+        return (
+            f"Rejected 1 assignment(s); nothing was written.\n"
+            f"- {assignments.strip()} ({split_error})"
+        )
     if not entries:
         return "No assignments given. Use `id:estimate:deadline[:deps[:milestone]]`."
 

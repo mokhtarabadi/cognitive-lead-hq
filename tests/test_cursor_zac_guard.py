@@ -181,6 +181,6 @@ def test_cursor_plugin_description_names_current_mcp_and_skill_counts():
         )
     )
     assert "7 MCP servers" in plugin["description"]
-    assert "27+1 skills" in plugin["description"]
+    assert "26+1 skills" in plugin["description"]
     assert "8 MCP servers" not in plugin["description"]
     assert "25+1 skills" not in plugin["description"]

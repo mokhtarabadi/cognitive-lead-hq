@@ -8,7 +8,7 @@ Ready-to-install adapter bundle for `grok` (the Grok Build Terminal UI binary). 
 - `brain-profile/`: cwd for interactive `grok-brain`. Its `.grok/config.toml` disables those 7 servers, and `disallowed-tools.txt` is the 23-ID `--disallowed-tools` list. Hands launches do not use this directory. On `grok 2.0.31`, `brain-viewer` excludes Grok fail-closed because `agent stdio` cannot select `cognitive-brain`.
 - `hooks/zac_guard.json` + `scripts/zac_guard_grok.py`: PascalCase `PreToolUse` hook (`failClosed: true`) reusing `check_git_command` from `zac_guard.py`.
 - `rules/grok-hands.md`: short TUI delta. `grok` 2.0.31 also loads `cursor-hands.mdc`, so this file does not repeat that table.
-- Generated `agents/cognitive-discovery.md`, `agents/cognitive-executor.md` (primary agent), `agents/cognitive-brain.md` (zero-tool Brain agent), `skills/cognitive-executor/SKILL.md`, and all 27 unsplit skills.
+- Generated `agents/cognitive-discovery.md`, `agents/cognitive-executor.md` (primary agent), `agents/cognitive-brain.md` (zero-tool Brain agent), `skills/cognitive-executor/SKILL.md`, and all 26 unsplit skills.
 
 ## Install
 

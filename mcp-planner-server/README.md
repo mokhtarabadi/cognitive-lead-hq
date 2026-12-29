@@ -9,7 +9,7 @@ dashboard on loopback port 8108.
 
 ## Files
 
-- `server.py` — MCP daemon entrypoint exposing `brain_turn`-style planning tools
+- `server.py` — MCP daemon entrypoint exposing planning tools
   (`plan_propose`, `plan_materialize`, `schedule_tasks`, `claim_next`, `qa_budget`,
   `milestone_status`, `plan_status`, `sprint_stats`, `sprint_daily_agenda`,
   `sprint_check_daily_quota`, `sprint_lock`) plus an embedded HTTP route
