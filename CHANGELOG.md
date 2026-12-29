@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Brain ACP Chat moves workspace controls into a collapsible `52px` right utility rail (`#utility-rail`, `#btn-toolbar-toggle`, `Alt+Shift+T`), hides that rail in Focus Mode, widens the chat canvas to `1160px` / `1320px`, and bumps static assets to `?v=22` (Task 540).
 - Web Shell now defaults to the DOM renderer, restores the Vazirmatn terminal stack after ttyd truncates `fontFamily`, and adds an `Alt+Shift+R` RTL reading drawer with chrome `dir="auto"` parity (Task 526).
 
 ### Changed

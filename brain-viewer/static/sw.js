@@ -1,7 +1,7 @@
 /* Sibling Docs: brain-viewer/README.md | Decisions: brain-viewer/DECISIONS.md
    Zero-cache notification service worker for Brain ACP Chat.
    No fetch handler and no offline response cache.
-   Asset version ?v=21. */
+   Asset version ?v=22. */
 "use strict";
 
 self.addEventListener("install", function () {

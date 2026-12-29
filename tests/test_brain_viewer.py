@@ -982,10 +982,12 @@ def test_ui_uses_cdn_mermaid_sse_done_turn_error_and_optgroup():
     assert 'integrity="sha384-' in index_html
     assert 'crossorigin="anonymous"' in index_html
     assert "vendor/bootstrap.min.css" not in index_html
-    assert "?v=21" in index_html
-    assert "/composer/theme.css?v=21" in index_html
-    assert "/static/viewer.css?v=21" in index_html
-    assert "/static/viewer.js?v=21" in index_html
+    assert "?v=22" in index_html
+    assert "/composer/theme.css?v=22" in index_html
+    assert "/static/viewer.css?v=22" in index_html
+    assert "/static/viewer.js?v=22" in index_html
+    assert "utility-rail" in index_html and "utility-rail" in viewer_js
+    assert "btn-toolbar-toggle" in index_html and "btn-toolbar-toggle" in viewer_js
     assert 'id="btn-notify-settings"' in index_html
     assert 'id="notify-popover"' in index_html
     notify_btn = index_html.split('id="btn-notify-settings"', 1)[1].split("</button>", 1)[0]
@@ -5295,7 +5297,7 @@ def test_node_viewer_js_paste_button_and_golden_phrases() -> None:
     node = shutil.which("node")
     assert node, "node required"
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "?v=21" in index_html
+    assert "?v=22" in index_html
     assert 'id="btn-paste-clipboard"' in index_html
     assert 'id="btn-quick-phrases"' in index_html
     assert 'id="phrases-menu"' in index_html
@@ -7032,15 +7034,15 @@ def _make_bound_project(tmp_path: Path, name: str = "relay-proj") -> Path:
     return root
 
 
-def test_static_assets_v21_and_hidden_login_a11y_css_guard() -> None:
-    """Static assets use ?v=21 and the hidden login workspace stays out of the layout."""
+def test_static_assets_v22_and_hidden_login_a11y_css_guard() -> None:
+    """Static assets use ?v=22 and the hidden login workspace stays out of the layout."""
     index_html = (STATIC / "index.html").read_text(encoding="utf-8")
     viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
     sw_js = (STATIC / "sw.js").read_text(encoding="utf-8")
-    assert "?v=21" in index_html
-    assert "?v=20" not in index_html
-    assert "?v=21" in sw_js
-    assert "?v=20" not in sw_js
+    assert "?v=22" in index_html
+    assert "?v=21" not in index_html
+    assert "?v=22" in sw_js
+    assert "?v=21" not in sw_js
     assert 'id="relay-working-badge"' not in index_html
     assert 'id="relay-status-bar"' not in index_html
     assert "[hidden]" in viewer_css
@@ -7505,6 +7507,338 @@ def test_store_unarchives_legacy_session_after_dropping_obsolete_unique_index(
     assert check.execute("SELECT COUNT(*) FROM relay_handoffs").fetchone()[0] == 1
     check.close()
     store.close()
+
+
+def test_node_viewer_js_right_utility_rail_focus_and_wide_chat() -> None:
+    """4-category matrix for collapsible right utility rail, focus chrome hiding, and wide chat canvas."""
+    index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+    viewer_css = (STATIC / "viewer.css").read_text(encoding="utf-8")
+
+    # Static HTML structure: .header-actions moved out of .app-header into aside#utility-rail inside #viewer-view.
+    header_block = index_html.split('<header class="app-header">', 1)[1].split("</header>", 1)[0]
+    assert 'id="btn-toolbar-toggle"' in header_block
+    assert 'aria-controls="utility-rail"' in header_block
+    assert 'class="header-actions"' not in header_block
+
+    assert '<aside id="utility-rail" class="utility-rail"' in index_html
+    rail_block = index_html.split('<aside id="utility-rail"', 1)[1].split("</aside>", 1)[0]
+    assert 'class="header-actions"' in rail_block
+    for control_id in (
+        "btn-focus-mode",
+        "btn-fullscreen-toggle",
+        "btn-font-dec",
+        "btn-font-reset",
+        "btn-font-inc",
+        "btn-notify-settings",
+        "btn-theme-toggle",
+        "btn-install-app",
+        "btn-logout",
+    ):
+        assert f'id="{control_id}"' in rail_block, f"{control_id} missing from #utility-rail"
+
+    # Ensure #utility-rail stays inside #viewer-view so hidden login a11y guard suppresses rail icons.
+    viewer_block = index_html.split('<section id="viewer-view"', 1)[1].split("</section>", 1)[0]
+    assert 'id="utility-rail"' in viewer_block
+
+    # CSS tokens & wide canvas measures (zero hard-coded hex inside .utility-rail block).
+    assert "--bv-chat-max-width: 1160px;" in viewer_css
+    assert "--bv-focus-max-width: 1320px;" in viewer_css
+    assert "--bv-right-rail-width: 52px;" in viewer_css
+    assert ".chat-workspace.focus-mode .utility-rail" in viewer_css
+    assert ".chat-workspace.right-rail-collapsed .utility-rail" in viewer_css
+    assert "scroll-padding-top: 3.25rem" in viewer_css
+    rail_css = viewer_css.split(".utility-rail {", 1)[1].split("}", 1)[0]
+    assert "var(--gd-surface)" in rail_css
+    assert "var(--gd-border)" in rail_css
+    assert "#" not in rail_css, f"hard-coded hex in .utility-rail: {rail_css}"
+
+    # B2: narrow fine-pointer and coarse-pointer viewports both clear the 44px focus restore bar.
+    coarse_narrow_block = viewer_css.split("@media (max-width: 859px), (pointer: coarse) {\n  .header-btn,", 1)[1].split("\n}\n\n@media (max-width: 640px)", 1)[0]
+    assert ".chat-workspace.focus-mode .feed-viewport" in coarse_narrow_block
+    assert "padding-top: 4.25rem;" in coarse_narrow_block
+    assert "scroll-padding-top: 4.5rem;" in coarse_narrow_block
+    # B3: the rail coarse block is not the first `@media (pointer: coarse)` in this file.
+    # Isolate the block that owns focus-restore and session-tab sizing, which stays after the hotfix.
+    coarse_focus_idx = viewer_css.find(".focus-restore-bar .header-btn,\n  .session-more-btn,")
+    assert coarse_focus_idx != -1
+    coarse_block_start = viewer_css.rfind("@media (pointer: coarse) {", 0, coarse_focus_idx)
+    assert coarse_block_start != -1
+    coarse_only_block = viewer_css[coarse_block_start:].split("\n}\n", 1)[0]
+    assert "--bv-right-rail-width: 64px;" in coarse_only_block
+    assert ".utility-rail .font-zoom-group" in coarse_only_block
+    assert "width: 48px;" in coarse_only_block
+
+    # Node VM 4-category behavior matrix for viewer.js right rail + focus mode.
+    node = shutil.which("node")
+    assert node, "node required"
+    script = r"""
+    const fs = require("fs");
+    const vm = require("vm");
+    const assert = require("assert");
+
+    function makeEl(idOrTag) {
+      const classes = new Set();
+      const listeners = {};
+      const attrs = {};
+      let rawText = "";
+      const el = {
+        id: idOrTag || "",
+        tagName: String(idOrTag || "").toUpperCase(),
+        hidden: false,
+        disabled: false,
+        inert: false,
+        value: "",
+        src: "",
+        get textContent() { return el.children.length ? el.children.map(c => c.textContent || "").join("") : rawText; },
+        set textContent(v) { el.children = []; rawText = String(v == null ? "" : v); },
+        innerHTML: "",
+        tabIndex: 0,
+        scrollHeight: 20,
+        scrollTop: 0,
+        clientHeight: 200,
+        children: [],
+        dataset: {},
+        style: {},
+        listeners,
+        attrs,
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => (f === undefined ? (classes.has(c) ? (classes.delete(c), false) : (classes.add(c), true)) : (f ? (classes.add(c), true) : (classes.delete(c), false))),
+          contains: c => classes.has(c),
+        },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+        appendChild: c => { c.parentNode = el; el.children.push(c); return c; },
+        insertBefore: (c, ref) => { c.parentNode = el; const i = ref ? el.children.indexOf(ref) : -1; if (i >= 0) el.children.splice(i, 0, c); else el.children.push(c); return c; },
+        removeChild: c => { const i = el.children.indexOf(c); if (i !== -1) { el.children.splice(i, 1); c.parentNode = null; } return c; },
+        replaceChildren: (...nodes) => { el.children = []; nodes.forEach(n => el.appendChild(n)); },
+        addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        getAttribute: k => (k in attrs ? attrs[k] : null),
+        removeAttribute: k => { delete attrs[k]; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        contains: () => false,
+        focus: () => {},
+        click: () => { (listeners.click || []).forEach(fn => fn({ preventDefault: () => {}, stopPropagation: () => {} })); },
+      };
+      return el;
+    }
+
+    function createEnv(initialWidth, seedStorage, throwOnSet) {
+      const elements = {};
+      [
+        "login-view", "viewer-view", "login-form", "login-username", "login-password", "login-error",
+        "inbox-sidebar", "sidebar-backdrop", "btn-sidebar-toggle", "active-chat-title",
+        "session-search", "inbox-filters", "session-controls", "harness-select",
+        "btn-new-chat", "btn-empty-new-chat", "config-controls", "toggle-thoughts",
+        "conn-badge", "btn-toolbar-toggle", "utility-rail", "btn-theme-toggle", "btn-logout",
+        "btn-install-app", "btn-font-dec", "btn-font-reset", "btn-font-inc", "bv-a11y-status",
+        "btn-notify-settings", "notify-popover", "notify-permission-status", "btn-notify-permission",
+        "toggle-notify-enabled", "toggle-notify-unfocused", "toggle-notify-sound", "toggle-notify-preview",
+        "btn-notify-test", "acp-meta-bar", "session-tabs", "btn-focus-mode", "btn-fullscreen-toggle",
+        "focus-restore-bar", "btn-exit-focus", "btn-focus-fullscreen", "feed-viewport", "feed-loading",
+        "feed-error", "feed-error-text", "btn-retry-load", "waiting-state", "load-older-bar",
+        "btn-load-older", "load-older-status", "feed", "jump-latest", "composer-form", "voice-tray",
+        "voice-rec-dot", "voice-status", "voice-timer", "voice-preview-audio", "voice-meta",
+        "btn-voice-stop", "btn-voice-cancel", "btn-voice-delete", "btn-voice-send", "paste-chips",
+        "media-file-input", "btn-attach-media", "btn-record-voice", "slash-menu", "phrases-menu",
+        "chat-input", "composer-size", "btn-slash-cmds", "btn-send", "btn-cancel"
+      ].forEach(id => { elements[id] = makeEl(id); });
+      elements["focus-restore-bar"].hidden = true;
+      elements["notify-popover"].hidden = true;
+      elements["slash-menu"].hidden = true;
+      elements["phrases-menu"].hidden = true;
+      elements["sidebar-backdrop"].hidden = true;
+
+      const storage = Object.assign({}, seedStorage || {});
+      const docListeners = {};
+      const winListeners = {};
+      const sessionsData = [
+        { session_id: "s1", harness: "agy", title: "Wide Chat", in_flight: false, pinned: false, archived: false, meta: {}, selected_config: {} },
+      ];
+      const docObj = {
+        fullscreenElement: null,
+        documentElement: { dir: "ltr", style: { setProperty: () => {} }, setAttribute: () => {}, removeAttribute: () => {} },
+        hidden: false,
+        getElementById: id => elements[id] || null,
+        createElement: tag => makeEl(tag),
+        createTextNode: text => ({ textContent: text, appendData: () => {} }),
+        addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+      };
+      const winObj = {
+        isSecureContext: true,
+        innerWidth: initialWidth,
+        addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+        localStorage: {
+          getItem: k => (Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null),
+          setItem: (k, v) => { if (throwOnSet) throw new Error("quota"); storage[k] = String(v); },
+          removeItem: k => { delete storage[k]; },
+        },
+        document: docObj,
+      };
+      const sandbox = {
+        console, Date, document: docObj, window: winObj, navigator: {},
+        AbortController: class { abort() {} },
+        EventSource: class { addEventListener() {} close() {} },
+        TextEncoder: global.TextEncoder,
+        BrainViewerSegmenter: { segmentBrainOutput: c => [{ type: "markdown", raw: c }] },
+        BrainViewerMarkdown: { renderSafeMarkdown: c => c, sanitizeHtmlAllowlist: c => c },
+        fetch: url => {
+          if (url === "/api/session") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ authenticated: true, username: "admin" })) });
+          if (url === "/api/harnesses") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ harnesses: [{ id: "agy", label: "agy" }] })) });
+          if (url === "/api/sessions") return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ sessions: sessionsData })) });
+          if (url.startsWith("/api/sessions/s1")) return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ session: sessionsData[0], messages: [], has_more: false, oldest_seq: null, total_messages: 0 })) });
+          return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("{}") });
+        },
+        setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {},
+        requestAnimationFrame: fn => setTimeout(fn, 0),
+      };
+      winObj.fetch = sandbox.fetch;
+      const code = fs.readFileSync("brain-viewer/static/viewer.js", "utf8");
+      vm.runInNewContext(code, sandbox);
+      return {
+        elements, storage, winObj,
+        fireDoc: (ev, payload) => (docListeners[ev] || []).forEach(fn => fn(payload)),
+        fireWin: (ev, payload) => (winListeners[ev] || []).forEach(fn => fn(payload)),
+      };
+    }
+
+    (async () => {
+      // 1. Happy (Desktop 1440px): toggle rail, persist, Alt+Shift+T, Focus Mode a11y status
+      const d = createEnv(1440, {}, false);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(d.elements["btn-toolbar-toggle"].hidden, false);
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("right-rail-collapsed"), false);
+      assert.strictEqual(d.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "true");
+      assert.strictEqual(d.elements["utility-rail"].inert, false);
+
+      d.elements["btn-toolbar-toggle"].click();
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("right-rail-collapsed"), true);
+      assert.strictEqual(d.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "false");
+      assert.strictEqual(d.elements["utility-rail"].inert, true);
+      assert.strictEqual(d.storage["bv_right_rail_collapsed"], "true");
+      assert.ok(d.elements["bv-a11y-status"].textContent.toLowerCase().includes("collapsed"));
+
+      d.fireDoc("keydown", { key: "t", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("right-rail-collapsed"), false);
+      assert.strictEqual(d.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "true");
+      assert.strictEqual(d.storage["bv_right_rail_collapsed"], "false");
+
+      // Focus Mode closes notify popover and announces status
+      d.elements["notify-popover"].hidden = false;
+      d.elements["btn-focus-mode"].click();
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("focus-mode"), true);
+      assert.strictEqual(d.elements["notify-popover"].hidden, true);
+      assert.ok(d.elements["bv-a11y-status"].textContent.toLowerCase().includes("focus"));
+      // B1: Alt+Shift+T must not mutate the hidden desktop rail while Focus Mode is active.
+      const prevStored = d.storage["bv_right_rail_collapsed"];
+      d.elements["bv-a11y-status"].textContent = "";
+      d.fireDoc("keydown", { key: "t", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(d.storage["bv_right_rail_collapsed"], prevStored);
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("right-rail-collapsed"), false);
+      assert.strictEqual(d.elements["bv-a11y-status"].textContent, "");
+      d.elements["btn-exit-focus"].click();
+      assert.strictEqual(d.elements["viewer-view"].classList.contains("focus-mode"), false);
+
+      // Persisted desktop collapsed state restores on reload
+      const d2 = createEnv(1440, { bv_right_rail_collapsed: "true" }, false);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(d2.elements["viewer-view"].classList.contains("right-rail-collapsed"), true);
+      assert.strictEqual(d2.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "false");
+
+      // 2. Boundary (Mobile 700px): inert when closed, mutual exclusion with left sidebar, backdrop close, resize cleanup
+      const m = createEnv(700, { bv_right_rail_collapsed: "true" }, false);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(m.elements["utility-rail"].inert, true);
+      assert.strictEqual(m.elements["utility-rail"].getAttribute("aria-hidden"), "true");
+      assert.strictEqual(m.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "false");
+
+      m.elements["btn-toolbar-toggle"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), true);
+      assert.strictEqual(m.elements["sidebar-backdrop"].hidden, false);
+      assert.strictEqual(m.elements["utility-rail"].inert, false);
+      assert.strictEqual(m.elements["utility-rail"].getAttribute("aria-hidden"), null);
+
+      // Opening left sidebar closes right rail cleanly
+      m.elements["btn-sidebar-toggle"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("sidebar-open"), true);
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(m.elements["sidebar-backdrop"].hidden, false);
+
+      // Opening right rail closes left sidebar cleanly
+      m.elements["btn-toolbar-toggle"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), true);
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("sidebar-open"), false);
+
+      // Backdrop click closes right rail
+      m.elements["sidebar-backdrop"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(m.elements["sidebar-backdrop"].hidden, true);
+
+      // 3. Negative: Escape unwind closes notify -> right-rail-open -> sidebar-open -> focus-mode; storage throw fails soft
+      m.elements["btn-focus-mode"].click();
+      m.elements["viewer-view"].classList.add("sidebar-open");
+      m.elements["viewer-view"].classList.add("right-rail-open");
+      m.elements["notify-popover"].hidden = false;
+      m.fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(m.elements["notify-popover"].hidden, true, "1st Escape closes notify popover");
+      m.fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false, "2nd Escape closes mobile right rail");
+      m.fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("sidebar-open"), false, "3rd Escape closes mobile left sidebar");
+      m.fireDoc("keydown", { key: "Escape" });
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("focus-mode"), false, "4th Escape exits focus mode");
+
+      // B1: while innerWidth is still 700, Focus Mode must ignore Alt+Shift+T and keep the mobile rail closed.
+      m.elements["btn-focus-mode"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("focus-mode"), true);
+      m.elements["bv-a11y-status"].textContent = "";
+      m.fireDoc("keydown", { key: "t", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(m.elements["sidebar-backdrop"].hidden, true);
+      assert.strictEqual(m.elements["utility-rail"].hidden, true);
+      assert.strictEqual(m.elements["bv-a11y-status"].textContent, "");
+      m.elements["btn-exit-focus"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("focus-mode"), false);
+
+      // Breakpoint resize from mobile (with open right rail) to desktop clears mobile overlay state
+      m.elements["btn-toolbar-toggle"].click();
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), true);
+      m.winObj.innerWidth = 1280;
+      m.fireWin("resize", {});
+      assert.strictEqual(m.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(m.elements["sidebar-backdrop"].hidden, true);
+      assert.strictEqual(m.elements["btn-toolbar-toggle"].getAttribute("aria-expanded"), "false");
+
+      // Storage write failure fails soft
+      const failSt = createEnv(1440, {}, true);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      assert.doesNotThrow(() => failSt.elements["btn-toolbar-toggle"].click());
+      assert.strictEqual(failSt.elements["viewer-view"].classList.contains("right-rail-collapsed"), true);
+
+      // 4. Concurrency/Race: Logout closes mobile right rail, hides toggle, ignores Alt+Shift+T, preserves desktop preference
+      const lg = createEnv(700, { bv_right_rail_collapsed: "true" }, false);
+      for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+      lg.elements["btn-toolbar-toggle"].click();
+      assert.strictEqual(lg.elements["viewer-view"].classList.contains("right-rail-open"), true);
+      lg.elements["btn-logout"].click();
+      for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r));
+      assert.strictEqual(lg.elements["viewer-view"].classList.contains("right-rail-open"), false);
+      assert.strictEqual(lg.elements["sidebar-backdrop"].hidden, true);
+      assert.strictEqual(lg.elements["btn-toolbar-toggle"].hidden, true);
+      assert.strictEqual(lg.storage["bv_right_rail_collapsed"], "true");
+      lg.fireDoc("keydown", { key: "t", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, preventDefault: () => {} });
+      assert.strictEqual(lg.elements["viewer-view"].classList.contains("right-rail-open"), false, "Alt+Shift+T ignored while logged out");
+      console.log("RIGHT_RAIL_WIDE_CHAT_OK");
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    assert "RIGHT_RAIL_WIDE_CHAT_OK" in res.stdout, res.stderr + res.stdout
+
 
 
 

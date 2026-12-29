@@ -1,5 +1,12 @@
 # Decisions: mcp-brain-viewer
 
+## [2026-12-29] ADR-031: Collapsible Right Utility Rail, Focus Mode Rail Hiding, and Wide Chat Canvas
+
+- **Context:** Workspace controls lived in the top header, the chat column stayed near `880px`/`920px`, and Focus Mode left unused side space. The Manager asked for a responsive layout, a reading Focus Mode, and a wider canvas with less empty padding.
+- **Decision:** Select Option O1 over Option O2. Move icon-only workspace controls into a collapsible `52px` right utility rail (`#utility-rail`) toggled by `#btn-toolbar-toggle` and `Alt+Shift+T`, persist desktop collapse in `bv_right_rail_collapsed`, and collapse the rail into a `64px` end-edge slide-over on `<= 859px` that is mutually exclusive with the left sidebar drawer. Focus Mode hides the sidebar, header, meta bar, and utility rail, keeps `#focus-restore-bar` reachable, and widens the canvas to `1320px`. Default chat canvas is `1160px` with trimmed viewport padding. Static assets bump to `?v=22`.
+- **Consequences:** Header chrome stays slim, reading width increases, and mobile overlays cannot stack. Escape closes the mobile right rail before the left drawer and Focus Mode. Desktop collapse survives reload; mobile open state does not.
+- **Rollback:** Revert the `brain-viewer` HTML/CSS/JS rail layout, restore the previous canvas widths, and bump the asset query back.
+
 ## [2026-12-29] ADR-029: Fail-closed Grok exclusion from Brain ACP
 
 - **Context:** `grok 2.0.31 [unified]` rejects `--agent` on `agent stdio`, and a live no-`--agent` probe booted Hands identity instead of `cognitive-brain`. Project `[agent]` overrides are not a reliable Brain selector.

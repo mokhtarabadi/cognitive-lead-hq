@@ -30,8 +30,8 @@
       integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/composer/theme.css?v=21" />
-    <link rel="stylesheet" href="/static/viewer.css?v=21" />
+    <link rel="stylesheet" href="/composer/theme.css?v=22" />
+    <link rel="stylesheet" href="/static/viewer.css?v=22" />
   </head>
   <body>
     <main class="app-root">
@@ -265,80 +265,19 @@
             <span id="conn-badge" class="badge badge-idle" aria-live="polite"
               >Offline</span
             >
-            <div class="header-actions">
-              <div class="font-zoom-group" role="group" aria-label="Chat text size">
-                <button type="button" id="btn-font-dec" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Decrease text size" title="Decrease text size"><i class="bi bi-dash-lg" aria-hidden="true"></i><span class="sr-only">A-</span></button>
-                <button type="button" id="btn-font-reset" class="btn-icon-sm font-zoom-reset" aria-label="Reset text size to 100%" title="Reset text size">100%</button>
-                <button type="button" id="btn-font-inc" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Increase text size" title="Increase text size"><i class="bi bi-plus-lg" aria-hidden="true"></i><span class="sr-only">A+</span></button>
-              </div>
-              <button
-                type="button"
-                id="btn-install-app"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Install Brain ACP Chat app"
-                aria-label="Install Brain ACP Chat app"
-                hidden
-              >
-                <i class="bi bi-download" aria-hidden="true"></i>
-                <span class="sr-only">Install app</span>
-              </button>
-              <button
-                type="button"
-                id="btn-focus-mode"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Collapse surrounding controls (Alt+Shift+F)"
-                aria-label="Toggle focus mode"
-                aria-pressed="false"
-              >
-                <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
-                <span class="sr-only">Focus</span>
-              </button>
-              <button
-                type="button"
-                id="btn-fullscreen-toggle"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Toggle fullscreen focus mode"
-                aria-label="Toggle fullscreen mode"
-                aria-pressed="false"
-              >
-                <i class="bi bi-fullscreen" aria-hidden="true"></i>
-                <span class="sr-only">Fullscreen</span>
-              </button>
-              <button
-                type="button"
-                id="btn-notify-settings"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Notification settings"
-                aria-label="Notification settings"
-                aria-haspopup="dialog"
-                aria-expanded="false"
-                aria-controls="notify-popover"
-              >
-                <i class="bi bi-bell" aria-hidden="true"></i>
-                <span class="sr-only">Alerts</span>
-              </button>
-              <button
-                type="button"
-                id="btn-theme-toggle"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Switch color theme"
-                aria-label="Switch color theme"
-              >
-                <i class="bi bi-sun" aria-hidden="true"></i>
-                <span class="sr-only">Light</span>
-              </button>
-              <button
-                type="button"
-                id="btn-logout"
-                class="btn btn-sm header-btn btn-icon-only"
-                title="Logout"
-                aria-label="Logout"
-                hidden
-              >
-                <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
-                <span class="sr-only">Logout</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              id="btn-toolbar-toggle"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Toggle right toolbar (Alt+Shift+T)"
+              aria-label="Toggle right toolbar"
+              aria-controls="utility-rail"
+              aria-expanded="true"
+              hidden
+            >
+              <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i>
+              <span class="sr-only">Tools</span>
+            </button>
           </header>
           <div
             id="notify-popover"
@@ -672,17 +611,93 @@
             </div>
           </form>
         </div>
+        <aside id="utility-rail" class="utility-rail" aria-label="Workspace tools">
+          <div class="header-actions">
+            <button
+              type="button"
+              id="btn-focus-mode"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Collapse surrounding controls (Alt+Shift+F)"
+              aria-label="Toggle focus mode"
+              aria-pressed="false"
+            >
+              <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
+              <span class="sr-only">Focus</span>
+            </button>
+            <button
+              type="button"
+              id="btn-fullscreen-toggle"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Toggle fullscreen focus mode"
+              aria-label="Toggle fullscreen mode"
+              aria-pressed="false"
+            >
+              <i class="bi bi-fullscreen" aria-hidden="true"></i>
+              <span class="sr-only">Fullscreen</span>
+            </button>
+            <div class="font-zoom-group" role="group" aria-label="Chat text size">
+              <button type="button" id="btn-font-dec" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Decrease text size" title="Decrease text size"><i class="bi bi-dash-lg" aria-hidden="true"></i><span class="sr-only">A-</span></button>
+              <button type="button" id="btn-font-reset" class="btn-icon-sm font-zoom-reset" aria-label="Reset text size to 100%" title="Reset text size">100%</button>
+              <button type="button" id="btn-font-inc" class="btn-icon-sm font-zoom-btn btn-icon-only" aria-label="Increase text size" title="Increase text size"><i class="bi bi-plus-lg" aria-hidden="true"></i><span class="sr-only">A+</span></button>
+            </div>
+            <button
+              type="button"
+              id="btn-notify-settings"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Notification settings"
+              aria-label="Notification settings"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              aria-controls="notify-popover"
+            >
+              <i class="bi bi-bell" aria-hidden="true"></i>
+              <span class="sr-only">Alerts</span>
+            </button>
+            <button
+              type="button"
+              id="btn-theme-toggle"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Switch color theme"
+              aria-label="Switch color theme"
+            >
+              <i class="bi bi-sun" aria-hidden="true"></i>
+              <span class="sr-only">Light</span>
+            </button>
+            <button
+              type="button"
+              id="btn-install-app"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Install Brain ACP Chat app"
+              aria-label="Install Brain ACP Chat app"
+              hidden
+            >
+              <i class="bi bi-download" aria-hidden="true"></i>
+              <span class="sr-only">Install app</span>
+            </button>
+            <button
+              type="button"
+              id="btn-logout"
+              class="btn btn-sm header-btn btn-icon-only"
+              title="Logout"
+              aria-label="Logout"
+              hidden
+            >
+              <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+              <span class="sr-only">Logout</span>
+            </button>
+          </div>
+        </aside>
       </section>
     </main>
 
-    <script src="/composer/openui-preview.js?v=21"></script>
-    <script src="/static/safe-markdown.js?v=21"></script>
-    <script src="/static/segmenter.js?v=21"></script>
+    <script src="/composer/openui-preview.js?v=22"></script>
+    <script src="/static/safe-markdown.js?v=22"></script>
+    <script src="/static/segmenter.js?v=22"></script>
     <script
       src="https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js"
       integrity="sha384-z0cuOi4jvuyyFKlaE/uufTDT1IuX+FasUgwIYWcQpTQbzihEruzZs4waB7YMxREO"
       crossorigin="anonymous"
     ></script>
-    <script src="/static/viewer.js?v=21"></script>
+    <script src="/static/viewer.js?v=22"></script>
   </body>
 </html>

@@ -25,6 +25,7 @@
   var THEME_STORAGE_KEY = "bv_theme";
   var FOCUS_STORAGE_KEY = "bv_focus_mode";
   var SIDEBAR_COLLAPSED_KEY = "bv_sidebar_collapsed";
+  var RIGHT_RAIL_COLLAPSED_KEY = "bv_right_rail_collapsed";
   var DRAFT_PREFIX = "bv_draft:";
   var REVIEW_COMMENTS_PREFIX = "bv_review_comments:";
   var NOTIFY_ENABLED_KEY = "bv_notify_enabled";
@@ -49,6 +50,8 @@
   var inboxSidebarEl = document.getElementById("inbox-sidebar");
   var sidebarBackdropEl = document.getElementById("sidebar-backdrop");
   var btnSidebarToggleEl = document.getElementById("btn-sidebar-toggle");
+  var utilityRailEl = document.getElementById("utility-rail");
+  var btnToolbarToggleEl = document.getElementById("btn-toolbar-toggle");
   var activeChatTitleEl = document.getElementById("active-chat-title");
   var sessionSearchEl = document.getElementById("session-search");
   var inboxFiltersEl = document.getElementById("inbox-filters");
@@ -512,17 +515,139 @@
   }
 
   function setMobileDrawer(open) {
+    if (!viewerViewEl) return;
     if (open) {
+      // Opening the left drawer closes the mobile right rail so only one overlay is active.
+      if (viewerViewEl.classList && viewerViewEl.classList.contains("right-rail-open")) {
+        setMobileRightRail(false, { silent: true });
+      }
       viewerViewEl.classList.add("sidebar-open");
-      if (sidebarBackdropEl) sidebarBackdropEl.hidden = false;
       if (btnSidebarToggleEl) btnSidebarToggleEl.setAttribute("aria-expanded", "true");
     } else {
       viewerViewEl.classList.remove("sidebar-open");
-      if (sidebarBackdropEl) sidebarBackdropEl.hidden = true;
       // On desktop keep aria-expanded reflecting collapsed state; on mobile drawer is closed.
       if (btnSidebarToggleEl) {
         var collapsed = viewerViewEl && viewerViewEl.classList.contains("sidebar-collapsed");
         btnSidebarToggleEl.setAttribute("aria-expanded", isMobileViewport() ? "false" : (collapsed ? "false" : "true"));
+      }
+    }
+    syncBackdrop();
+  }
+
+  /**
+   * Show the shared backdrop only while the left drawer or the mobile right rail is open.
+   * @returns {void}
+   */
+  function syncBackdrop() {
+    if (!sidebarBackdropEl || !viewerViewEl || !viewerViewEl.classList) return;
+    var overlayOpen =
+      viewerViewEl.classList.contains("sidebar-open") ||
+      viewerViewEl.classList.contains("right-rail-open");
+    sidebarBackdropEl.hidden = !overlayOpen;
+  }
+
+  /**
+   * Keep the toolbar toggle and utility rail accessibility state aligned with viewport and open/collapsed state.
+   * @returns {void}
+   */
+  function syncUtilityRailA11y() {
+    if (!viewerViewEl || !viewerViewEl.classList) return;
+    var mobile = isMobileViewport();
+    var railOpen = !focusMode && (mobile
+      ? viewerViewEl.classList.contains("right-rail-open")
+      : !viewerViewEl.classList.contains("right-rail-collapsed"));
+    if (btnToolbarToggleEl) {
+      btnToolbarToggleEl.setAttribute("aria-expanded", railOpen ? "true" : "false");
+      if (btnToolbarToggleEl.classList) btnToolbarToggleEl.classList.toggle("is-active", railOpen);
+    }
+    if (!utilityRailEl) return;
+    // Closed, collapsed, or focus-hidden rails stay inert. The hidden attribute also
+    // engages the existing [hidden] .bi::before guard so Bootstrap glyphs cannot leak.
+    utilityRailEl.inert = !railOpen;
+    utilityRailEl.hidden = !railOpen;
+    if (railOpen) {
+      if (typeof utilityRailEl.removeAttribute === "function") utilityRailEl.removeAttribute("aria-hidden");
+    } else if (typeof utilityRailEl.setAttribute === "function") {
+      utilityRailEl.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  /**
+   * Open or close the mobile right utility rail and close the left drawer when opening.
+   * @param {boolean} open Whether the mobile rail should be open.
+   * @param {{silent?: boolean, announce?: boolean}=} opts Skip or force the polite announcement.
+   * @returns {void}
+   */
+  function setMobileRightRail(open, opts) {
+    if (!viewerViewEl || !viewerViewEl.classList) return;
+    if (open) {
+      // Opening the right rail closes the left drawer so the two overlays stay mutually exclusive.
+      if (viewerViewEl.classList.contains("sidebar-open")) {
+        setMobileDrawer(false);
+      }
+      viewerViewEl.classList.add("right-rail-open");
+    } else {
+      viewerViewEl.classList.remove("right-rail-open");
+    }
+    syncBackdrop();
+    syncUtilityRailA11y();
+    if (opts && opts.silent) return;
+    if (!opts || opts.announce !== false) {
+      announceA11y(open ? "Toolbar expanded" : "Toolbar collapsed");
+    }
+  }
+
+  /**
+   * Restore the persisted desktop right-rail collapsed preference and resync accessibility state.
+   * @returns {void}
+   */
+  function applyPersistedRightRailCollapsed() {
+    if (!viewerViewEl || !viewerViewEl.classList) return;
+    var storedCollapsed = safeGet(RIGHT_RAIL_COLLAPSED_KEY);
+    var collapsed = storedCollapsed === "1" || storedCollapsed === "true";
+    viewerViewEl.classList.toggle("right-rail-collapsed", collapsed);
+    syncUtilityRailA11y();
+  }
+
+  /**
+   * Toggle the right utility rail for the current viewport and persist the desktop preference.
+   * @returns {void}
+   */
+  function toggleRightRail() {
+    // Focus Mode hides all surrounding chrome; never open a hidden mobile rail or backdrop.
+    if (!authenticated || focusMode || !viewerViewEl || !viewerViewEl.classList) return;
+    if (isMobileViewport()) {
+      setMobileRightRail(!viewerViewEl.classList.contains("right-rail-open"));
+      return;
+    }
+    var collapsed = viewerViewEl.classList.toggle("right-rail-collapsed");
+    safeSet(RIGHT_RAIL_COLLAPSED_KEY, collapsed ? "true" : "false");
+    syncUtilityRailA11y();
+    announceA11y(collapsed ? "Toolbar collapsed" : "Toolbar expanded");
+  }
+
+  /**
+   * Clear mobile overlay classes after a resize across the 859px breakpoint and resync chrome state.
+   * @returns {void}
+   */
+  function syncResponsiveDrawers() {
+    if (!viewerViewEl || !viewerViewEl.classList) return;
+    if (!isMobileViewport()) {
+      viewerViewEl.classList.remove("sidebar-open");
+      viewerViewEl.classList.remove("right-rail-open");
+      applyPersistedRightRailCollapsed();
+    }
+    syncBackdrop();
+    syncUtilityRailA11y();
+    if (btnSidebarToggleEl) {
+      if (isMobileViewport()) {
+        btnSidebarToggleEl.setAttribute(
+          "aria-expanded",
+          viewerViewEl.classList.contains("sidebar-open") ? "true" : "false"
+        );
+      } else {
+        var sidebarCollapsed = viewerViewEl.classList.contains("sidebar-collapsed");
+        btnSidebarToggleEl.setAttribute("aria-expanded", sidebarCollapsed ? "false" : "true");
       }
     }
   }
@@ -1217,6 +1342,8 @@
     sessionControlsEl.hidden = true;
     btnLogoutEl.hidden = true;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = true;
+    if (btnToolbarToggleEl) btnToolbarToggleEl.hidden = true;
+    setMobileRightRail(false, { silent: true });
     if (activeChatTitleEl) activeChatTitleEl.textContent = "";
     renderSessionMeta(null);
     sessions = [];
@@ -1237,9 +1364,11 @@
     sessionControlsEl.hidden = false;
     btnLogoutEl.hidden = false;
     if (btnSidebarToggleEl) btnSidebarToggleEl.hidden = false;
+    if (btnToolbarToggleEl) btnToolbarToggleEl.hidden = false;
     applyPersistedSidebarCollapsed();
+    applyPersistedRightRailCollapsed();
     if (safeGet(FOCUS_STORAGE_KEY) === "1") {
-      applyFocusMode(true, { ephemeral: true });
+      applyFocusMode(true, { ephemeral: true, silent: true });
     } else {
       syncFullscreenButtons();
     }
@@ -1290,13 +1419,16 @@
   /** Enable or disable Focus Mode (collapsing sidebar, header, and meta bar with a floating restore pill). */
   function applyFocusMode(enabled, opts) {
     var next = Boolean(enabled) && authenticated;
+    var prevFocus = focusMode;
     focusMode = next;
     if (viewerViewEl && viewerViewEl.classList) {
       viewerViewEl.classList.toggle("focus-mode", next);
     }
     if (next) {
-      // Close any open drawers or popovers so no backdrop or menu stays stranded in focus mode.
+      // Close any open drawers, the right rail, or popovers so no backdrop or menu stays stranded in focus mode.
       setMobileDrawer(false);
+      setMobileRightRail(false, { silent: true });
+      closeNotifyPopover();
       setOpenActionSession(null);
       closeSelectionPopover();
       hideSlashMenu();
@@ -1317,6 +1449,10 @@
     if (!opts || !opts.ephemeral) {
       safeSet(FOCUS_STORAGE_KEY, next ? "1" : "0");
     }
+    if (prevFocus !== next && (!opts || !opts.silent)) {
+      announceA11y(next ? "Focus mode enabled" : "Focus mode disabled");
+    }
+    syncUtilityRailA11y();
     syncFullscreenButtons();
   }
 
@@ -4744,10 +4880,21 @@
     });
   }
 
+  if (btnToolbarToggleEl) {
+    btnToolbarToggleEl.addEventListener("click", function () {
+      toggleRightRail();
+    });
+  }
+
   if (sidebarBackdropEl) {
     sidebarBackdropEl.addEventListener("click", function () {
       setMobileDrawer(false);
+      setMobileRightRail(false, { silent: true });
     });
+  }
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncResponsiveDrawers);
   }
 
   if (sessionTabsEl) {
@@ -5427,6 +5574,19 @@
       toggleTheme();
       return;
     }
+    // Alt+Shift+T toggles the right utility rail while authenticated.
+    if (
+      authenticated &&
+      evt.altKey &&
+      evt.shiftKey &&
+      !evt.ctrlKey &&
+      !evt.metaKey &&
+      String(evt.key || "").toLowerCase() === "t"
+    ) {
+      evt.preventDefault();
+      toggleRightRail();
+      return;
+    }
     // Ctrl/Cmd+K focuses session search; expand/open sidebar so the target is visible.
     if (
       authenticated &&
@@ -5469,7 +5629,7 @@
       }
     }
     if (evt.key !== "Escape") return;
-    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> notify popover -> phrases menu -> slash menu -> row actions -> mobile drawer -> Focus Mode.
+    // Strict Escape unwind order: inline rename (stops propagation) -> selection popover -> notify popover -> phrases menu -> slash menu -> row actions -> mobile right rail -> mobile drawer -> Focus Mode.
     if (selectionPopoverOpen) {
       closeSelectionPopover();
       return;
@@ -5488,6 +5648,10 @@
     }
     if (openActionSessionId) {
       setOpenActionSession(null);
+      return;
+    }
+    if (viewerViewEl && viewerViewEl.classList && viewerViewEl.classList.contains("right-rail-open")) {
+      setMobileRightRail(false, { announce: true });
       return;
     }
     if (viewerViewEl && viewerViewEl.classList && viewerViewEl.classList.contains("sidebar-open")) {
