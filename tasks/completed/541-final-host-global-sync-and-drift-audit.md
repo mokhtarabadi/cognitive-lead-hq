@@ -1,9 +1,10 @@
 # Task 541: Final Host Global Sync and Drift Audit
 
-**File:** `tasks/qa/541-final-host-global-sync-and-drift-audit.md`
+**File:** `tasks/completed/541-final-host-global-sync-and-drift-audit.md`
 **Source:** manager
 **Type:** chore
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-12-29T14:42:10Z
 **Submitted:** 2026-12-29T14:35:34Z
 **Started:** 2026-12-29T14:33:11Z
 **Estimate:** 1h
@@ -51,6 +52,12 @@ Execute final `LLM.txt` Path B host global sync and full drift audit after Tasks
 - **Repo sync checks:** `python3 scripts/check_docs_sync.py` -> `docs-sync: OK` (exit `0`); `python3 scripts/build_antigravity_plugin.py --check` -> `plugin (all): in sync (248 generated files, 8 harnesses)` (exit `0`); `python3 scripts/prompt-build/assemble_system_prompt.py --check` -> `check: system-prompt.md is current` (exit `0`).
 - **Targeted pytest suite:** `rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/test_prompt_sync.py tests/test_zed_acp.py tests/test_setup_smoke.py -q` -> `129 passed in 15.12s`, exit `0`.
 - **Strict Tooling Gate skip record:** repo root `/home/mohammad/cognitive-lead-hq`, marker scan list `pyproject.toml, package.json`, matched stack skills empty, reason phrase T2 host operational sync and Markdown memory/changelog chore with no application code changes.
+- **Step 8 Closure full-suite test gate & sync checks (all exit `0`):**
+  - `rtk test uv run --offline --project mcp-context-server --with pytest --with agent-client-protocol==0.12.1 python -m pytest tests/ -q` -> `905 passed, 176 warnings in 154.50s (0:02:34)`, exit `0`.
+  - `python3 scripts/check_docs_sync.py` -> `docs-sync: OK`, exit `0`.
+  - `python3 scripts/build_antigravity_plugin.py --check` -> `plugin (all): in sync (248 generated files, 8 harnesses)`, exit `0`.
+  - `python3 scripts/prompt-build/assemble_system_prompt.py --check` -> `check: system-prompt.md is current`, exit `0`.
+  - `rtk test python3 scripts/smoke_test_setup.py --json` -> `ok=True total=94 passed=94 failed=0`, exit `0`.
 
 ## Definition of Done
 
@@ -82,49 +89,14 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
   6. Verified `U8` drift/health checks, `smoke_test_setup.py --json` (`94/94`), `check_docs_sync.py`, `build_antigravity_plugin.py --check`, `assemble_system_prompt.py --check`, and targeted pytest (`129 passed in 15.12s`).
 - **Manual Manager note:** `brain-viewer.service` (`MainPID=2963355`) was intentionally not restarted mid-turn. After closure, the Manager may run `systemctl --user restart brain-viewer.service` manually if desired.
 
+### Step 8 Closure Verdicts & PO Approval (2026-12-29T14:38:04Z)
+
+- **QA verdict:** `VERDICT: QA_PASSED` (4 drifted host files synced, 2 stale orphans removed after `0600` backup, 7 non-session units at `NRestarts=0`, 8 protected session daemons untouched, `94/94` smoke JSON, `129 passed` pytest, `docs-sync: OK`).
+- **Final Code Review verdict:** `APPROVED` -> `PO_REVIEW_PENDING` (zero blockers, zero should-fix; non-blocking `[NIT]` post-closure `brain-viewer.service` restart reminder).
+- **Manager PO closure approval:** `"Approved for closure"` at `2026-12-29T14:38:04Z` (`2026-12-29T15:38:04+01:00`), confirmed in both Brain ACP Chat and Hands chat outside closure XML.
+
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-diff --git a/.opencode/memory/workflows/global-install-upgrade.md b/.opencode/memory/workflows/global-install-upgrade.md
-index 35fcac5..9997b99 100644
---- a/.opencode/memory/workflows/global-install-upgrade.md
-+++ b/.opencode/memory/workflows/global-install-upgrade.md
-@@ -8,18 +8,18 @@ Role split: `LLM.txt` Path A handles fresh installs. `LLM.txt` Path B (`## Globa
-
- The shipped Brain prompt is one unified `system-prompt.md` at `v10.0.2`. Dual prompts and the eight retired stage prompt files are gone.
-
--1. Repo-to-Global Split. Repo `opencode.json` has permissions only. Global `~/.config/opencode/opencode.json` has 8 `type: "remote"` loopback URLs on `8101`-`8103` and `8105`-`8109`. `browser_run_code_unsafe` stays denied.
-+1. Repo-to-Global Split. Repo `opencode.json` has permissions only. Global `~/.config/opencode/opencode.json` has 7 `type: "remote"` loopback URLs on `8101`-`8103` and `8106`-`8109`. `browser_run_code_unsafe` stays denied.
-
--2. OpenCode (`~/.config/opencode/`). Sync all MCP servers, `mcp-common`, `mcp-planner-server` (`+ static/`), `mcp-browser-server` (`npm install --no-package-lock && npx playwright install chromium`), `zen-bridge`, and `scripts/`. Keep 27 skills: prune retired directories and remove `README.md`/`DECISIONS.md`. Keep 2 agents (`cognitive-executor.md`, `cognitive-discovery.md`). Sync only unified `system-prompt.md`. Prune `system-prompt.manual.md` and `build/stage-prompts/`. Also prune `~/.config/claude-brain/prompts/system-prompt.manual.md`. Remove the four retired LiteLLM files `jev_adapter.py`, `jev_live.py`, `loop_guard.py`, and `session_ledger.py`, then verify `LITELLM_ABSENT`. Run `uv sync --frozen` before restart. Keep `~/.agents/skills/` absent.
-+2. OpenCode (`~/.config/opencode/`). Sync all MCP servers, `mcp-common`, `mcp-planner-server` (`+ static/`), `mcp-browser-server` (`npm install --no-package-lock && npx playwright install chromium`), `zen-bridge`, and `scripts/`. Keep 27 skills: prune retired directories and remove `README.md`/`DECISIONS.md`. Keep 2 agents (`cognitive-executor.md`, `cognitive-discovery.md`). Sync only unified `system-prompt.md`. Prune `system-prompt.manual.md` and `build/stage-prompts/`. Also prune `~/.config/claude-brain/prompts/system-prompt.manual.md`. Keep retired `mcp-brain-bridge`, `brain-viewer-relay.token`, `mcp-brain.service`, and `~/.agents/skills/` absent. Run `uv sync --frozen` before restart.
-
--3. Antigravity. Run `build_antigravity_plugin.py --check`, `agy plugin validate --strict`, and `agy plugin install` (27 skills, 3 agents, 8 MCPs). Preserve `settings.json`.
-+3. Antigravity. Run `build_antigravity_plugin.py --check`, `agy plugin validate --strict`, and `agy plugin install` (27 skills, 3 agents, 7 MCPs). Preserve `settings.json`.
-
- 4. Cursor (`~/.cursor/`) and Grok (`~/.grok/`). Prune retired skills and sync 28 skills, hooks, agents, and rules. Preserve `~/.cursor/cli-config.json` and `~/.grok/config.toml`, including `[compat.cursor] hooks = false`.
-
- 5. Gemini CLI. Sync `GEMINI.md`. Keep the extension link `~/.gemini/extensions/cognitive-lead-gemini` (28 skills). Remove duplicate `~/.gemini/{skills,agents,policies/zac.toml}`.
-
--6. Systemd. 16 units under `services/`, including `mcp-browser`, `acp-*`, `zen-bridge`, `brain-viewer`, `web-shell`, and `code-server`. Sync units, `daemon-reload`, and restart in order. After the restart block, wait `sleep 2` before the `:8081`, `:8108`, and `:8110` health checks. Never restart the self ACP daemon or OpenCode mid-turn. Verify with `diff -rq` and `is-active`.
-+6. Systemd. 15 units under `services/`, including `mcp-browser`, `acp-*`, `zen-bridge`, `brain-viewer`, `web-shell`, and `code-server`. Sync units, `daemon-reload`, and restart in order. After the restart block, wait `sleep 2` before the `:8081`, `:8108`, and `:8110` health checks. Never restart the self ACP daemon or OpenCode mid-turn. Verify with `diff -rq` and `is-active`.
-
- 7. Prompt-only Brain profiles. Sync `~/.config/opencode-brain/`, `~/.config/claude-brain/` (`chmod +x launch-brain.sh`), `~/.config/claude-brain/prompts/brain.md`, `~/.config/grok-brain/`, `~/.grok/agents/cognitive-brain.md`, and `~/.cursor/agents/cognitive-brain.md`. Never copy `cognitive-brain.md` into `~/.config/opencode/agents/`.
-
--Hands boundary: by default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; mcp-brain.service, brain-viewer.service, web-shell.service, code-server.service, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell, never mid-`brain_turn`.
-+Hands boundary: by default Hands runs repo preflight and read-only drift verification. With explicit Manager T2 approval (Approved on a global-sync plan), Hands may execute Path B host-dir file sync, dependency sync, plugin install, unit sync, and non-session daemon restarts while preserving all live credentials/configs and ZAC; brain-viewer.service, web-shell.service, code-server.service, self-ACP/OpenCode restarts, and OS reboot still execute from the Manager's host shell, never mid-turn.
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 03af432..22ae7c0 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
- ### Changed
-
-+- Completed final `LLM.txt` Path B host global sync and drift audit under explicit Manager T2 approval (`Option O1`): backed up 6 target files at mode `0600` (`0700` dir), synced the 4 drifted host files (`~/.config/opencode/opencode-shell-strategy.md`, both `~/.config/opencode-brain/` `cognitive-brain.md` copies, and executable `~/.config/claude-brain/scripts/launch-brain.sh`), removed 2 stale orphan `web-shell*` copies from `~/.config/opencode/scripts/`, restarted only the 7 non-session systemd user units (`zen-bridge`, `mcp-lint`, `mcp-context`, `mcp-memory`, `mcp-planner`, `mcp-browser`, `mcp-telegram`) to `NRestarts=0` while keeping `brain-viewer.service` and all 7 other protected session daemons untouched, and aligned `.opencode/memory/workflows/global-install-upgrade.md` to `7` MCPs and `15` units with retired `mcp-brain.service` / `8105` / `brain_turn` references removed (Task 541).
- - Simplified the unified platform to one direct supervised workflow across `system-prompt.md`, `prompts/`, `agents/`, `AGENTS.md`, `skill-templates/`, `LLM.txt`, `docs/`, and all 8 regenerated `harnesses/` bundles (reducing HQ MCP servers from `8` to `7`, retiring port `8105` alongside `8104`, and replacing `check_relay_hygiene` with `check_retired_relay_absent` in `scripts/smoke_test_setup.py`). Kept `brain-viewer` SQLite compatibility by retaining additive legacy columns/tables untouched on open (zero `DROP TABLE`/`DROP COLUMN`) while removing all relay keys from API responses, removed unused `--with 'httpx>=0.27'` from `services/brain-viewer.service` and `docs/brain-viewer.md`, and executed Manager-approved T2 host leftover cleanup and sync without restarting `brain-viewer.service` (Task 539).
- - Enabled per-project relay mode for `cognitive-lead-hq` and folded the full setup/harness/ACP/docs/smoke-test audit fixes: removed the `AGENTS.md` manual-only `override.conf` rule, set `.opencode/cognitive-mode.json` to `"mode": "relay"`, updated `test_cognitive_mode_config_is_manual_by_default`, fixed the live `acp-grok.service` crash-loop by dropping `--agent` from `scripts/acp-hands.sh` (verified `ActiveState=active`, `NRestarts=0` after 12,118 restarts), added fail-closed `_agy_brain_env` and explicit `cursor` exclusion test in `brain-viewer/acp_bridge.py`, fixed `services/brain-viewer.service` NVM pin and `services/mcp-brain.service` `WorkingDirectory`, resolved multi-project attachment labels against explicit `project_root` in `mcp-brain-bridge/server.py`, updated `capability.py` (`browser_`, 11 planner tools, 3 missing stages), fixed `web`/`blowsh` 960s timeouts across harnesses, upgraded OpenCode template to V2 `mcp.servers`, added `[features] cursor_hook_entries = false` to Grok template, added `--disallowedTools "mcp__*"` to Claude Brain launcher, fixed symlinked Gemini extension lookup in `scripts/shell-aliases.sh`, removed stale `automatic` and `~/.gemini/skills/` references, regenerated all 8 harnesses, synced `LLM.txt`/docs/`DECISIONS.md`, extended `scripts/check_docs_sync.py` to scan `.sh`/`.service`, added `scripts/smoke_test_setup.py` + `tests/test_setup_smoke.py`, and executed Manager-approved T2 global sync (Task 532).
- - Strictly separated Manual Mode from Relay Mode in `agents/cognitive-executor.md` and `agents/README.md`: inbox handoff pointers (`tasks/.relay/inbox/*.xml`) apply only when Relay Mode is explicitly enabled via `.opencode/cognitive-mode.json` (`"mode": "relay"`) or `COGNITIVE_MODE=relay`, and never override `manual` mode. Regenerated all 8 harness bundles, synced global installs, switched global `mcp-brain.service` override and all local projects (`apex`, `hesab-ketab`, alongside existing `manual` HQ, `dumble`, and `vpn-split-exit`) to `manual`, and cleaned stale `.relay/inbox/*.xml` runtime artifacts (Task 531).
-```
+**Factual Git Diff:** Stored in Commit Hash: `3c8462e43b80d6df5ea1d92d708b8ae64571d7de`
 <!-- END_GIT_DIFF -->
