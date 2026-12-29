@@ -1,4 +1,3 @@
 {
-  "mode": "relay",
-  "reason": "Per-project relay mode enabled for cognitive-lead-hq; COGNITIVE_MODE overrides if set. Legacy automatic fails closed to manual."
+  "mode": "manual"
 }
