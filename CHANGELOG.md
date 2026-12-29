@@ -30,13 +30,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed relay double-delivery and long-turn hangs (Task 527): Bearer `POST /api/sessions/{sid}/relay/export` now defaults to inbox-only and reuses an existing `(session_id, message_id)` handoff without double-counting `auto_hotfix_rounds`, `relay_v2` re-polls a live turn every 15s during continuous SSE chunks and posts `deliver_tmux=false`, and the async MCP `brain_turn` wrapper emits a 15-second keepalive while synchronous `server.brain_turn` stays unchanged.
 - Fixed `mcp-planner-server` `claim_next` to atomically sync `**File:**` to `tasks/in-progress/<name>.md` and `**Status:**` (`open`/`backlog`) to `in-progress` alongside write-once `**Started:**` stamping, preserving planner metadata and rolling back the lane move on write failure.
 - Hardened `mcp-context-server` `qa_transition` to pre-validate `modified_files` (preserving tracked deletions, refusing untracked `.gitignore` paths, and accepting already-staged deletions without a second `git add`) and strip/remap the active pre-move task path before any `git mv`, preventing partial-move staging failures.
+- Converted `oc-hands` from a raw alias to a `_cl_run` function in `scripts/shell-aliases.sh` so `CL_DRY_RUN=1` works uniformly; aligned `opencode.json`/template/`plugin.json`/`LLM.txt` on `planner_*: allow`, `external_directory`, 27 HQ skills, and 1800000ms brain execution; synced global `opencode.json` (telegram codemode, planner_*, brain timeout), `shell-aliases.sh`, and `mcp-brain-bridge/DECISIONS.md`; added regression tests in `tests/test_setup_smoke.py` (Task 535).
 
 ## [10.0.0] - 2026-12-27
 
 ### Added
 
 - **Task 520 — Final cleanup, CWD-safe assembler, memory upgrade workflow, archive 504–519, and v10.0.0 release prep (2026-12-27):** assembler defaults now resolve from the repository root, leftover manual-prompt references were removed, five upgrade memory shards were refreshed, completed tasks 504–519 were archived, and the Manager push script was generated without tagging or pushing. `system-prompt.md` version unchanged (`10.0.0`).
-
 
 - **Task 516 — Harness-agnostic Hands Working lamp and relay prose directive (2026-12-27):** Brain ACP Chat `?v=21` hydrates `#relay-working-badge` from `active_handoff` and `relay_handoff`, then settles it on `relay_handoff_acked`. Assisted and auto sessions prepend `ACP_CHAT_RELAY_AUTO_DIRECTIVE` at runtime without editing prompt files.
 

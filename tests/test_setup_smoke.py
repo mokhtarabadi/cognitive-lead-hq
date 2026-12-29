@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import json
+import re
 import subprocess
 import sys
 
@@ -96,7 +98,9 @@ def test_check_relay_hygiene_negative_and_boundary_cases(tmp_path):
     mod = _load_smoke_module()
     repo = tmp_path / "repo"
     (repo / ".opencode").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode":"relay"}', encoding="utf-8")
+    (repo / ".opencode" / "cognitive-mode.json").write_text(
+        '{"mode":"relay"}', encoding="utf-8"
+    )
     home = tmp_path / "home"
     tok_dir = home / ".config" / "opencode"
     tok_dir.mkdir(parents=True)
@@ -124,29 +128,47 @@ def test_check_relay_hygiene_negative_and_boundary_cases(tmp_path):
     # Bad mode 0o644 fails; 0o600 passes.
     tok.write_text("secret", encoding="utf-8")
     os.chmod(tok, 0o644)
-    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.token"].ok
+    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
+        "relay.token"
+    ].ok
     os.chmod(tok, 0o600)
-    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.token"].ok
+    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
+        "relay.token"
+    ].ok
 
     # Override conflict checks: commented passes, active manual/automatic fail.
     ov_dir = home / ".config" / "systemd" / "user" / "mcp-brain.service.d"
     ov_dir.mkdir(parents=True)
     ov = ov_dir / "override.conf"
-    ov.write_text('[Service]\n# Environment="COGNITIVE_MODE=manual"\n', encoding="utf-8")
-    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+    ov.write_text(
+        '[Service]\n# Environment="COGNITIVE_MODE=manual"\n', encoding="utf-8"
+    )
+    assert {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
+        "relay.override_conflict"
+    ].ok
     for val in ("manual", "automatic"):
-        ov.write_text(f'[Service]\nEnvironment="COGNITIVE_MODE={val}"\n', encoding="utf-8")
-        assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+        ov.write_text(
+            f'[Service]\nEnvironment="COGNITIVE_MODE={val}"\n', encoding="utf-8"
+        )
+        assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
+            "relay.override_conflict"
+        ].ok
 
     # Corrupt cognitive-mode.json fails cleanly.
     (repo / ".opencode" / "cognitive-mode.json").write_text("{bad", encoding="utf-8")
-    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}["relay.override_conflict"].ok
+    assert not {r.name: r for r in mod.check_relay_hygiene(repo, home=home)}[
+        "relay.override_conflict"
+    ].ok
 
 
 def test_check_loopback_ports_reachable_and_unreachable():
     mod = _load_smoke_module()
-    assert all(r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: True))
-    assert not all(r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: False))
+    assert all(
+        r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: True)
+    )
+    assert not all(
+        r.ok for r in mod.check_loopback_ports((8101,), probe_port=lambda *_: False)
+    )
 
 
 def test_check_host_clis_and_installs_security_boundaries(tmp_path):
@@ -272,10 +294,14 @@ def test_check_host_clis_rejects_grok_symlink_without_executing_version(tmp_path
     }
     assert results["cli.cursor-agent"].ok
     assert not results["cli.cursor-agent.identity"].ok
-    assert "Grok-shadowed cursor-agent path" in results["cli.cursor-agent.identity"].detail
+    assert (
+        "Grok-shadowed cursor-agent path" in results["cli.cursor-agent.identity"].detail
+    )
 
 
-def test_check_host_clis_rejects_nonzero_empty_whitespace_and_unified_only_version(tmp_path):
+def test_check_host_clis_rejects_nonzero_empty_whitespace_and_unified_only_version(
+    tmp_path,
+):
     """Non-zero exit, empty/whitespace output, and stderr-only [UNIFIED] must fail identity."""
     mod = _load_smoke_module()
     home = tmp_path / "home"
@@ -295,6 +321,7 @@ def test_check_host_clis_rejects_nonzero_empty_whitespace_and_unified_only_versi
         (0, "", "agent 2.0 [UNIFIED]\n", "Grok-shadowed"),
     ]
     for rc, out, err, expected_detail in cases:
+
         def fake_run(argv, _rc=rc, _out=out, _err=err, **_kwargs):
             if argv[-1] == "--version":
                 return subprocess.CompletedProcess(argv, _rc, stdout=_out, stderr=_err)
@@ -310,20 +337,24 @@ def test_check_host_clis_rejects_nonzero_empty_whitespace_and_unified_only_versi
         assert expected_detail in results["cli.cursor-agent.identity"].detail
 
 
-def test_check_repo_configs_requires_cursor_identity_guard_invoked_in_cursor_arm(tmp_path):
+def test_check_repo_configs_requires_cursor_identity_guard_invoked_in_cursor_arm(
+    tmp_path,
+):
     """repo.acp_hands_cursor_identity must fail if the guard is defined but not called in cursor)."""
     mod = _load_smoke_module()
     repo = tmp_path / "repo"
     (repo / ".opencode").mkdir(parents=True)
     (repo / "scripts").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode": "manual"}\n', encoding="utf-8")
+    (repo / ".opencode" / "cognitive-mode.json").write_text(
+        '{"mode": "manual"}\n', encoding="utf-8"
+    )
 
     # Unused definition: cursor) arm still calls _cl_require_binary instead of the identity guard.
     (repo / "scripts" / "acp-hands.sh").write_text(
         "_cl_require_standalone_cursor_cli() {\n"
         "  return 0\n"
         "}\n"
-        "case \"$target\" in\n"
+        'case "$target" in\n'
         "grok)\n"
         "  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n"
         "  ;;\n"
@@ -343,7 +374,7 @@ def test_check_repo_configs_requires_cursor_identity_guard_invoked_in_cursor_arm
         "_cl_require_standalone_cursor_cli() {\n"
         "  return 0\n"
         "}\n"
-        "case \"$target\" in\n"
+        'case "$target" in\n'
         "grok)\n"
         "  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n"
         "  ;;\n"
@@ -362,7 +393,9 @@ def test_check_repo_configs_rejects_automatic_and_grok_agent_flag(tmp_path):
     mod = _load_smoke_module()
     repo = tmp_path / "repo"
     (repo / ".opencode").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode":"automatic"}', encoding="utf-8")
+    (repo / ".opencode" / "cognitive-mode.json").write_text(
+        '{"mode":"automatic"}', encoding="utf-8"
+    )
     (repo / "scripts").mkdir(parents=True)
     (repo / "scripts" / "acp-hands.sh").write_text(
         "grok)\n\tchild_cmd=(grok --agent cognitive-executor agent stdio)\n\t;;\n",
@@ -436,10 +469,12 @@ def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_pa
     repo = tmp_path / "repo"
     (repo / ".opencode").mkdir(parents=True)
     (repo / "scripts").mkdir(parents=True)
-    (repo / ".opencode" / "cognitive-mode.json").write_text('{"mode": "manual"}\n', encoding="utf-8")
+    (repo / ".opencode" / "cognitive-mode.json").write_text(
+        '{"mode": "manual"}\n', encoding="utf-8"
+    )
     (repo / "scripts" / "acp-hands.sh").write_text(
         "_cl_require_standalone_cursor_cli() {\n  return 0\n}\n"
-        "case \"$target\" in\n"
+        'case "$target" in\n'
         "grok)\n  child_cmd=(grok --no-auto-update agent --always-approve stdio)\n  ;;\n"
         "cursor)\n  _cl_require_standalone_cursor_cli\n  child_cmd=(cursor-agent acp)\n  ;;\n"
         "esac\n",
@@ -449,14 +484,14 @@ def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_pa
     # Case 1: unconditional --dangerously-skip-permissions must fail.
     (repo / "scripts" / "shell-aliases.sh").write_text(
         "agy() {\n"
-        "  case \"${1:-}\" in\n"
+        '  case "${1:-}" in\n'
         "  plugin | login | logout | usage)\n"
-        "    _cl_run agy \"$@\"\n"
+        '    _cl_run agy "$@"\n'
         "    return $?\n"
         "    ;;\n"
         "  esac\n"
         "  local -a extra=(--dangerously-skip-permissions)\n"
-        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        '  _cl_run agy "${extra[@]}" "$@"\n'
         "}\n",
         encoding="utf-8",
     )
@@ -466,14 +501,14 @@ def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_pa
     # Case 2: comment-only AGY_SKIP_PERMISSIONS above unconditional flag must fail.
     (repo / "scripts" / "shell-aliases.sh").write_text(
         "agy() {\n"
-        "  case \"${1:-}\" in\n"
+        '  case "${1:-}" in\n'
         "  plugin | login | logout | usage)\n"
-        "    _cl_run agy \"$@\"\n"
+        '    _cl_run agy "$@"\n'
         "    return $?\n"
         "    ;;\n"
         "  esac\n"
         "  # AGY_SKIP_PERMISSIONS\n"
-        "  _cl_run agy --dangerously-skip-permissions \"$@\"\n"
+        '  _cl_run agy --dangerously-skip-permissions "$@"\n'
         "}\n",
         encoding="utf-8",
     )
@@ -483,17 +518,17 @@ def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_pa
     # Case 3: missing `usage` passthrough must fail even with opt-in gating.
     (repo / "scripts" / "shell-aliases.sh").write_text(
         "agy() {\n"
-        "  case \"${1:-}\" in\n"
+        '  case "${1:-}" in\n'
         "  plugin | login | logout)\n"
-        "    _cl_run agy \"$@\"\n"
+        '    _cl_run agy "$@"\n'
         "    return $?\n"
         "    ;;\n"
         "  esac\n"
         "  local -a extra=(--agent cognitive-executor)\n"
-        "  if [[ \"${AGY_SKIP_PERMISSIONS:-0}\" == \"1\" ]]; then\n"
+        '  if [[ "${AGY_SKIP_PERMISSIONS:-0}" == "1" ]]; then\n'
         "    extra+=(--dangerously-skip-permissions)\n"
         "  fi\n"
-        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        '  _cl_run agy "${extra[@]}" "$@"\n'
         "}\n",
         encoding="utf-8",
     )
@@ -503,19 +538,153 @@ def test_check_repo_configs_validates_agy_shell_alias_zac_and_passthrough(tmp_pa
     # Case 4: gated opt-in + login|logout|usage passthrough must pass.
     (repo / "scripts" / "shell-aliases.sh").write_text(
         "agy() {\n"
-        "  case \"${1:-}\" in\n"
+        '  case "${1:-}" in\n'
         "  plugin | login | logout | usage)\n"
-        "    _cl_run agy \"$@\"\n"
+        '    _cl_run agy "$@"\n'
         "    return $?\n"
         "    ;;\n"
         "  esac\n"
         "  local -a extra=(--agent cognitive-executor)\n"
-        "  if [[ \"${AGY_SKIP_PERMISSIONS:-0}\" == \"1\" ]] && ! _cl_has_flag \"--dangerously-skip-permissions\" \"$@\"; then\n"
+        '  if [[ "${AGY_SKIP_PERMISSIONS:-0}" == "1" ]] && ! _cl_has_flag "--dangerously-skip-permissions" "$@"; then\n'
         "    extra+=(--dangerously-skip-permissions)\n"
         "  fi\n"
-        "  _cl_run agy \"${extra[@]}\" \"$@\"\n"
+        '  _cl_run agy "${extra[@]}" "$@"\n'
         "}\n",
         encoding="utf-8",
     )
     r4 = {r.name: r for r in mod.check_repo_configs(repo)}
     assert r4["repo.shell_aliases_agy_zac"].ok
+
+
+def test_shell_aliases_oc_hands_supports_dry_run_and_passes_args_under_set_u():
+    """oc-hands must be a function using _cl_run so CL_DRY_RUN=1 prints opencode without launching the TUI."""
+    script = (
+        f'set -u; source "{REPO / "scripts" / "shell-aliases.sh"}"; '
+        "type -t oc-hands; "
+        "oc-hands; "
+        "oc-hands --version; "
+        "oc-hands /tmp/work"
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", "CL_DRY_RUN": "1"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    assert lines == [
+        "function",
+        "opencode",
+        "opencode --version",
+        "opencode /tmp/work",
+    ]
+
+
+def test_shell_aliases_oc_hands_unaliases_legacy_alias_when_resourced_interactively():
+    """Re-sourcing shell-aliases.sh over a legacy `alias oc-hands='opencode'` must not hijack `opencode`."""
+    script = (
+        "set -u; shopt -s expand_aliases; "
+        "alias oc-hands='opencode'; "
+        f'source "{REPO / "scripts" / "shell-aliases.sh"}"; '
+        'printf "oc-hands=%s\\n" "$(type -t oc-hands)"; '
+        'printf "opencode=%s\\n" "$(type -t opencode || true)"; '
+        "CL_DRY_RUN=1 oc-hands --version"
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    assert lines[0] == "oc-hands=function"
+    assert lines[1] != "opencode=function"
+    assert lines[2] == "opencode --version"
+
+
+def test_shell_aliases_oc_hands_preserves_spaced_args_on_live_exec(tmp_path):
+    """Live CL_DRY_RUN=0 oc-hands must invoke `command opencode` preserving argument boundaries."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "opencode"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "argc=%d\\n" "$#"\n'
+        'for arg in "$@"; do printf "arg=%s\\n" "$arg"; done\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    script = (
+        f'set -u; source "{REPO / "scripts" / "shell-aliases.sh"}"; '
+        'oc-hands "/tmp/my dir" --flag'
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{bindir}:/usr/bin:/bin", "CL_DRY_RUN": "0"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.splitlines() == [
+        "argc=2",
+        "arg=/tmp/my dir",
+        "arg=--flag",
+    ]
+
+
+def test_opencode_plugin_manifest_and_config_parity():
+    """OpenCode plugin manifest, repo opencode.json, and opencode.json.template must stay aligned."""
+    plugin = json.loads(
+        (REPO / "harnesses" / "cognitive-lead-opencode" / "plugin.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert "27 HQ skills" in plugin["description"]
+    assert "25 HQ skills" not in plugin["description"]
+
+    repo_cfg = json.loads((REPO / "opencode.json").read_text(encoding="utf-8"))
+    assert "mcp" not in repo_cfg
+    assert repo_cfg["permission"].get("planner_*") == "allow"
+
+    tpl_cfg = json.loads(
+        (
+            REPO / "harnesses" / "cognitive-lead-opencode" / "opencode.json.template"
+        ).read_text(encoding="utf-8")
+    )
+    assert tpl_cfg["permission"].get("planner_*") == "allow"
+    assert (
+        tpl_cfg["permission"].get("external_directory")
+        == repo_cfg["permission"]["external_directory"]
+    )
+    servers = tpl_cfg["mcp"]["servers"]
+    assert len(servers) == 8
+    assert all(srv.get("codemode") is True for srv in servers.values())
+    assert servers["brain"]["timeout"]["execution"] == 1800000
+
+
+def test_llm_txt_opencode_permissions_and_brain_timeout_parity():
+    """LLM.txt section 7 opencode.json block and section 10 checklist must match template permissions and timeouts."""
+    llm_text = (REPO / "LLM.txt").read_text(encoding="utf-8")
+    block_match = re.search(
+        r"(?ms)^## 7\. Configure Global opencode\.json.*?```json\s*(\{.*?\})\s*```",
+        llm_text,
+    )
+    assert block_match is not None, (
+        "LLM.txt section 7 opencode.json JSON block not found"
+    )
+    llm_cfg = json.loads(block_match.group(1))
+    repo_cfg = json.loads((REPO / "opencode.json").read_text(encoding="utf-8"))
+
+    assert llm_cfg["permission"].get("planner_*") == "allow"
+    assert (
+        llm_cfg["permission"].get("external_directory")
+        == repo_cfg["permission"]["external_directory"]
+    )
+    servers = llm_cfg["mcp"]["servers"]
+    assert len(servers) == 8
+    assert all(srv.get("codemode") is True for srv in servers.values())
+    assert servers["brain"]["timeout"]["execution"] == 1800000
+    assert "8105 brain execution 1800000" in llm_text
+    assert "8105 brain execution 1500000" not in llm_text

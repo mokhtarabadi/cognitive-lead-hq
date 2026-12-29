@@ -151,8 +151,16 @@ alias agy-hands='agy'
 alias cursor-hands='agent'
 alias grok-hands='grok'
 alias gemini-hands='gemini'
-# OpenCode 2.4.5 rejects --agent. The default is default_agent in opencode.json.
-alias oc-hands='opencode'
+# OpenCode rejects --agent. The default is default_agent in opencode.json.
+# Clear any legacy `alias oc-hands='opencode'` in active interactive shells before
+# defining the function, otherwise Bash expands `oc-hands() {` into `opencode() {`.
+if alias oc-hands >/dev/null 2>&1; then
+	unalias oc-hands
+fi
+# Keep oc-hands as a function using _cl_run so CL_DRY_RUN=1 matches every other *-hands launcher.
+oc-hands() {
+	_cl_run opencode "$@"
+}
 
 acp-status() {
 	local script_dir=""

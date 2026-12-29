@@ -1,5 +1,12 @@
 # Architectural Decisions: docs
 
+## [2026-12-29] ADR-035: OpenCode config/template/LLM.txt parity for `planner_*`, `external_directory`, and brain 1800000ms timeout
+
+- **Context:** The OpenCode self-audit found `opencode.json` (repo) lacked `planner_*: allow`, `opencode.json.template` lacked the `external_directory` object present in the repo config, `cognitive-lead-opencode/plugin.json` still said "25 HQ skills" despite 27 skill templates, and `LLM.txt` pinned brain execution at 1500000ms while the template used 1800000ms. Global `opencode.json` also had telegram `codemode=None`.
+- **Decision:** Add `planner_*: allow` to repo `opencode.json` and LLM.txt §7; add the matching `external_directory` object to the template; correct plugin.json to "27 HQ skills"; update LLM.txt brain execution timeout to 1800000ms and the §10 checklist wording; sync global `opencode.json` telegram codemode=true, planner_*=allow, brain execution>=1800000 via T2 surgical merge with backup; sync `mcp-brain-bridge/DECISIONS.md`.
+- **Consequences:** Repo, template, and LLM.txt agree on permissions and timeouts; regression tests in `tests/test_setup_smoke.py` pin the parity. No OpenCode or systemd daemon is restarted.
+- **Rollback:** Revert the repo/template/LLM.txt edits and restore `~/.config/opencode/opencode.json` from `opencode.json.bak-task535`.
+
 ## [2026-12-29] ADR-034: Sync Antigravity docs to `1.6.5`, template parity, and `~/.gemini/GEMINI.md` coexistence
 
 - **Context:** The `agy-hands` self-audit found stale `agy` version references (`1.5.28`/`1.6.1`) in `docs/antigravity.md`, missing `usageIndicators`/`rm`/`git` regex rules in `LLM.txt` §7.11 compared with `harnesses/cognitive-lead-agy/settings.json.template`, missing `cognitive-brain.md` and 27-skill notes in `harnesses/cognitive-lead-agy/README.md`, and undocumented coexistence of `~/.gemini/GEMINI.md` surfaced as `<RULE[user_global]>` inside Antigravity sessions.

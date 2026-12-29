@@ -1,5 +1,12 @@
 # Architectural Decisions: tests
 
+## [2026-12-29] ADR-025: Pin OpenCode launcher, plugin manifest, config/template, and LLM.txt parity
+
+- **Context:** `oc-hands` was a raw alias so `CL_DRY_RUN=1` launched the TUI; `plugin.json` said "25 HQ skills" despite 27 templates; repo `opencode.json` lacked `planner_*: allow`; the template lacked `external_directory`; and LLM.txt pinned brain execution at 1500000ms. These drifts were silent without regression coverage.
+- **Decision:** Add three tests to `tests/test_setup_smoke.py`: `test_shell_aliases_oc_hands_supports_dry_run_and_passes_args_under_set_u`, `test_opencode_plugin_manifest_and_config_parity`, and `test_llm_txt_opencode_permissions_and_brain_timeout_parity`. They pin the function form, 27-skill wording, repo/template permission and external_directory parity, 8 codemode-true servers, and 1800000ms brain execution in both LLM.txt JSON block and checklist.
+- **Consequences:** A regression in any of these surfaces fails the suite. No OpenCode or systemd daemon is restarted.
+- **Rollback:** Remove the three tests and revert the related repo edits.
+
 ## [2026-12-29] ADR-023: Pin Cursor CLI identity against a Grok-shadowed `cursor-agent`
 
 - **Context:** Setup smoke and ACP wrapper tests treated any PATH `cursor-agent` as Cursor. A Grok overwrite of that name still passed presence checks.

@@ -56,6 +56,7 @@
     "bundle_tasks": "allow",
     "blowsh_*": "allow",
     "telegram_*": "allow",
+    "planner_*": "allow",
     "browser_*": "allow",
     "browser_run_code_unsafe": "deny",
     "browser_browser_run_code_unsafe": "deny",

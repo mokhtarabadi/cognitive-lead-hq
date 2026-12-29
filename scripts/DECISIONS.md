@@ -1,5 +1,12 @@
 # Architectural Decisions: scripts
 
+## [2026-12-29] ADR-030: Convert `oc-hands` from raw alias to `_cl_run` function
+
+- **Context:** `oc-hands` was a raw `alias oc-hands='opencode'`, so `CL_DRY_RUN=1 oc-hands ...` bypassed `_cl_run` and launched the OpenCode TUI instead of printing the resolved command. Every other `*-hands` launcher is a function using `_cl_run`, so `oc-hands` was the lone inconsistent entry and could not be dry-run or argument-passed uniformly.
+- **Decision:** Replace the alias with `oc-hands() { _cl_run opencode "$@"; }`, preserving `default_agent` behavior and OpenCode's rejection of `--agent`. Update `scripts/README.md`, `LLM.txt` §7.15/§10, and the OpenCode plugin/template parity tests accordingly.
+- **Consequences:** `CL_DRY_RUN=1 oc-hands ...` now prints `opencode ...` like the other launchers; `bash -n` and `cmp -s` against `~/.config/opencode/scripts/shell-aliases.sh` pass. No OpenCode or systemd daemon is restarted.
+- **Rollback:** Restore `alias oc-hands='opencode'` and revert the doc/test updates.
+
 ## [2026-12-29] ADR-028: Cursor ACP serve fails closed when `cursor-agent` is Grok
 
 - **Context:** A unified Grok install can retarget `~/.local/bin/cursor-agent` at `agent-host`. `acp-hands.sh serve cursor` previously required only that the name existed, so Cursor ACP could start the Grok binary.
